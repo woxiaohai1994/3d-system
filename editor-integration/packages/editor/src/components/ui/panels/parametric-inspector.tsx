@@ -1,30 +1,31 @@
 'use client'
 
+import { Icon } from '@iconify/react'
 import {
   type AnyNode,
   type AnyNodeId,
+  getEffectiveNode,
   type IconRef,
   nodeRegistry,
-  getEffectiveNode,
-  useLiveNodeOverrides,
   type ParamAction,
   type ParamField,
+  useLiveNodeOverrides,
   useScene,
   type ZoneNode,
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
-import { Icon } from '@iconify/react'
 import { Move, Trash2 } from 'lucide-react'
 import { type ComponentType, lazy, Suspense, useCallback } from 'react'
 import { useI18n } from '../../../i18n'
+import { applyInspectorPatch } from '../../../lib/component-preview'
 import { resolveMoveActionNode } from '../../../lib/direct-manipulation'
 import { sfxEmitter } from '../../../lib/sfx-bus'
 import { collectZoneContentIds } from '../../../lib/zone-content'
 import useEditor from '../../../store/use-editor'
 import { ActionButton, ActionGroup } from '../controls/action-button'
 import { PanelSection } from '../controls/panel-section'
-import { ParametricFieldControl } from './parametric-field-control'
 import { InspectorFooterContext, PanelWrapper } from './panel-wrapper'
+import { ParametricFieldControl } from './parametric-field-control'
 
 /**
  * Auto-derived right-panel inspector for any registry-backed node.
@@ -32,7 +33,7 @@ import { InspectorFooterContext, PanelWrapper } from './panel-wrapper'
  * Reads `definition.parametrics` from the registry and renders one
  * `<PanelSection>` per group, one control per field. Field kinds supported:
  * - `number` → SliderControl with min/max/step/unit from the descriptor
- * - `enum`   → dark-themed `<select>`
+ * - `enum`   → style thumbnails, segmented buttons, or a select
  * - `color`  → native color picker + hex input
  * - `vec3`   → three SliderControls for X / Y / Z
  *
@@ -47,7 +48,12 @@ export function ParametricInspector({
   inline = false,
   nodeId,
   onClose,
-}: { footer?: React.ReactNode; inline?: boolean; nodeId?: AnyNodeId; onClose?: () => void } = {}) {
+}: {
+  footer?: React.ReactNode
+  inline?: boolean
+  nodeId?: AnyNodeId
+  onClose?: () => void
+} = {}) {
   const { t, label } = useI18n()
   const selectedIdFromSelection = useViewer((s) => s.selection.selectedIds[0]) as
     | AnyNodeId
@@ -65,24 +71,9 @@ export function ParametricInspector({
 
   const handleUpdate = useCallback(
     (patch: Partial<AnyNode>) => {
-      if (!selectedId) return
-      const scene = useScene.getState()
-      const source = scene.nodes[selectedId]
-      const node = source ? getEffectiveNode(source) : undefined
-      if (parametrics?.derive && node) {
-        const next = { ...node, ...patch } as AnyNode
-        patch = { ...patch, ...parametrics.derive(next, patch, node as AnyNode) }
-      }
-      // Bundle the edited node + any reconcile follow-ups into ONE
-      // updateNodes call so a single inspector edit is a single undo step.
-      const updates: { id: AnyNodeId; data: Partial<AnyNode> }[] = [{ id: selectedId, data: patch }]
-      if (parametrics?.reconcile && node) {
-        const next = { ...node, ...patch } as AnyNode
-        updates.push(...parametrics.reconcile(node as AnyNode, next))
-      }
-      scene.updateNodes(updates)
+      if (selectedId) applyInspectorPatch(selectedId, patch)
     },
-    [selectedId, parametrics],
+    [selectedId],
   )
 
   const clearSelection = useCallback(() => {
@@ -183,42 +174,55 @@ export function ParametricInspector({
           <CustomPanelSlot Component={TrailingSection} nodeId={selectedId} />
         </Suspense>
       )}
-      {!inline && (canMove || canDelete || (parametrics.actions && parametrics.actions.length > 0)) && (
-        <PanelSection title={t('Actions')}>
-          <ActionGroup className={isZone ? 'flex-col' : parametrics.actions?.length ? 'grid grid-cols-2 gap-2' : undefined}>
-            {canMove && (
-              <ActionButton icon={<Move className="h-4 w-4" />} label={t('Move')} onClick={handleMove} />
-            )}
-            {parametrics.actions?.map((action, i) => (
-              <ParamActionButton action={action} key={`paramaction-${i}`} nodeId={selectedId} />
-            ))}
-            {canDelete &&
-              (isZone ? (
-                <>
-                  <ActionButton
-                    className="w-full flex-none"
-                    icon={<Trash2 className="h-4 w-4 text-red-400" />}
-                    label={t('Delete')}
-                    onClick={() => handleDelete(false)}
-                  />
-                  <ActionButton
-                    className="w-full flex-none"
-                    icon={<Trash2 className="h-4 w-4 text-red-400" />}
-                    label={t('Delete with contents')}
-                    onClick={() => handleDelete(true)}
-                  />
-                </>
-              ) : (
+      {!inline &&
+        (canMove || canDelete || (parametrics.actions && parametrics.actions.length > 0)) && (
+          <PanelSection title={t('Actions')}>
+            <ActionGroup
+              className={
+                isZone
+                  ? 'flex-col'
+                  : parametrics.actions?.length
+                    ? 'grid grid-cols-2 gap-2'
+                    : undefined
+              }
+            >
+              {canMove && (
                 <ActionButton
-                  className="border-red-500/40 text-red-200 hover:bg-red-500/15"
-                  icon={<Trash2 className="h-4 w-4" />}
-                  label={t('Delete')}
-                  onClick={() => handleDelete()}
+                  icon={<Move className="h-4 w-4" />}
+                  label={t('Move')}
+                  onClick={handleMove}
                 />
+              )}
+              {parametrics.actions?.map((action, i) => (
+                <ParamActionButton action={action} key={`paramaction-${i}`} nodeId={selectedId} />
               ))}
-          </ActionGroup>
-        </PanelSection>
-      )}
+              {canDelete &&
+                (isZone ? (
+                  <>
+                    <ActionButton
+                      className="w-full flex-none"
+                      icon={<Trash2 className="h-4 w-4 text-red-400" />}
+                      label={t('Delete')}
+                      onClick={() => handleDelete(false)}
+                    />
+                    <ActionButton
+                      className="w-full flex-none"
+                      icon={<Trash2 className="h-4 w-4 text-red-400" />}
+                      label={t('Delete with contents')}
+                      onClick={() => handleDelete(true)}
+                    />
+                  </>
+                ) : (
+                  <ActionButton
+                    className="border-red-500/40 text-red-200 hover:bg-red-500/15"
+                    icon={<Trash2 className="h-4 w-4" />}
+                    label={t('Delete')}
+                    onClick={() => handleDelete()}
+                  />
+                ))}
+            </ActionGroup>
+          </PanelSection>
+        )}
     </PanelWrapper>
   )
 }
@@ -228,7 +232,13 @@ export function ParametricInspector({
 // live as the scene mutates — `===` on the boolean keeps unrelated ticks
 // from re-rendering it. The click handler re-reads the live node so the
 // handler always acts on current state.
-function ParamActionButton({ action, nodeId }: { action: ParamAction<AnyNode>; nodeId: AnyNodeId }) {
+function ParamActionButton({
+  action,
+  nodeId,
+}: {
+  action: ParamAction<AnyNode>
+  nodeId: AnyNodeId
+}) {
   const { label } = useI18n()
   const disabled = useScene((s) => {
     if (!action.enabledIf) return false
@@ -304,7 +314,7 @@ function CustomPanelSlot({
   nodeId: AnyNodeId
 }) {
   const source = useScene((s) => s.nodes[nodeId])
-  useLiveNodeOverrides(s => s.overrides.get(nodeId))
+  useLiveNodeOverrides((s) => s.overrides.get(nodeId))
   const node = source ? getEffectiveNode(source) : undefined
   if (!node) return null
   return <Component node={node as AnyNode} />
@@ -325,7 +335,7 @@ function FieldRenderer({ field, nodeId, onUpdate }: FieldRendererProps) {
   // reference), this primitive value stays equal and the field doesn't
   // re-render. Vec3 arrays get a new reference only when the array itself
   // changes — same outcome.
-  const override = useLiveNodeOverrides(s => s.overrides.get(nodeId))
+  const override = useLiveNodeOverrides((s) => s.overrides.get(nodeId))
   const sourceValue = useScene((s) => {
     const n = s.nodes[nodeId]
     return n ? (n as Record<string, unknown>)[key] : undefined
@@ -340,14 +350,15 @@ function FieldRenderer({ field, nodeId, onUpdate }: FieldRendererProps) {
   })
   const value = override && Object.hasOwn(override, key) ? override[key] : sourceValue
   const node = useScene.getState().nodes[nodeId]
-  const effectiveVisible = node && field.visibleIf ? field.visibleIf(getEffectiveNode(node)) : visible
+  const effectiveVisible =
+    node && field.visibleIf ? field.visibleIf(getEffectiveNode(node)) : visible
   if (!effectiveVisible) return null
 
   if (field.kind === 'custom') {
     return <CustomFieldRenderer Comp={field.component} nodeId={nodeId} onUpdate={onUpdate} />
   }
 
-  return <ParametricFieldControl field={field} onChange={onUpdate} value={value} />
+  return <ParametricFieldControl nodeId={nodeId} field={field} onChange={onUpdate} value={value} />
 }
 
 function CustomFieldRenderer({
@@ -363,7 +374,7 @@ function CustomFieldRenderer({
   // field. Tools that don't want this churn should write narrower
   // selectors inside Comp itself.
   const source = useScene((s) => s.nodes[nodeId])
-  useLiveNodeOverrides(s => s.overrides.get(nodeId))
+  useLiveNodeOverrides((s) => s.overrides.get(nodeId))
   const node = source ? getEffectiveNode(source) : undefined
   if (!node) return null
   return <Comp node={node} onUpdate={onUpdate} />

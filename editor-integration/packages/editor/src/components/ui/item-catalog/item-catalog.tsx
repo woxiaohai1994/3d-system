@@ -6,6 +6,7 @@ import { useI18n } from '../../../i18n'
 import { triggerSFX } from './../../../lib/sfx-bus'
 import { cn } from './../../../lib/utils'
 import useEditor, { type CatalogCategory } from './../../../store/use-editor'
+import { ComponentThumbnail } from '../controls/component-thumbnail'
 import { resolveAssetSnapTarget, SnapTargetBadge } from '../snap-target-badge'
 import { CATALOG_ITEMS, type CatalogItem } from './catalog-items'
 import { catalogDisplayName, catalogMatchesSearch } from './catalog-label'
@@ -89,10 +90,10 @@ export function ItemCatalog({
             type="button"
           >
             <div className="relative aspect-square w-full overflow-hidden rounded-lg">
-              <img
+              <ComponentThumbnail
                 alt={catalogDisplayName(locale, item)}
                 className="h-full w-full object-cover"
-                loading="eager"
+                preview={item.tool ? { type: item.tool } : undefined}
                 src={resolveCdnUrl(item.thumbnail) || ''}
               />
               {snapTarget && (

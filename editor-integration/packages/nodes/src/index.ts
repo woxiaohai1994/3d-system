@@ -1,4 +1,5 @@
 import type { AnyNodeDefinition, Plugin } from '@pascal-app/core'
+import { THUMBNAIL_EXTENSION } from '@pascal-app/editor/thumbnails'
 import { blockDefinition } from './block/definition'
 import { boxVentDefinition } from './box-vent'
 import { buildingDefinition } from './building'
@@ -36,6 +37,7 @@ import { roofDefinition } from './roof'
 import { roofSegmentDefinition } from './roof-segment'
 import { scanDefinition } from './scan'
 import { sceneCameraDefinition } from './scene-camera/definition'
+import { builders, withPreview } from './shared/thumbnail-builders'
 import { shelfDefinition } from './shelf'
 import { siteDefinition } from './site'
 import { skylightDefinition } from './skylight'
@@ -79,10 +81,25 @@ export const builtinPlugin: Plugin = {
     wallDefinition as unknown as AnyNodeDefinition,
     leanToExtensionDefinition as unknown as AnyNodeDefinition,
     fenceDefinition as unknown as AnyNodeDefinition,
-    slabDefinition as unknown as AnyNodeDefinition,
+    {
+      ...slabDefinition,
+      extensions: {
+        ...slabDefinition.extensions,
+        [THUMBNAIL_EXTENSION]: {
+          sample: {
+            polygon: [
+              [0, 0],
+              [3, 0],
+              [3, 2],
+              [0, 2],
+            ],
+          },
+        },
+      },
+    } as unknown as AnyNodeDefinition,
     ceilingDefinition as unknown as AnyNodeDefinition,
-    doorDefinition as unknown as AnyNodeDefinition,
-    windowDefinition as unknown as AnyNodeDefinition,
+    withPreview(doorDefinition, builders.door),
+    withPreview(windowDefinition, builders.window),
     cabinetDefinition as unknown as AnyNodeDefinition,
     cabinetModuleDefinition as unknown as AnyNodeDefinition,
     itemDefinition as unknown as AnyNodeDefinition,
@@ -94,7 +111,7 @@ export const builtinPlugin: Plugin = {
     elevatorDefinition as unknown as AnyNodeDefinition,
     unitDefinition as unknown as AnyNodeDefinition,
     roofDefinition as unknown as AnyNodeDefinition,
-    roofSegmentDefinition as unknown as AnyNodeDefinition,
+    withPreview(roofSegmentDefinition, builders.roofSegment),
     stairDefinition as unknown as AnyNodeDefinition,
     stairSegmentDefinition as unknown as AnyNodeDefinition,
     zoneDefinition as unknown as AnyNodeDefinition,
@@ -107,17 +124,17 @@ export const builtinPlugin: Plugin = {
     constructionDimensionDefinition as unknown as AnyNodeDefinition,
     structuralGridDefinition as unknown as AnyNodeDefinition,
     // Roof-mounted accessories (custom renderer + bespoke roof-event tool).
-    boxVentDefinition as unknown as AnyNodeDefinition,
-    ridgeVentDefinition as unknown as AnyNodeDefinition,
-    turbineVentDefinition as unknown as AnyNodeDefinition,
-    cupolaDefinition as unknown as AnyNodeDefinition,
-    eyebrowVentDefinition as unknown as AnyNodeDefinition,
-    chimneyDefinition as unknown as AnyNodeDefinition,
-    solarPanelDefinition as unknown as AnyNodeDefinition,
+    withPreview(boxVentDefinition, builders.boxVent),
+    withPreview(ridgeVentDefinition, builders.ridgeVent),
+    withPreview(turbineVentDefinition, builders.turbineVent),
+    withPreview(cupolaDefinition, builders.cupola),
+    withPreview(eyebrowVentDefinition, builders.eyebrowVent),
+    withPreview(chimneyDefinition, builders.chimney),
+    withPreview(solarPanelDefinition, builders.solarPanel),
     skylightDefinition as unknown as AnyNodeDefinition,
-    dormerDefinition as unknown as AnyNodeDefinition,
+    withPreview(dormerDefinition, builders.dormer),
     gutterDefinition as unknown as AnyNodeDefinition,
-    downspoutDefinition as unknown as AnyNodeDefinition,
+    withPreview(downspoutDefinition, builders.downspout),
     // HVAC — Phase 1: round duct segment polyline. Phase 2: fittings + ports.
     ductSegmentDefinition as unknown as AnyNodeDefinition,
     ductFittingDefinition as unknown as AnyNodeDefinition,

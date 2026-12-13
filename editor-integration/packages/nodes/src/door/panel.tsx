@@ -13,11 +13,11 @@ import {
   useEditor,
 } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
+import { ComponentStyleCard } from '@pascal-app/editor/thumbnails'
 import { useViewer } from '@pascal-app/viewer'
 import { Copy, FlipHorizontal2, Move, Trash2 } from 'lucide-react'
 import { useCallback, useRef } from 'react'
 import { OpeningDocumentationFields } from '../shared/opening-documentation-fields'
-import { OpeningStyleCard } from '../shared/opening-style-card'
 import { scaleHandleHeight } from './door-math'
 
 const doorTypeOptions = [
@@ -535,7 +535,7 @@ export default function DoorPanel() {
         {!isOpening && (
           <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
             {(isGarageDoor ? garageDoorTypeOptions : doorTypeOptions).map((option) => (
-              <OpeningStyleCard
+              <ComponentStyleCard
                 key={option.value}
                 preview={{
                   type: 'door',

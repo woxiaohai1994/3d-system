@@ -1,7 +1,15 @@
 'use client'
 
-import type { AnyNode, ParamField } from '@pascal-app/core'
+import {
+  type AnyNode,
+  type AnyNodeId,
+  nodeRegistry,
+  type ParamField,
+  useScene,
+} from '@pascal-app/core'
 import { useI18n } from '../../../i18n'
+import { previewField } from '../../../lib/component-preview'
+import { ComponentStyleCard } from '../controls/component-thumbnail'
 import { RotationAngleControl } from '../controls/rotation-angle-control'
 import { SegmentedControl } from '../controls/segmented-control'
 import { SliderControl } from '../controls/slider-control'
@@ -9,6 +17,7 @@ import { ToggleControl } from '../controls/toggle-control'
 import { precisionForStep, prettifyEnumValue, prettifyKey } from './parametric-field-utils'
 
 interface ParametricFieldControlProps {
+  nodeId?: AnyNodeId
   field: ParamField<AnyNode>
   value: unknown
   mixed?: boolean
@@ -18,6 +27,7 @@ interface ParametricFieldControlProps {
 
 export function ParametricFieldControl({
   field,
+  nodeId,
   value,
   mixed = false,
   onChange,
@@ -25,6 +35,23 @@ export function ParametricFieldControl({
 }: ParametricFieldControlProps) {
   const { t, label } = useI18n()
   const key = String(field.key)
+  const kind = useScene((s) => (nodeId ? s.nodes[nodeId]?.type : undefined))
+  const visual = field.kind === 'enum' && kind && previewField(nodeRegistry.get(kind), key)
+  const params = useScene((s) => {
+    if (!visual || !nodeId || !kind) return ''
+    const node = s.nodes[nodeId]
+    if (!node) return ''
+    // Dependent choices (e.g. fence post caps) need the active parent style.
+    const def = nodeRegistry.get(kind)
+    const rest: Record<string, string> = {}
+    for (const group of def?.parametrics?.groups ?? [])
+      for (const f of group.fields) {
+        if (f.kind !== 'enum' || f.key === key || !previewField(def, String(f.key))) continue
+        const v = (node as Record<string, unknown>)[String(f.key)]
+        if (typeof v === 'string') rest[String(f.key)] = v
+      }
+    return JSON.stringify(rest)
+  })
 
   if (key === 'rotation' && (field.kind === 'number' || field.kind === 'vec3')) {
     const axes = field.kind === 'vec3' ? [0, 1, 2] : [1]
@@ -98,6 +125,29 @@ export function ParametricFieldControl({
         const patch = { [key]: next } as Partial<AnyNode>
         onChange(patch)
         onCommit?.(patch)
+      }
+      if (kind && visual) {
+        const settings = JSON.parse(params || '{}')
+        return (
+          <div className="space-y-1 px-1 py-1">
+            {field.display !== 'segmented' && key !== 'style' && (
+              <div className="text-xs text-foreground/80">
+                {label(field.label ?? prettifyKey(key))}
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-1.5">
+              {field.options.map((opt) => (
+                <ComponentStyleCard
+                  key={opt}
+                  name={label(prettifyEnumValue(opt))}
+                  preview={{ ...settings, type: kind, [key]: opt }}
+                  selected={!mixed && str === opt}
+                  onClick={() => apply(opt)}
+                />
+              ))}
+            </div>
+          </div>
+        )
       }
       if (field.display === 'segmented') {
         return (

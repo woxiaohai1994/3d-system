@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.tsx",
+    "./thumbnails": "./src/components/ui/controls/component-thumbnail.tsx",
     "./scene-camera": "./src/components/scene-camera/inspector.tsx",
     "./i18n": "./src/i18n/index.tsx",
     "./surfaces": "./src/lib/scene-surface-query.ts",

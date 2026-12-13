@@ -1,9 +1,9 @@
 import {
-  POINT_ATTACHMENT_EXTENSION,
   getActiveRoofHeight,
   getPitchFromActiveRoofHeight,
   type HandleDescriptor,
   type NodeDefinition,
+  POINT_ATTACHMENT_EXTENSION,
   RoofSegmentNode as RoofSegmentNodeSchema,
   type RoofSegmentNode as RoofSegmentNodeType,
 } from '@pascal-app/core'
@@ -15,8 +15,8 @@ import {
 } from './floorplan-affordances'
 import { matchRoofSegmentMeasurementFeature, roofSegmentMeasurementFeatures } from './measurement'
 import { roofSegmentParametrics } from './parametrics'
-import { RoofSegmentNode } from './schema'
 import { roofPointAttachment } from './point-attachment'
+import { RoofSegmentNode } from './schema'
 
 const SIDE_HANDLE_OFFSET = 0.3
 const HEIGHT_HANDLE_OFFSET = 0.3
@@ -329,7 +329,7 @@ export const roofSegmentDefinition: NodeDefinition<typeof RoofSegmentNode> = {
 
   defaults: () => {
     const stub = RoofSegmentNodeSchema.parse({
-      id: 'roof-segment_default' as never,
+      id: 'rseg_default',
       type: 'roof-segment',
     })
     const { id: _id, type: _type, ...rest } = stub

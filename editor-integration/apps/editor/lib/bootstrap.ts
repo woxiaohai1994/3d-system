@@ -9,6 +9,7 @@ import {
 } from '@pascal-app/core'
 import { registerEditorHostPanel } from '@pascal-app/editor'
 import { registerAIPlugin } from '@pascal-app/editor/ai/plugins'
+import { THUMBNAIL_EXTENSION } from '@pascal-app/editor/thumbnails'
 import { builtinPlugin } from '@pascal-app/nodes'
 import { bonesHostPanel, bonesPlugin } from '@pascal-app/plugin-bones'
 import {
@@ -20,6 +21,7 @@ import { poolHostPanel, poolPlugin } from '@pascal-app/plugin-pool'
 import { streetscapeHostPanel, streetscapePlugin } from '@pascal-app/plugin-streetscape'
 import { treesHostPanel, treesPlugin } from '@pascal-app/plugin-trees'
 import { registerViewerPresentation } from '@pascal-app/viewer'
+import { FLOWER_ART, GRASS_ART, TREE_ART } from '@trees/art'
 import {
   stringLightsPanel,
   stringLightsPlugin,
@@ -101,15 +103,31 @@ export function loadExternalPlugins(): Promise<void> {
 // Register the first-party example node plugin alongside any host-provided
 // discovery source instead of replacing it. Its Nature rail panel is host UI,
 // so it is registered separately from the core plugin manifest.
+const natureImages: Record<string, Record<string, string>> = {
+  'trees:tree': TREE_ART,
+  'trees:flower': FLOWER_ART,
+  'trees:grass': GRASS_ART,
+}
 const streetTrees = () => import('../components/backlot-trees')
 extendPluginDiscovery(async () => [
   {
     ...treesPlugin,
-    nodes: treesPlugin.nodes?.map((def) =>
-      def.kind !== 'trees:tree'
-        ? def
+    nodes: treesPlugin.nodes?.map((def) => {
+      const images = natureImages[def.kind]
+      const extensions = images
+        ? {
+            ...def.extensions,
+            [THUMBNAIL_EXTENSION]: {
+              fields: ['preset'],
+              image: (n: { preset: string }) => images[n.preset],
+            },
+          }
+        : def.extensions
+      return def.kind !== 'trees:tree'
+        ? { ...def, extensions }
         : {
             ...def,
+            extensions,
             renderer: {
               kind: 'parametric' as const,
               module: async () => ({ default: (await streetTrees()).TreeProxy }),
@@ -118,8 +136,8 @@ extendPluginDiscovery(async () => [
             bakeReplaceRenderer: {
               module: async () => ({ default: (await streetTrees()).BakedTrees }),
             },
-          },
-    ) as AnyNodeDefinition[],
+          }
+    }) as AnyNodeDefinition[],
   },
 ])
 extendPluginDiscovery(async () => [stringLightsPlugin])

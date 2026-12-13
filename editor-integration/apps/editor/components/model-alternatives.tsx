@@ -3,6 +3,7 @@
 import { type ItemNode, useScene } from '@pascal-app/core'
 import { PanelSection } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
+import { ComponentStyleCard } from '@pascal-app/editor/thumbnails'
 import { resolveCdnUrl } from '@pascal-app/viewer'
 import { useState } from 'react'
 import { changeFinish, finishChoices } from '@/lib/backlot/oak-materials'
@@ -48,12 +49,11 @@ export function ModelAlternatives({ node, records }: { node: ItemNode; records: 
               const name =
                 locale === 'en' && r.metadata.englishName ? r.metadata.englishName : r.metadata.name
               return (
-                <button
-                  type="button"
+                <ComponentStyleCard
                   key={r.id}
-                  title={name}
-                  aria-pressed={selected}
-                  className="flex min-w-0 flex-col items-center gap-1 rounded-lg border border-border/60 bg-muted/30 p-1 text-xs hover:bg-accent aria-pressed:border-orange-400 aria-pressed:bg-orange-400/10"
+                  name={name}
+                  selected={selected}
+                  src={resolveCdnUrl(r.asset.thumbnail)}
                   onClick={() => {
                     setError('')
                     if (selected) return
@@ -63,18 +63,7 @@ export function ModelAlternatives({ node, records }: { node: ItemNode; records: 
                       setError(e instanceof Error ? e.message : String(e))
                     }
                   }}
-                >
-                  <img
-                    className="h-14 w-full rounded object-contain"
-                    src={resolveCdnUrl(r.asset.thumbnail) || undefined}
-                    loading="lazy"
-                    alt=""
-                    draggable={false}
-                  />
-                  <span className="line-clamp-2 w-full break-words text-center leading-tight">
-                    {name}
-                  </span>
-                </button>
+                />
               )
             })}
           </div>

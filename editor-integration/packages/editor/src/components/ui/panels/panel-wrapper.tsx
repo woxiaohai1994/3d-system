@@ -7,12 +7,12 @@ import {
   getInspectorExtensions,
   type IconRef,
   type InspectorExtension,
+  nodeRegistry,
   useRegistryVersion,
   useScene,
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { ChevronDown, ChevronLeft, GripHorizontal, RotateCcw, X } from 'lucide-react'
-import Image from 'next/image'
 import {
   type ComponentType,
   createContext,
@@ -28,14 +28,20 @@ import {
 } from 'react'
 import { useIsMobile } from '../../../hooks/use-mobile'
 import { useI18n } from '../../../i18n'
+import { applyInspectorPatch, thumbnailSpec } from '../../../lib/component-preview'
 import {
   resolveActiveExtension,
   toggleCard,
   toggleExtension,
 } from '../../../lib/inspector-card-mode'
 import { hasInspectorRotation } from '../../../lib/inspector-rotation'
-import { useInspectorRotation } from '../../../store/use-inspector-rotation'
 import { cn } from '../../../lib/utils'
+import { useInspectorRotation } from '../../../store/use-inspector-rotation'
+import {
+  ComponentStyleCard,
+  ComponentThumbnail,
+  InspectorKind,
+} from '../controls/component-thumbnail'
 import { PanelSection } from '../controls/panel-section'
 import { ErrorBoundary } from '../primitives/error-boundary'
 
@@ -311,7 +317,40 @@ export function PanelWrapper({
     }
   }, [collapsed, isMobile])
 
-  if (embedded) return <div className="space-y-2">{children}{resolvedFooter}</div>
+  const spec = selectedNode ? thumbnailSpec(nodeRegistry.get(selectedNode.type)) : undefined
+  const styles = selectedNode && spec?.styles?.(selectedNode)
+  const thumbnail =
+    selectedNode?.type === 'item'
+      ? selectedNode.asset.thumbnail
+      : selectedNode && spec?.image?.(selectedNode)
+  const content = (
+    <InspectorKind.Provider value={selectedNode?.type}>
+      {selectedNode && styles?.length ? (
+        <PanelSection title={localize('Style')}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {styles.map((style) => (
+              <ComponentStyleCard
+                key={style.id}
+                name={localize(style.label)}
+                selected={style.selected}
+                src={style.thumbnail}
+                preview={{ ...style.patch, type: selectedNode.type }}
+                onClick={() => applyInspectorPatch(selectedNode.id, style.patch)}
+              />
+            ))}
+          </div>
+        </PanelSection>
+      ) : null}
+      {children}
+    </InspectorKind.Provider>
+  )
+  if (embedded)
+    return (
+      <div className="space-y-2">
+        {content}
+        {resolvedFooter}
+      </div>
+    )
 
   return (
     <div
@@ -361,18 +400,18 @@ export function PanelWrapper({
                 <ChevronLeft className="h-4 w-4" />
               </button>
             )}
-            {icon &&
-              (typeof icon === 'string' ? (
-                <Image
-                  alt=""
-                  className="shrink-0 object-contain"
-                  height={16}
-                  src={icon}
-                  width={16}
-                />
-              ) : (
-                <span className="flex shrink-0 items-center justify-center">{icon}</span>
-              ))}
+            <ComponentThumbnail
+              live={selectedNode}
+              src={thumbnail}
+              className="h-7 w-9 shrink-0 rounded object-contain"
+              fallback={
+                typeof icon === 'string' ? (
+                  <img alt="" className="h-5 w-5 object-contain" src={icon} />
+                ) : (
+                  icon
+                )
+              }
+            />
             <h2 className="truncate font-semibold text-foreground text-sm tracking-tight">
               {title}
             </h2>
@@ -460,7 +499,7 @@ export function PanelWrapper({
             />
           ) : (
             <>
-              {children}
+              {content}
               {/* Mobile sheet has no header icons to swap modes — keep the
                   plugin sections appended after the kind's controls there. */}
               {isMobile &&

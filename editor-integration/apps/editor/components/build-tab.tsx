@@ -19,9 +19,9 @@ import {
   useFloorplanMode,
 } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
+import { ComponentStyleCard, ComponentThumbnail } from '@pascal-app/editor/thumbnails'
 import { useLiquidLineToolOptions } from '@pascal-app/nodes'
 import { useViewer } from '@pascal-app/viewer'
-import Image from 'next/image'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   Tooltip,
@@ -378,12 +378,17 @@ export function BuildTab() {
                     onMouseEnter={() => triggerSFX('sfx:menu-hover')}
                     type="button"
                   >
-                    <Image
+                    <ComponentThumbnail
                       alt={tr(type.label)}
                       className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
-                      height={48}
-                      src={type.iconSrc}
-                      width={48}
+                      preview={type.kind ? { type: type.kind } : undefined}
+                      fallback={
+                        <img
+                          alt={tr(type.label)}
+                          className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
+                          src={type.iconSrc}
+                        />
+                      }
                     />
                   </button>
                 </TooltipTrigger>
@@ -414,24 +419,16 @@ export function BuildTab() {
               {ROOF_TYPE_OPTIONS.map((roofType) => {
                 const active = activeTool === 'roof' && activeRoofType === roofType.value
                 return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      'rounded-lg px-2.5 py-2 text-left font-medium text-xs transition-colors',
-                      active
-                        ? 'bg-primary/10 text-primary ring-1 ring-primary/50'
-                        : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground',
-                    )}
+                  <ComponentStyleCard
+                    name={tr(roofType.label)}
                     key={roofType.value}
+                    selected={active}
+                    preview={{ type: 'roof-segment', roofType: roofType.value }}
                     onClick={() => {
                       triggerSFX('sfx:menu-click')
                       activateRoofType(roofType.value)
                     }}
-                    onMouseEnter={() => triggerSFX('sfx:menu-hover')}
-                    type="button"
-                  >
-                    {tr(roofType.label)}
-                  </button>
+                  />
                 )
               })}
             </div>
@@ -481,12 +478,17 @@ export function BuildTab() {
                             onMouseEnter={() => triggerSFX('sfx:menu-hover')}
                             type="button"
                           >
-                            <Image
+                            <ComponentThumbnail
                               alt={tr(feature.label)}
                               className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
-                              height={48}
-                              src={feature.iconSrc}
-                              width={48}
+                              preview={feature.kind ? { type: feature.kind } : undefined}
+                              fallback={
+                                <img
+                                  alt={tr(feature.label)}
+                                  className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
+                                  src={feature.iconSrc}
+                                />
+                              }
                             />
                           </button>
                         </TooltipTrigger>
@@ -522,12 +524,10 @@ export function BuildTab() {
                     onMouseEnter={() => triggerSFX('sfx:menu-hover')}
                     type="button"
                   >
-                    <Image
+                    <ComponentThumbnail
                       alt={t('Modular Cabinet')}
                       className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
-                      height={48}
                       src={MODULAR_CABINET_ICON}
-                      width={48}
                     />
                   </button>
                 </TooltipTrigger>
@@ -566,12 +566,17 @@ export function BuildTab() {
                         onMouseEnter={() => triggerSFX('sfx:menu-hover')}
                         type="button"
                       >
-                        <Image
+                        <ComponentThumbnail
                           alt={tr(item.label)}
                           className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
-                          height={48}
-                          src={item.iconSrc}
-                          width={48}
+                          preview={item.kind ? { type: item.kind } : undefined}
+                          fallback={
+                            <img
+                              alt={tr(item.label)}
+                              className="size-full object-contain transition-transform duration-200 group-hover:scale-110"
+                              src={item.iconSrc}
+                            />
+                          }
                         />
                       </button>
                     </TooltipTrigger>

@@ -1,11 +1,12 @@
 'use client'
 
 import { nodeRegistry, type ToolOption } from '@pascal-app/core'
-import Image from 'next/image'
 import { useSyncExternalStore } from 'react'
 import { useI18n } from '../../../i18n'
+import { previewField } from '../../../lib/component-preview'
 import { triggerSFX } from '../../../lib/sfx-bus'
 import { cn } from '../../../lib/utils'
+import { ComponentThumbnail } from './component-thumbnail'
 
 const ALWAYS_VISIBLE = {
   subscribe: () => () => {},
@@ -13,11 +14,13 @@ const ALWAYS_VISIBLE = {
 }
 
 function ToolOptionRow({
+  kind,
   option,
   onSelect,
   getChoiceThumbnail,
   active = true,
 }: {
+  kind: string
   option: ToolOption
   onSelect?: (option: ToolOption, value: string) => void
   getChoiceThumbnail?: (option: ToolOption, value: string) => string | undefined
@@ -27,13 +30,16 @@ function ToolOptionRow({
   const visibility = option.visible ?? ALWAYS_VISIBLE
   const visible = useSyncExternalStore(visibility.subscribe, visibility.value, visibility.value)
   const value = useSyncExternalStore(option.subscribe, option.value, option.value)
+  const visual = previewField(nodeRegistry.get(kind), option.id)
   if (
     !visible ||
-    (!active && !option.choices.some((choice) => getChoiceThumbnail?.(option, choice.value)))
+    (!active &&
+      !visual &&
+      !option.choices.some((choice) => getChoiceThumbnail?.(option, choice.value)))
   )
     return null
 
-  const activeChoice = active && option.choices.find((choice) => choice.value === value)
+  const activeChoice = active ? option.choices.find((choice) => choice.value === value) : undefined
   return (
     <div className="flex flex-col gap-2">
       <div className="px-0.5 font-medium text-muted-foreground text-xs">
@@ -66,16 +72,15 @@ function ToolOptionRow({
               onMouseEnter={() => triggerSFX('sfx:menu-hover')}
               type="button"
             >
-              {thumbnail && (
-                <Image
+              {(thumbnail || visual) && (
+                <ComponentThumbnail
                   alt=""
                   className={cn(
                     'mx-auto mb-1 size-14 object-contain',
                     !selected && 'opacity-70 grayscale',
                   )}
-                  height={56}
+                  preview={visual ? { type: kind, [option.id]: choice.value } : undefined}
                   src={thumbnail}
-                  width={56}
                 />
               )}
               {localize(choice.label)}
@@ -83,7 +88,7 @@ function ToolOptionRow({
           )
         })}
       </div>
-      {activeChoice && activeChoice.description ? (
+      {activeChoice?.description ? (
         <p className="px-0.5 text-[11px] text-muted-foreground leading-relaxed">
           {localize(activeChoice.description)}
         </p>
@@ -114,11 +119,12 @@ export function ToolOptionsPanel({
   active?: boolean
 }) {
   const options = (kind ? nodeRegistry.get(kind)?.toolOptions : undefined) ?? []
-  if (options.length === 0) return null
+  if (!kind || options.length === 0) return null
   return (
     <div className={cn('flex flex-col gap-3', className)}>
       {options.map((option) => (
         <ToolOptionRow
+          kind={kind}
           active={active}
           getChoiceThumbnail={getChoiceThumbnail}
           key={option.id}

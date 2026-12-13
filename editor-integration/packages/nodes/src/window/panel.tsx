@@ -19,12 +19,12 @@ import {
   useEditor,
 } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
+import { ComponentStyleCard } from '@pascal-app/editor/thumbnails'
 import { useViewer } from '@pascal-app/viewer'
 import { Copy, FlipHorizontal2, Move, Trash2 } from 'lucide-react'
 import { useCallback, useContext, useMemo, useRef } from 'react'
 import { ModelOptions } from '../shared/model-options'
 import { OpeningDocumentationFields } from '../shared/opening-documentation-fields'
-import { OpeningStyleCard } from '../shared/opening-style-card'
 import { windowGrids } from './layouts'
 
 function isSameWindowValue(current: unknown, next: unknown): boolean {
@@ -432,7 +432,7 @@ export default function WindowPanel() {
             {windowTypeOptions.map(([kind, zh, en]) => {
               const down = kind === 'awning' && awningDirection === 'down'
               return (
-                <OpeningStyleCard
+                <ComponentStyleCard
                   preview={{
                     type: 'window',
                     windowType: kind,
@@ -533,7 +533,7 @@ export default function WindowPanel() {
                 splitTopRow: split,
               }
               return (
-                <OpeningStyleCard
+                <ComponentStyleCard
                   name={locale === 'en' ? en : zh}
                   key={zh}
                   preview={{

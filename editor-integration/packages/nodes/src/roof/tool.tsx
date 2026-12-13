@@ -843,7 +843,7 @@ export const RoofTool: React.FC = () => {
     }
 
     const onGridClick = (event: GridEvent) => {
-      if (!currentLevelId) return
+      if (!currentLevelId || !outlineRef.current || useEditor.getState().tool !== 'roof') return
 
       if (footprintSource !== 'draw') {
         if (footprintSource !== 'room') return
@@ -876,8 +876,6 @@ export const RoofTool: React.FC = () => {
 
         if (!roofId) return
 
-        selectNode(roofId as AnyNode['id'])
-
         corner1Ref.current = null
         const draftPreview = useFloorplanDraftPreview.getState()
         draftPreview.setRoofDraftStart(null)
@@ -889,6 +887,8 @@ export const RoofTool: React.FC = () => {
           roofType,
         )
         clearSurfacePlanSnapFeedback()
+        // Selection can synchronously unmount the tool and clear its outline ref.
+        selectNode(roofId)
       } else {
         corner1Ref.current = [gridX, y, gridZ]
         const draftPreview = useFloorplanDraftPreview.getState()

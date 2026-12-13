@@ -4,6 +4,7 @@ import { type AnyNodeId, useScene } from '@pascal-app/core'
 import { useEditor } from '@pascal-app/editor'
 import { catalogDisplayName, catalogMatchesSearch } from '@pascal-app/editor/catalog-label'
 import { useI18n } from '@pascal-app/editor/i18n'
+import { ComponentThumbnail } from '@pascal-app/editor/thumbnails'
 import { resolveCdnUrl, useViewer } from '@pascal-app/viewer'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -409,14 +410,10 @@ export function ModelLibraryPanel() {
                     className="w-full text-left disabled:cursor-default"
                   >
                     <div className="relative aspect-[4/3] p-2">
-                      <img
+                      <ComponentThumbnail
                         alt={nameOf(record)}
-                        src={resolveCdnUrl(record.asset.thumbnail) || ''}
+                        src={resolveCdnUrl(record.asset.thumbnail)}
                         className="h-full w-full object-contain transition-transform group-hover:scale-105"
-                        loading="lazy"
-                        onError={(e) => {
-                          e.currentTarget.style.visibility = 'hidden'
-                        }}
                       />
                       {record.status === 'draft' && (
                         <span className="absolute left-2 top-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600">

@@ -1,7 +1,10 @@
 'use client'
 
+import { useContext } from 'react'
 import { useI18n } from '../../../i18n'
+import { segmentedField } from '../../../lib/component-preview'
 import { cn } from '../../../lib/utils'
+import { ComponentStyleCard, InspectorKind } from './component-thumbnail'
 
 interface SegmentedControlProps<T extends string> {
   value: T
@@ -21,6 +24,32 @@ export function SegmentedControl<T extends string>({
   mixed = false,
 }: SegmentedControlProps<T>) {
   const { label: localize } = useI18n()
+  const kind = useContext(InspectorKind)
+  const field = segmentedField(
+    kind,
+    options.map((o) => o.value),
+  )
+  if (kind && field && options.every((o) => typeof o.label === 'string')) {
+    return (
+      <div
+        className="grid gap-1.5 px-1 py-1"
+        style={{
+          gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0,1fr))`,
+        }}
+      >
+        {options.map((o) => (
+          <ComponentStyleCard
+            key={o.value}
+            name={localize(String(o.label))}
+            disabled={disabled}
+            selected={!mixed && value === o.value}
+            onClick={() => onChange(o.value)}
+            preview={{ type: kind, [field]: o.value }}
+          />
+        ))}
+      </div>
+    )
+  }
   return (
     <div
       className={cn(
