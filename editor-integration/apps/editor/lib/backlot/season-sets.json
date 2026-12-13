@@ -1,0 +1,3784 @@
+[
+  {
+    "key": "set-shore",
+    "name": "滨水平顶庭院宅",
+    "section": "现代住宅",
+    "info": "住宅 美式 前院 门廊 后院 户外",
+    "eye": [
+      9.959999999999999,
+      6.9,
+      15.72
+    ],
+    "target": [
+      0,
+      1.5,
+      -2.871
+    ],
+    "walls": [
+      {
+        "start": [
+          -6.0,
+          0
+        ],
+        "end": [
+          6.0,
+          0
+        ],
+        "paint": "preset-softwhite",
+        "h": 3.48,
+        "holes": [
+          {
+            "at": 3.84,
+            "w": 1.16,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 1.4299999999999997,
+            "w": 2.03,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.34,
+            "w": 2.31,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 9.91,
+            "w": 3.42,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          6.0,
+          -8.7
+        ],
+        "end": [
+          -6.0,
+          -8.7
+        ],
+        "paint": "preset-softwhite",
+        "h": 3.48,
+        "holes": [
+          {
+            "at": 2.2800000000000002,
+            "w": 1.82,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.12,
+            "w": 1.42,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 9.48,
+            "w": 1.67,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          -6.0,
+          -8.7
+        ],
+        "end": [
+          -6.0,
+          0
+        ],
+        "paint": "preset-softwhite",
+        "h": 3.48,
+        "holes": [
+          {
+            "at": 2.0879999999999996,
+            "w": 1.4,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.177,
+            "w": 1.76,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          6.0,
+          0
+        ],
+        "end": [
+          6.0,
+          -8.7
+        ],
+        "paint": "preset-softwhite",
+        "h": 3.48,
+        "holes": [
+          {
+            "at": 2.3489999999999998,
+            "w": 1.52,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.5249999999999995,
+            "w": 1.87,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          -6.0,
+          -4.263
+        ],
+        "end": [
+          6.0,
+          -4.263
+        ],
+        "paint": "preset-cream",
+        "h": 3.48,
+        "holes": [
+          {
+            "at": 4.199999999999999,
+            "w": 1.23,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 8.16,
+            "w": 1.08,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          }
+        ]
+      },
+      {
+        "start": [
+          0,
+          -8.7
+        ],
+        "end": [
+          0,
+          -4.263
+        ],
+        "paint": "preset-cream",
+        "h": 3.48,
+        "holes": []
+      }
+    ],
+    "floors": [
+      {
+        "x": 0,
+        "z": -4.35,
+        "w": 12,
+        "d": 8.7,
+        "finish": "wood-floorplank1"
+      },
+      {
+        "x": -2.16,
+        "z": 0.989,
+        "w": 3.35,
+        "d": 1.96,
+        "finish": "wood-woodplank19"
+      },
+      {
+        "x": 0,
+        "z": -10.54,
+        "w": 5.45,
+        "d": 3.64,
+        "finish": "wood-woodplank19"
+      }
+    ],
+    "roofs": [
+      {
+        "x": 0,
+        "z": -4.35,
+        "w": 12,
+        "d": 8.7,
+        "h": 3.48,
+        "style": "flat",
+        "pitch": 0
+      }
+    ],
+    "items": [
+      {
+        "key": "modern-step",
+        "x": -2.16,
+        "z": 2.29,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -2.16,
+        "z": 2.876,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -2.16,
+        "z": 3.4619999999999997,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -2.16,
+        "z": 4.048,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -2.16,
+        "z": 4.634,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -2.16,
+        "z": 5.22,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-awning",
+        "x": -2.16,
+        "z": 0.74,
+        "y": 2.43,
+        "angle": 0,
+        "scale": 0.96,
+        "parent": null
+      },
+      {
+        "key": "border-olive",
+        "x": -3.2800000000000002,
+        "z": 0.88,
+        "y": 0.022,
+        "angle": 0,
+        "scale": 0.81,
+        "parent": null
+      },
+      {
+        "key": "modern-hearth",
+        "x": -4.42,
+        "z": -3.903,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-couch",
+        "x": -4.32,
+        "z": -1.38,
+        "y": 0.016,
+        "angle": 3.141592653589793,
+        "scale": 0.92,
+        "parent": null
+      },
+      {
+        "key": "modern-side",
+        "x": -4.42,
+        "z": -2.47,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-console",
+        "x": 4.57,
+        "z": -3.903,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-holly",
+        "x": -6.68,
+        "z": -1.05,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": -5.46,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -5.25,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": 0.0,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 0.21,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": 1.8200000000000003,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 2.0300000000000002,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": 3.6399999999999997,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 3.8499999999999996,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": 5.46,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 5.67,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -2.85,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -0.9500000000000002,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 0.9499999999999997,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 2.849999999999999,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -1.02,
+        "z": -10.11,
+        "y": 0.02,
+        "angle": 2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": 1.02,
+        "z": -10.11,
+        "y": 0.02,
+        "angle": -2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-fire",
+        "x": 0,
+        "z": -11.12,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-batten",
+        "x": 1.835,
+        "z": 0.17,
+        "y": 0.04,
+        "angle": 0,
+        "scale": 1.03,
+        "parent": null
+      },
+      {
+        "key": "modern-cabana",
+        "x": 3.56,
+        "z": 1.94,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-daybed",
+        "x": 3.49,
+        "z": 1.97,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-agave",
+        "x": 1.036,
+        "z": 1.91,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-ridge",
+    "name": "林缘双坡木住宅",
+    "section": "现代住宅",
+    "info": "住宅 美式 前院 门廊 后院 户外",
+    "eye": [
+      9.9008,
+      7.2,
+      15.612799999999998
+    ],
+    "target": [
+      2.175,
+      1.48,
+      -1.28
+    ],
+    "walls": [
+      {
+        "start": [
+          -4.76,
+          0
+        ],
+        "end": [
+          4.76,
+          0
+        ],
+        "paint": "wood-woodplank19",
+        "h": 3.24,
+        "holes": [
+          {
+            "at": 4.8999999999999995,
+            "w": 1.16,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 1.75,
+            "w": 2.22,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 7.728,
+            "w": 2.27,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          4.76,
+          -8.4
+        ],
+        "end": [
+          -4.76,
+          -8.4
+        ],
+        "paint": "wood-woodplank19",
+        "h": 3.24,
+        "holes": [
+          {
+            "at": 1.8088,
+            "w": 1.82,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 4.8552,
+            "w": 1.42,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 7.5208,
+            "w": 1.67,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          -4.76,
+          -8.4
+        ],
+        "end": [
+          -4.76,
+          0
+        ],
+        "paint": "wood-woodplank19",
+        "h": 3.24,
+        "holes": [
+          {
+            "at": 2.016,
+            "w": 1.4,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 5.9639999999999995,
+            "w": 1.76,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          4.76,
+          0
+        ],
+        "end": [
+          4.76,
+          -8.4
+        ],
+        "paint": "wood-woodplank19",
+        "h": 3.24,
+        "holes": [
+          {
+            "at": 1.9,
+            "w": 1.01,
+            "kind": "door",
+            "h": 2.26,
+            "y": 1.13
+          }
+        ]
+      },
+      {
+        "start": [
+          -4.76,
+          -4.116
+        ],
+        "end": [
+          4.76,
+          -4.116
+        ],
+        "paint": "preset-cream",
+        "h": 3.24,
+        "holes": [
+          {
+            "at": 3.332,
+            "w": 1.23,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 6.4736,
+            "w": 1.08,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          }
+        ]
+      },
+      {
+        "start": [
+          0,
+          -8.4
+        ],
+        "end": [
+          0,
+          -4.116
+        ],
+        "paint": "preset-cream",
+        "h": 3.24,
+        "holes": []
+      },
+      {
+        "start": [
+          4.76,
+          1.68
+        ],
+        "end": [
+          9.11,
+          1.68
+        ],
+        "paint": "wood-woodplank19",
+        "h": 2.85,
+        "holes": [
+          {
+            "at": 2.175,
+            "w": 3.5199999999999996,
+            "kind": "garage",
+            "h": 2.54,
+            "y": 1.27
+          }
+        ]
+      },
+      {
+        "start": [
+          9.11,
+          1.68
+        ],
+        "end": [
+          9.11,
+          -4.62
+        ],
+        "paint": "preset-charcoal",
+        "h": 2.85,
+        "holes": [
+          {
+            "at": 3.15,
+            "w": 2.15,
+            "kind": "clerestory",
+            "h": 0.62,
+            "y": 2.29
+          }
+        ]
+      },
+      {
+        "start": [
+          9.11,
+          -4.62
+        ],
+        "end": [
+          4.76,
+          -4.62
+        ],
+        "paint": "preset-charcoal",
+        "h": 2.85,
+        "holes": []
+      },
+      {
+        "start": [
+          4.76,
+          0
+        ],
+        "end": [
+          4.76,
+          1.68
+        ],
+        "paint": "preset-charcoal",
+        "h": 2.85,
+        "holes": []
+      }
+    ],
+    "floors": [
+      {
+        "x": 0,
+        "z": -4.2,
+        "w": 9.52,
+        "d": 8.4,
+        "finish": "wood-floorplank1"
+      },
+      {
+        "x": 6.935,
+        "z": -1.47,
+        "w": 4.35,
+        "d": 6.3,
+        "finish": "concrete-polished"
+      },
+      {
+        "x": 6.935,
+        "z": 3.87,
+        "w": 4.09,
+        "d": 4.35,
+        "finish": "concrete-plate"
+      },
+      {
+        "x": 0.14,
+        "z": 0.989,
+        "w": 3.35,
+        "d": 1.96,
+        "finish": "wood-woodplank19"
+      },
+      {
+        "x": 0,
+        "z": -10.24,
+        "w": 5.45,
+        "d": 3.64,
+        "finish": "wood-woodplank19"
+      }
+    ],
+    "roofs": [
+      {
+        "x": 0,
+        "z": -4.2,
+        "w": 9.52,
+        "d": 8.4,
+        "h": 3.24,
+        "style": "gable",
+        "pitch": 29
+      },
+      {
+        "x": 6.935,
+        "z": -1.47,
+        "w": 4.35,
+        "d": 6.3,
+        "h": 2.85,
+        "style": "flat",
+        "pitch": 0
+      }
+    ],
+    "items": [
+      {
+        "key": "modern-step",
+        "x": 0.14,
+        "z": 2.29,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 0.14,
+        "z": 2.876,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 0.14,
+        "z": 3.4619999999999997,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 0.14,
+        "z": 4.048,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 0.14,
+        "z": 4.634,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 0.14,
+        "z": 5.22,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-awning",
+        "x": 0.14,
+        "z": 0.74,
+        "y": 2.43,
+        "angle": 0,
+        "scale": 0.96,
+        "parent": null
+      },
+      {
+        "key": "border-olive",
+        "x": -0.9800000000000001,
+        "z": 0.88,
+        "y": 0.022,
+        "angle": 0,
+        "scale": 0.81,
+        "parent": null
+      },
+      {
+        "key": "modern-hearth",
+        "x": -3.1799999999999997,
+        "z": -3.756,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-couch",
+        "x": -3.08,
+        "z": -1.38,
+        "y": 0.016,
+        "angle": 3.141592653589793,
+        "scale": 0.92,
+        "parent": null
+      },
+      {
+        "key": "modern-side",
+        "x": -3.1799999999999997,
+        "z": -2.47,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-console",
+        "x": 3.33,
+        "z": -3.756,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-holly",
+        "x": -5.4399999999999995,
+        "z": -1.05,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": -4.22,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -4.01,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": -2.8133333333333335,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -2.6033333333333335,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": 2.8133333333333326,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 3.0233333333333325,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": 4.22,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 4.43,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -2.85,
+        "z": -13.38,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -0.9500000000000002,
+        "z": -13.38,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 0.9499999999999997,
+        "z": -13.38,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 2.849999999999999,
+        "z": -13.38,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -1.02,
+        "z": -9.81,
+        "y": 0.02,
+        "angle": 2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": 1.02,
+        "z": -9.81,
+        "y": 0.02,
+        "angle": -2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-fire",
+        "x": 0,
+        "z": -10.82,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-batten",
+        "x": -1.422,
+        "z": 0.178,
+        "y": 0.021,
+        "angle": 0,
+        "scale": 0.73,
+        "parent": null
+      },
+      {
+        "key": "border-hedge",
+        "x": -3.25,
+        "z": 1.32,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-azalea",
+        "x": -4.228,
+        "z": 1.491,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.728,
+        "parent": null
+      },
+      {
+        "key": "modern-cabana",
+        "x": 0,
+        "z": -10.28,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-mesa",
+    "name": "沙丘斜檐露台宅",
+    "section": "现代住宅",
+    "info": "住宅 美式 前院 门廊 后院 户外",
+    "eye": [
+      8.880999999999998,
+      6.9,
+      14.017
+    ],
+    "target": [
+      0,
+      1.5,
+      -2.871
+    ],
+    "walls": [
+      {
+        "start": [
+          -5.35,
+          0
+        ],
+        "end": [
+          5.35,
+          0
+        ],
+        "paint": "preset-cream",
+        "h": 3.03,
+        "holes": [
+          {
+            "at": 7.99,
+            "w": 1.16,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 1.9099999999999997,
+            "w": 2.82,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 4.8629999999999995,
+            "w": 1.964,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 9.68,
+            "w": 1.21,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          5.35,
+          -8.7
+        ],
+        "end": [
+          -5.35,
+          -8.7
+        ],
+        "paint": "preset-cream",
+        "h": 3.03,
+        "holes": [
+          {
+            "at": 2.033,
+            "w": 1.82,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 5.457,
+            "w": 1.42,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 8.453,
+            "w": 1.67,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          -5.35,
+          -8.7
+        ],
+        "end": [
+          -5.35,
+          0
+        ],
+        "paint": "preset-cream",
+        "h": 3.03,
+        "holes": [
+          {
+            "at": 2.0879999999999996,
+            "w": 1.4,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.177,
+            "w": 1.76,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          5.35,
+          0
+        ],
+        "end": [
+          5.35,
+          -8.7
+        ],
+        "paint": "preset-cream",
+        "h": 3.03,
+        "holes": [
+          {
+            "at": 2.3489999999999998,
+            "w": 1.52,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.5249999999999995,
+            "w": 1.87,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          -5.35,
+          -4.263
+        ],
+        "end": [
+          5.35,
+          -4.263
+        ],
+        "paint": "preset-cream",
+        "h": 3.03,
+        "holes": [
+          {
+            "at": 3.7449999999999997,
+            "w": 1.23,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 7.276,
+            "w": 1.08,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          }
+        ]
+      },
+      {
+        "start": [
+          0,
+          -8.7
+        ],
+        "end": [
+          0,
+          -4.263
+        ],
+        "paint": "preset-cream",
+        "h": 3.03,
+        "holes": []
+      }
+    ],
+    "floors": [
+      {
+        "x": 0,
+        "z": -4.35,
+        "w": 10.7,
+        "d": 8.7,
+        "finish": "wood-floorplank1"
+      },
+      {
+        "x": 2.64,
+        "z": 0.989,
+        "w": 3.35,
+        "d": 1.96,
+        "finish": "wood-woodplank19"
+      },
+      {
+        "x": 0,
+        "z": -10.54,
+        "w": 5.45,
+        "d": 3.64,
+        "finish": "wood-woodplank19"
+      },
+      {
+        "x": -2.387,
+        "z": 1.836,
+        "w": 5.36,
+        "d": 3.65,
+        "finish": "wood-woodplank19"
+      }
+    ],
+    "roofs": [
+      {
+        "x": 0,
+        "z": -4.35,
+        "w": 10.7,
+        "d": 8.7,
+        "h": 3.03,
+        "style": "shed",
+        "pitch": 10
+      }
+    ],
+    "items": [
+      {
+        "key": "modern-step",
+        "x": 2.64,
+        "z": 2.29,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 2.64,
+        "z": 2.876,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 2.64,
+        "z": 3.4619999999999997,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 2.64,
+        "z": 4.048,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 2.64,
+        "z": 4.634,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": 2.64,
+        "z": 5.22,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-awning",
+        "x": 2.64,
+        "z": 0.74,
+        "y": 2.43,
+        "angle": 0,
+        "scale": 0.96,
+        "parent": null
+      },
+      {
+        "key": "border-olive",
+        "x": 1.52,
+        "z": 0.88,
+        "y": 0.022,
+        "angle": 0,
+        "scale": 0.81,
+        "parent": null
+      },
+      {
+        "key": "modern-hearth",
+        "x": -3.7699999999999996,
+        "z": -3.903,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-couch",
+        "x": -3.67,
+        "z": -1.38,
+        "y": 0.016,
+        "angle": 3.141592653589793,
+        "scale": 0.92,
+        "parent": null
+      },
+      {
+        "key": "modern-side",
+        "x": -3.7699999999999996,
+        "z": -2.47,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-console",
+        "x": 3.92,
+        "z": -3.903,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-holly",
+        "x": -6.029999999999999,
+        "z": -1.05,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": -4.81,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -4.6,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": -3.206666666666666,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -2.996666666666666,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": -1.603333333333333,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -1.393333333333333,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": 0.0,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 0.21,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": 4.81,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 5.02,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -2.85,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -0.9500000000000002,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 0.9499999999999997,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 2.849999999999999,
+        "z": -13.68,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -1.02,
+        "z": -10.11,
+        "y": 0.02,
+        "angle": 2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": 1.02,
+        "z": -10.11,
+        "y": 0.02,
+        "angle": -2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-fire",
+        "x": 0,
+        "z": -11.12,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-shade",
+        "x": -2.26,
+        "z": 1.97,
+        "y": 0.011,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -3.61,
+        "z": 1.64,
+        "y": 0.011,
+        "angle": 0.7,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -1.46,
+        "z": 1.91,
+        "y": 0.011,
+        "angle": -0.61,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-fire",
+        "x": -2.47,
+        "z": 2.521,
+        "y": 0.011,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "haven-namaqualand_boulder_03",
+        "x": -4.41,
+        "z": 3.46,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.75,
+        "parent": null
+      },
+      {
+        "key": "border-agave",
+        "x": -3.49,
+        "z": 3.49,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-grove",
+    "name": "林湾四坡花园宅",
+    "section": "现代住宅",
+    "info": "住宅 美式 前院 门廊 后院 户外",
+    "eye": [
+      12.168,
+      7.2,
+      19.188
+    ],
+    "target": [
+      2.906,
+      1.48,
+      -1.28
+    ],
+    "walls": [
+      {
+        "start": [
+          -5.85,
+          0
+        ],
+        "end": [
+          5.85,
+          0
+        ],
+        "paint": "preset-sage",
+        "h": 3.17,
+        "holes": [
+          {
+            "at": 4.38,
+            "w": 1.16,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 1.79,
+            "w": 2.406,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.997,
+            "w": 2.32,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 9.975999999999999,
+            "w": 2.147,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          5.85,
+          -9.3
+        ],
+        "end": [
+          -5.85,
+          -9.3
+        ],
+        "paint": "preset-sage",
+        "h": 3.17,
+        "holes": [
+          {
+            "at": 2.223,
+            "w": 1.82,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 5.967,
+            "w": 1.42,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 9.243,
+            "w": 1.67,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          -5.85,
+          -9.3
+        ],
+        "end": [
+          -5.85,
+          0
+        ],
+        "paint": "preset-sage",
+        "h": 3.17,
+        "holes": [
+          {
+            "at": 2.232,
+            "w": 1.4,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          },
+          {
+            "at": 6.603,
+            "w": 1.76,
+            "kind": "window",
+            "h": 2.01,
+            "y": 1.467
+          }
+        ]
+      },
+      {
+        "start": [
+          5.85,
+          0
+        ],
+        "end": [
+          5.85,
+          -9.3
+        ],
+        "paint": "preset-sage",
+        "h": 3.17,
+        "holes": [
+          {
+            "at": 1.9,
+            "w": 1.01,
+            "kind": "door",
+            "h": 2.26,
+            "y": 1.13
+          }
+        ]
+      },
+      {
+        "start": [
+          -5.85,
+          -4.557
+        ],
+        "end": [
+          5.85,
+          -4.557
+        ],
+        "paint": "preset-cream",
+        "h": 3.17,
+        "holes": [
+          {
+            "at": 4.095,
+            "w": 1.23,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          },
+          {
+            "at": 7.956,
+            "w": 1.08,
+            "kind": "door",
+            "h": 2.36,
+            "y": 1.18
+          }
+        ]
+      },
+      {
+        "start": [
+          0,
+          -9.3
+        ],
+        "end": [
+          0,
+          -4.557
+        ],
+        "paint": "preset-cream",
+        "h": 3.17,
+        "holes": []
+      },
+      {
+        "start": [
+          5.85,
+          0.99
+        ],
+        "end": [
+          11.661999999999999,
+          0.99
+        ],
+        "paint": "wood-woodplank19",
+        "h": 2.85,
+        "holes": [
+          {
+            "at": 2.906,
+            "w": 4.982,
+            "kind": "garage",
+            "h": 2.54,
+            "y": 1.27
+          }
+        ]
+      },
+      {
+        "start": [
+          11.661999999999999,
+          0.99
+        ],
+        "end": [
+          11.661999999999999,
+          -6.345
+        ],
+        "paint": "preset-charcoal",
+        "h": 2.85,
+        "holes": [
+          {
+            "at": 3.6675,
+            "w": 2.15,
+            "kind": "clerestory",
+            "h": 0.62,
+            "y": 2.29
+          }
+        ]
+      },
+      {
+        "start": [
+          11.661999999999999,
+          -6.345
+        ],
+        "end": [
+          5.85,
+          -6.345
+        ],
+        "paint": "preset-charcoal",
+        "h": 2.85,
+        "holes": []
+      },
+      {
+        "start": [
+          5.85,
+          0
+        ],
+        "end": [
+          5.85,
+          0.99
+        ],
+        "paint": "preset-charcoal",
+        "h": 2.85,
+        "holes": []
+      }
+    ],
+    "floors": [
+      {
+        "x": 0,
+        "z": -4.65,
+        "w": 11.7,
+        "d": 9.3,
+        "finish": "wood-floorplank1"
+      },
+      {
+        "x": 8.756,
+        "z": -2.6775,
+        "w": 5.812,
+        "d": 7.335,
+        "finish": "concrete-polished"
+      },
+      {
+        "x": 8.756,
+        "z": 3.1799999999999997,
+        "w": 5.5520000000000005,
+        "d": 4.35,
+        "finish": "concrete-plate"
+      },
+      {
+        "x": -1.47,
+        "z": 0.989,
+        "w": 3.35,
+        "d": 1.96,
+        "finish": "wood-woodplank19"
+      },
+      {
+        "x": 0,
+        "z": -11.14,
+        "w": 5.45,
+        "d": 3.64,
+        "finish": "wood-woodplank19"
+      }
+    ],
+    "roofs": [
+      {
+        "x": 0,
+        "z": -4.65,
+        "w": 11.7,
+        "d": 9.3,
+        "h": 3.17,
+        "style": "hip",
+        "pitch": 19
+      },
+      {
+        "x": 8.756,
+        "z": -2.6775,
+        "w": 5.812,
+        "d": 7.335,
+        "h": 2.85,
+        "style": "hip",
+        "pitch": 12
+      }
+    ],
+    "items": [
+      {
+        "key": "modern-step",
+        "x": -1.47,
+        "z": 2.29,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -1.47,
+        "z": 2.876,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -1.47,
+        "z": 3.4619999999999997,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -1.47,
+        "z": 4.048,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -1.47,
+        "z": 4.634,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-step",
+        "x": -1.47,
+        "z": 5.22,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.15,
+        "parent": null
+      },
+      {
+        "key": "modern-awning",
+        "x": -1.47,
+        "z": 0.74,
+        "y": 2.43,
+        "angle": 0,
+        "scale": 0.96,
+        "parent": null
+      },
+      {
+        "key": "border-olive",
+        "x": -2.59,
+        "z": 0.88,
+        "y": 0.022,
+        "angle": 0,
+        "scale": 0.81,
+        "parent": null
+      },
+      {
+        "key": "modern-hearth",
+        "x": -4.27,
+        "z": -4.197,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-couch",
+        "x": -4.17,
+        "z": -1.38,
+        "y": 0.016,
+        "angle": 3.141592653589793,
+        "scale": 0.92,
+        "parent": null
+      },
+      {
+        "key": "modern-side",
+        "x": -4.27,
+        "z": -2.47,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-console",
+        "x": 4.42,
+        "z": -4.197,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-holly",
+        "x": -6.529999999999999,
+        "z": -1.05,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": -5.31,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -5.1,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": -3.54,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -3.33,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": 1.7699999999999996,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 1.9799999999999995,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": 3.54,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 3.75,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": 5.31,
+        "z": 0.76,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.86,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": 5.52,
+        "z": 1.35,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.19,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -2.85,
+        "z": -14.280000000000001,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": -0.9500000000000002,
+        "z": -14.280000000000001,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 0.9499999999999997,
+        "z": -14.280000000000001,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 2.849999999999999,
+        "z": -14.280000000000001,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -1.02,
+        "z": -10.71,
+        "y": 0.02,
+        "angle": 2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": 1.02,
+        "z": -10.71,
+        "y": 0.02,
+        "angle": -2.67,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-fire",
+        "x": 0,
+        "z": -11.72,
+        "y": 0.016,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-bower",
+        "x": -1.47,
+        "z": 4.875,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-vine",
+        "x": -1.94,
+        "z": 5.618,
+        "y": 1.32,
+        "angle": 0,
+        "scale": 0.63,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 3.37,
+        "z": 2.27,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-planter",
+        "x": 3.37,
+        "z": 2.52,
+        "y": 0.944,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-lupine",
+        "x": 4.14,
+        "z": 2.91,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-tree",
+    "name": "缎红金饰圣诞树",
+    "section": "节日陈设",
+    "info": "圣诞节 客厅 挂件",
+    "eye": [
+      1.35,
+      1.87,
+      5.39
+    ],
+    "target": [
+      0,
+      1.137,
+      0
+    ],
+    "walls": [],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "fir-noble",
+        "x": 0,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.0,
+        "z": 0.694,
+        "y": 0.3,
+        "angle": 0.0,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": 0.2822752302946053,
+        "z": 0.634000547603965,
+        "y": 0.3170816515666885,
+        "angle": 0.41887902047863906,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.5157425088813116,
+        "z": 0.4643766408130476,
+        "y": 0.32575579124806664,
+        "angle": 0.8377580409572781,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": 0.6600332223088365,
+        "z": 0.21445779409621352,
+        "y": 0.32175304660193743,
+        "angle": 1.2566370614359172,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": 0.6901981953855817,
+        "z": -0.07254275350775141,
+        "y": 0.30704355049600457,
+        "angle": 1.6755160819145563,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.6010216302264004,
+        "z": -0.34699999999999986,
+        "y": 0.2888672505931001,
+        "angle": 2.0943951023931953,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": 0.4079229650909764,
+        "z": -0.5614577940962134,
+        "y": 0.27617043975419353,
+        "angle": 2.5132741228718345,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.14429071342752495,
+        "z": -0.6788344349092611,
+        "y": 0.2752024310282537,
+        "angle": 2.9321531433504737,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.14429071342752478,
+        "z": -0.6788344349092611,
+        "y": 0.28643967394574027,
+        "angle": 3.3510321638291125,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.40792296509097625,
+        "z": -0.5614577940962134,
+        "y": 0.30435124820787296,
+        "angle": 3.7699111843077517,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": -0.6010216302264002,
+        "z": -0.3470000000000003,
+        "y": 0.3201211577205051,
+        "angle": 4.1887902047863905,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": -0.6901981953855816,
+        "z": -0.07254275350775204,
+        "y": 0.325987524123099,
+        "angle": 4.607669225265029,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": -0.6600332223088365,
+        "z": 0.21445779409621335,
+        "y": 0.31906294832190557,
+        "angle": 5.026548245743669,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.5157425088813115,
+        "z": 0.46437664081304775,
+        "y": 0.30275567530553005,
+        "angle": 5.445427266222309,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.2822752302946053,
+        "z": 0.634000547603965,
+        "y": 0.285092071328249,
+        "angle": 5.8643062867009474,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.5914293621539162,
+        "z": 0.14523191654113737,
+        "y": 0.59,
+        "angle": 1.33,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": 0.5911773294044128,
+        "z": -0.1462544536014765,
+        "y": 0.6070816515666885,
+        "angle": 1.8133219467061221,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": 0.45549369494750347,
+        "z": -0.40423569098122775,
+        "y": 0.6157557912480666,
+        "angle": 2.296643893412244,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.21546194427221127,
+        "z": -0.5696114031253574,
+        "y": 0.6117530466019374,
+        "angle": 2.7799658401183662,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": -0.07392954123793233,
+        "z": -0.6044960073750272,
+        "y": 0.5970435504960045,
+        "angle": 3.2632877868244883,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": -0.3463846597980206,
+        "z": -0.5008978613016924,
+        "y": 0.5788672505931001,
+        "angle": 3.7466097335306103,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.5394872271860567,
+        "z": -0.2825500516777516,
+        "y": 0.5661704397541935,
+        "angle": 4.229931680236732,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.6089997723516515,
+        "z": 0.0005265696883101685,
+        "y": 0.5652024310282537,
+        "angle": 4.713253626942854,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": -0.5389978089143492,
+        "z": 0.2834825602846332,
+        "y": 0.5764396739457402,
+        "angle": 5.1965755736489765,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": -0.34551794308252454,
+        "z": 0.5014961126549451,
+        "y": 0.594351248207873,
+        "angle": 5.679897520355098,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": -0.0728840804330987,
+        "z": 0.6046229492993311,
+        "y": 0.6101211577205051,
+        "angle": 6.163219467061221,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": 0.21644664669516261,
+        "z": 0.5692379547556711,
+        "y": 0.615987524123099,
+        "angle": 6.646541413767341,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": 0.4561920555304264,
+        "z": 0.4034474048385047,
+        "y": 0.6090629483219056,
+        "angle": 7.129863360473465,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": 0.23205882373010295,
+        "z": -0.44401543028255336,
+        "y": 0.91,
+        "angle": 2.66,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": -0.04483255990326118,
+        "z": -0.4989900215159823,
+        "y": 0.9270816515666885,
+        "angle": 3.2311986642890536,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": -0.307489922539071,
+        "z": -0.39553880661310103,
+        "y": 0.9357557912480666,
+        "angle": 3.802397328578107,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": -0.4725214073886981,
+        "z": -0.16650681535421907,
+        "y": 0.9317530466019375,
+        "angle": 4.37359599286716,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.48753068406913724,
+        "z": 0.11538991329868951,
+        "y": 0.9170435504960046,
+        "angle": 4.944794657156214,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.3477524132848303,
+        "z": 0.36065115978543116,
+        "y": 0.8988672505931001,
+        "angle": 5.515993321445267,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": -0.09756520838372776,
+        "z": 0.4914082112796242,
+        "y": 0.8861704397541935,
+        "angle": 6.08719198573432,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": 0.18359826081638753,
+        "z": 0.46614662781703975,
+        "y": 0.8852024310282538,
+        "angle": 6.658390650023373,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.4064705794506213,
+        "z": 0.2928867836572284,
+        "y": 0.8964396739457403,
+        "angle": 7.229589314312427,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": 0.5002913610931572,
+        "z": 0.026637455125371093,
+        "y": 0.9143512482078731,
+        "angle": 7.8007879786014795,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": 0.435273170478456,
+        "z": -0.24806907719752783,
+        "y": 0.9301211577205052,
+        "angle": 8.371986642890533,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": -0.30459270126134713,
+        "z": -0.26843860813660125,
+        "y": 1.21,
+        "angle": 3.99,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": -0.40588055748756147,
+        "z": -0.009847489709888779,
+        "y": 1.2270816515666885,
+        "angle": 4.688131700797732,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.3172523900054115,
+        "z": 0.25335137859473805,
+        "y": 1.2357557912480666,
+        "angle": 5.386263401595464,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.0801783033721595,
+        "z": 0.3980043211679516,
+        "y": 1.2317530466019375,
+        "angle": 6.084395102393195,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.19441210249151125,
+        "z": 0.3564266185413628,
+        "y": 1.2170435504960047,
+        "angle": 6.782526803190928,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": 0.37803492494955787,
+        "z": 0.14807293985864597,
+        "y": 1.1988672505931,
+        "angle": 7.480658503988659,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.38477100463350633,
+        "z": -0.1295657130313506,
+        "y": 1.1861704397541935,
+        "angle": 8.178790204786392,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": 0.21146845499605044,
+        "z": -0.34657912883147396,
+        "y": 1.1852024310282536,
+        "angle": 8.876921905584123,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.060782534944145886,
+        "z": -0.40142431845338383,
+        "y": 1.1964396739457404,
+        "angle": 9.575053606381854,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.2520513737403528,
+        "z": 0.17526866518462725,
+        "y": 1.48,
+        "angle": 5.32,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.0201209007401043,
+        "z": 0.30633992451753145,
+        "y": 1.4970816515666885,
+        "angle": 6.2175979010256555,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.2269610209090191,
+        "z": 0.2067309724930829,
+        "y": 1.5057557912480666,
+        "angle": 7.115195802051311,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": 0.3031366646525447,
+        "z": -0.04855061836198034,
+        "y": 1.5017530466019375,
+        "angle": 8.012793703076966,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.1510442170516458,
+        "z": -0.26727260333834313,
+        "y": 1.4870435504960047,
+        "angle": 8.910391604102621,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.11478760672966831,
+        "z": -0.2847328666334026,
+        "y": 1.4688672505931,
+        "angle": 9.807989505128276,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.2941820214030841,
+        "z": -0.08778347386151561,
+        "y": 1.4561704397541935,
+        "angle": 10.705587406153931,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.07029419528458887,
+        "z": 0.18296099614205233,
+        "y": 1.75,
+        "angle": 6.65,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-straw",
+        "x": 0.19572834855760057,
+        "z": -0.010315695367468939,
+        "y": 1.7670816515666885,
+        "angle": 7.906637061435918,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.050672576685894755,
+        "z": -0.18933644649673795,
+        "y": 1.7757557912480666,
+        "angle": 9.163274122871835,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.1644109738681821,
+        "z": -0.10670066387664111,
+        "y": 1.7717530466019376,
+        "angle": 10.419911184307752,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.1522841466599021,
+        "z": 0.12339180959879564,
+        "y": 1.7570435504960047,
+        "angle": 11.67654824574367,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-spruce",
+        "x": 0.12500084371946193,
+        "z": -0.01583632120862208,
+        "y": 1.942,
+        "angle": 7.98,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ice",
+        "x": -0.01583632120862207,
+        "z": -0.12500084371946193,
+        "y": 1.9590816515666885,
+        "angle": 9.550796326794897,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-cookie",
+        "x": -0.12500084371946193,
+        "z": 0.01583632120862206,
+        "y": 1.9677557912480665,
+        "angle": 11.121592653589794,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-finial",
+        "x": 0.015836321208622054,
+        "z": 0.12500084371946193,
+        "y": 1.9637530466019375,
+        "angle": 12.69238898038469,
+        "scale": 0.91,
+        "parent": 0
+      },
+      {
+        "key": "noel-ribbon",
+        "x": 0,
+        "z": 0.064,
+        "y": 2.045,
+        "angle": 0,
+        "scale": 1.119,
+        "parent": 0
+      }
+    ]
+  },
+  {
+    "key": "set-mantel",
+    "name": "冬青松枝圣诞壁炉",
+    "section": "节日陈设",
+    "info": "圣诞节 壁炉 客厅",
+    "eye": [
+      1.8668,
+      2.2617,
+      5.4927
+    ],
+    "target": [
+      0,
+      0.99443,
+      0
+    ],
+    "walls": [
+      {
+        "start": [
+          -1.981,
+          -0.36
+        ],
+        "end": [
+          1.981,
+          -0.36
+        ],
+        "paint": "preset-sage",
+        "h": 2.584,
+        "holes": []
+      }
+    ],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-hearth",
+        "x": 0,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "fir-sisal",
+        "x": -0.785,
+        "z": 0,
+        "y": 1.3260000944137573,
+        "angle": 0,
+        "scale": 1.267,
+        "parent": 0
+      },
+      {
+        "key": "fir-sisal",
+        "x": 0.785,
+        "z": 0,
+        "y": 1.3260000944137573,
+        "angle": 0,
+        "scale": 1.267,
+        "parent": 0
+      },
+      {
+        "key": "noel-swag",
+        "x": 0,
+        "z": 0.291,
+        "y": 0.886,
+        "angle": 0,
+        "scale": 0.885,
+        "parent": 0
+      },
+      {
+        "key": "noel-wreath",
+        "x": 0,
+        "z": -0.143,
+        "y": 1.529,
+        "angle": 0,
+        "scale": 1.176,
+        "parent": null
+      },
+      {
+        "key": "fir-basket",
+        "x": 1.59,
+        "z": 0.236,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "fir-oak",
+        "x": -1.462,
+        "z": 0.186,
+        "y": 0,
+        "angle": 0,
+        "scale": 1.28,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-ghost",
+    "name": "万圣节黑月门廊",
+    "section": "节日陈设",
+    "info": "万圣节 玄关 户外",
+    "eye": [
+      2.4596000000000005,
+      2.9799,
+      7.236900000000001
+    ],
+    "target": [
+      0,
+      1.3102100000000003,
+      0
+    ],
+    "walls": [],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-bower",
+        "x": 0,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "boo-web",
+        "x": -0.42,
+        "z": 0.701,
+        "y": 1.437,
+        "angle": 0,
+        "scale": 0.851,
+        "parent": null
+      },
+      {
+        "key": "boo-hats",
+        "x": 0.432,
+        "z": 0.33,
+        "y": 1.926,
+        "angle": 0,
+        "scale": 1.106,
+        "parent": null
+      },
+      {
+        "key": "boo-cat",
+        "x": 1.28,
+        "z": 0.74,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "boo-ghost",
+        "x": -0.943,
+        "z": 0.82,
+        "y": 0,
+        "angle": 0,
+        "scale": 2.21,
+        "parent": null
+      },
+      {
+        "key": "boo-black",
+        "x": -1.379,
+        "z": 0.693,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "boo-spider",
+        "x": 0.536,
+        "z": 1.039,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.735,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-autumn",
+    "name": "丰收节壁炉台",
+    "section": "节日陈设",
+    "info": "感恩节 秋季 南瓜",
+    "eye": [
+      1.82624,
+      2.21256,
+      5.37336
+    ],
+    "target": [
+      0,
+      0.9728240000000001,
+      0
+    ],
+    "walls": [
+      {
+        "start": [
+          -1.81,
+          -0.39
+        ],
+        "end": [
+          1.81,
+          -0.39
+        ],
+        "paint": "preset-cream",
+        "h": 2.44,
+        "holes": []
+      }
+    ],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-fluted",
+        "x": 0,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "harvest-wheat",
+        "x": -0.632,
+        "z": 0,
+        "y": 1.1845000982284546,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "harvest-squash",
+        "x": -0.323,
+        "z": 0,
+        "y": 1.1845000982284546,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "harvest-turkey",
+        "x": 0.552,
+        "z": 0,
+        "y": 1.1845000982284546,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "harvest-leaves",
+        "x": 0,
+        "z": 0.311,
+        "y": 0.824,
+        "angle": 0,
+        "scale": 0.782,
+        "parent": 0
+      },
+      {
+        "key": "harvest-stack",
+        "x": 1.275,
+        "z": 0.146,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "harvest-bloom",
+        "x": -1.256,
+        "z": 0.134,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "harvest-wreath",
+        "x": 0,
+        "z": -0.185,
+        "y": 1.3,
+        "angle": 0,
+        "scale": 0.923,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-valentine",
+    "name": "玫瑰情人节玄关",
+    "section": "节日陈设",
+    "info": "情人节 心形 花饰",
+    "eye": [
+      1.1856,
+      1.4364,
+      3.4884
+    ],
+    "target": [
+      0,
+      0.63156,
+      0
+    ],
+    "walls": [],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-console",
+        "x": 0,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "love-vase",
+        "x": -0.545,
+        "z": 0,
+        "y": 0.831000030040741,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "love-floral",
+        "x": 0.024,
+        "z": 0,
+        "y": 0.831000030040741,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "love-box",
+        "x": 0.576,
+        "z": 0,
+        "y": 0.831000030040741,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "love-garland",
+        "x": 0,
+        "z": 0.269,
+        "y": 0.481,
+        "angle": 0,
+        "scale": 0.867,
+        "parent": 0
+      }
+    ]
+  },
+  {
+    "key": "set-shamrock",
+    "name": "幸运草节日小景",
+    "section": "节日陈设",
+    "info": "圣帕特里克节 桌面",
+    "eye": [
+      1.2376,
+      1.4993999999999998,
+      3.6414
+    ],
+    "target": [
+      0,
+      0.6592600000000001,
+      0
+    ],
+    "walls": [],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-console",
+        "x": 0,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "lucky-pot",
+        "x": -0.556,
+        "z": 0,
+        "y": 0.831000030040741,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "lucky-arc",
+        "x": 0,
+        "z": 0,
+        "y": 0.831000030040741,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "lucky-harp",
+        "x": 0.531,
+        "z": 0,
+        "y": 0.831000030040741,
+        "angle": 0,
+        "scale": 1,
+        "parent": 0
+      },
+      {
+        "key": "lucky-chain",
+        "x": 0,
+        "z": 0.232,
+        "y": 0.463,
+        "angle": 0,
+        "scale": 0.734,
+        "parent": 0
+      }
+    ]
+  },
+  {
+    "key": "set-july",
+    "name": "独立日迎宾围栏",
+    "section": "节日陈设",
+    "info": "独立日 栅栏 前院",
+    "eye": [
+      2.418,
+      2.9295000000000004,
+      7.1145000000000005
+    ],
+    "target": [
+      0,
+      1.2880500000000001,
+      0
+    ],
+    "walls": [],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-screen",
+        "x": -0.955,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "july-chain",
+        "x": 0,
+        "z": 0.133,
+        "y": 1.226,
+        "angle": 0,
+        "scale": 0.919,
+        "parent": 0
+      },
+      {
+        "key": "july-pinwheel",
+        "x": -1.59,
+        "z": 0.49,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-mums",
+        "x": -1.164,
+        "z": 0.502,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-screen",
+        "x": 0.955,
+        "z": 0,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "july-chain",
+        "x": 0,
+        "z": 0.133,
+        "y": 1.226,
+        "angle": 0,
+        "scale": 0.919,
+        "parent": 4
+      },
+      {
+        "key": "july-pinwheel",
+        "x": 1.59,
+        "z": 0.49,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-mums",
+        "x": 1.164,
+        "z": 0.502,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "july-hoop",
+        "x": 0,
+        "z": 0.176,
+        "y": 0.744,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "july-drum",
+        "x": 0,
+        "z": 0.697,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-border",
+    "name": "四季路缘花境",
+    "section": "现代庭院",
+    "info": "前院 路边 花草 灌木 石头",
+    "eye": [
+      2.1944,
+      2.6586,
+      6.4566
+    ],
+    "target": [
+      0,
+      1.16894,
+      0
+    ],
+    "walls": [],
+    "floors": [],
+    "roofs": [],
+    "items": [
+      {
+        "key": "border-azalea",
+        "x": -1.344,
+        "z": -0.387,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-fountain",
+        "x": -0.34,
+        "z": -0.387,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-boxwood",
+        "x": 0.551,
+        "z": -0.387,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-switch",
+        "x": 1.381,
+        "z": -0.387,
+        "y": 0,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-fescue",
+        "x": -1.561,
+        "z": 0.261,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.789,
+        "parent": null
+      },
+      {
+        "key": "border-lupine",
+        "x": -0.957,
+        "z": 0.261,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.789,
+        "parent": null
+      },
+      {
+        "key": "border-hosta",
+        "x": -0.353,
+        "z": 0.261,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.789,
+        "parent": null
+      },
+      {
+        "key": "border-echinacea",
+        "x": 0.2509999999999999,
+        "z": 0.261,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.789,
+        "parent": null
+      },
+      {
+        "key": "border-pink",
+        "x": 0.855,
+        "z": 0.261,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.789,
+        "parent": null
+      },
+      {
+        "key": "border-cosmos",
+        "x": 1.459,
+        "z": 0.261,
+        "y": 0,
+        "angle": 0,
+        "scale": 0.789,
+        "parent": null
+      },
+      {
+        "key": "haven-rock_09",
+        "x": -1.42,
+        "z": 0.667,
+        "y": -0.036,
+        "angle": 0.0,
+        "scale": 2.26102743996834,
+        "parent": null
+      },
+      {
+        "key": "haven-rock_moss_set_01",
+        "x": -0.73,
+        "z": 0.5640748606381217,
+        "y": -0.036,
+        "angle": 0.37,
+        "scale": 0.3266918269343305,
+        "parent": null
+      },
+      {
+        "key": "haven-rock_07",
+        "x": -0.040000000000000036,
+        "z": 0.8015527215407799,
+        "y": -0.036,
+        "angle": 0.74,
+        "scale": 1.3389701553120712,
+        "parent": null
+      },
+      {
+        "key": "haven-namaqualand_stones_01",
+        "x": 0.6499999999999999,
+        "z": 0.5940260831519408,
+        "y": -0.036,
+        "angle": 1.1099999999999999,
+        "scale": 4.495045587269765,
+        "parent": null
+      },
+      {
+        "key": "haven-stone_01",
+        "x": 1.3399999999999999,
+        "z": 0.6278451489335511,
+        "y": -0.036,
+        "angle": 1.48,
+        "scale": 1.6493960167682058,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-terrace",
+    "name": "百叶凉亭会客区",
+    "section": "现代庭院",
+    "info": "后院 露台 火盆",
+    "eye": [
+      3.0992,
+      3.7548,
+      9.1188
+    ],
+    "target": [
+      0,
+      1.6509200000000002,
+      0
+    ],
+    "walls": [],
+    "floors": [
+      {
+        "x": 0,
+        "z": 0,
+        "w": 5.4,
+        "d": 4.84,
+        "finish": "wood-woodplank19"
+      }
+    ],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-cabana",
+        "x": 0,
+        "z": 0,
+        "y": 0.015,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": -1.117,
+        "z": 0.323,
+        "y": 0.017,
+        "angle": 1.07,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-chair",
+        "x": 1.117,
+        "z": 0.323,
+        "y": 0.017,
+        "angle": -1.07,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-fire",
+        "x": 0,
+        "z": 0.535,
+        "y": 0.017,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-swing",
+        "x": 0,
+        "z": -0.82,
+        "y": 0.454,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-hooks",
+        "x": 1.266,
+        "z": -0.708,
+        "y": 1.573,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-olive",
+        "x": -2.24,
+        "z": -0.85,
+        "y": 0.015,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      }
+    ]
+  },
+  {
+    "key": "set-reading",
+    "name": "奶油弧形会客区",
+    "section": "室内陈设",
+    "info": "现代 日常 室内 客厅",
+    "eye": [
+      2.5584000000000002,
+      3.0996,
+      7.5276
+    ],
+    "target": [
+      0,
+      1.36284,
+      0
+    ],
+    "walls": [],
+    "floors": [
+      {
+        "x": 0,
+        "z": 0,
+        "w": 5.052,
+        "d": 3.61,
+        "finish": "wood-floorplank1"
+      }
+    ],
+    "roofs": [],
+    "items": [
+      {
+        "key": "modern-couch",
+        "x": -0.314,
+        "z": -0.573,
+        "y": 0.014,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-stool",
+        "x": 1.294,
+        "z": 0.513,
+        "y": 0.014,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "border-olive",
+        "x": -1.975,
+        "z": -0.611,
+        "y": 0.014,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-side",
+        "x": -0.162,
+        "z": 0.793,
+        "y": 0.014,
+        "angle": 0,
+        "scale": 1,
+        "parent": null
+      },
+      {
+        "key": "modern-vessel",
+        "x": 0,
+        "z": 0,
+        "y": 0.48500001430511475,
+        "angle": 0,
+        "scale": 0.75,
+        "parent": 3
+      }
+    ]
+  }
+]

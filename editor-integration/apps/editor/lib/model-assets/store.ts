@@ -33,16 +33,23 @@ export class ModelAssetStore {
       : structuredClone(initialTaxonomy)
     const { nodes, revision } = saved
     const catalogIds: Record<string, string> = saved.catalogIds ?? {}
-    // On first use match existing folders by path. Keep their IDs through later moves and renames.
-    if (!saved.catalogIds) {
-      for (const folder of catalogFolders) {
-        const parentId = catalogIds[folder.parentId!] ?? folder.parentId
-        const existing =
-          nodes.find((n) => n.id === folder.id) ??
-          nodes.find((n) => n.parentId === parentId && n.name === folder.name)
-        if (existing) {
-          if (existing.id !== folder.id) catalogIds[folder.id] = existing.id
-        } else nodes.push({ ...folder, parentId })
+    // Reconcile newly published categories even after an earlier mapping was saved.
+    const used = new Set(this.builtins.map((r) => r.metadata.category))
+    for (const folder of [...catalogFolders].reverse()) {
+      if (used.has(folder.id) && folder.parentId) used.add(folder.parentId)
+    }
+    for (const folder of catalogFolders) {
+      if (saved.catalogIds && !used.has(folder.id)) continue
+      if (nodes.some((n) => n.id === catalogIds[folder.id])) continue
+      const parentId = catalogIds[folder.parentId!] ?? folder.parentId
+      const existing =
+        nodes.find((n) => n.id === folder.id) ??
+        nodes.find((n) => n.parentId === parentId && n.name === folder.name)
+      if (existing) {
+        if (existing.id !== folder.id) catalogIds[folder.id] = existing.id
+      } else {
+        delete catalogIds[folder.id]
+        nodes.push({ ...folder, parentId })
       }
     }
     return { taxonomy: { nodes, revision }, catalogIds }

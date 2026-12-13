@@ -19,12 +19,14 @@ export function componentAsset(record: ModelRecord) {
 
 // A wedding chair is filed with the wedding set but interchanges with seating.
 function styleGroup(category: string, id?: string) {
+  if (id?.startsWith('season-fir-') || id === 'oak-X01' || id === 'oak-fir') return 'christmas-tree'
   return id === 'oak-WG02' && category === 'oak-wedding' ? 'oak-seats' : category
 }
 
 export function componentChoices(node: ItemNode, records: ModelRecord[]) {
   const current = records.find((r) => r.id === node.asset.id)
   const category = styleGroup(current?.metadata.category ?? node.asset.category, node.asset.id)
+  const dressedTree = category === 'christmas-tree' && node.children.length > 0
   const mounting = node.metadata.oakScene
     ? (current?.asset.attachTo ?? node.asset.attachTo)
     : node.asset.attachTo
@@ -32,6 +34,7 @@ export function componentChoices(node: ItemNode, records: ModelRecord[]) {
     (r) =>
       r.status === 'published' &&
       !r.baseAsset?.tool &&
+      (!dressedTree || (r.facts.dimensions[1] >= 1.5 && r.id !== 'season-fir-flatback')) &&
       styleGroup(r.metadata.category, r.id) === category &&
       r.asset.attachTo === mounting,
   )
@@ -59,6 +62,15 @@ export function replaceComponent(
   for (const childId of old.children) {
     const child = scene.nodes[childId as AnyNodeId]
     if (child?.type !== 'item') continue
+    if (child.metadata.followsShape) {
+      const position = child.position.map(
+        (p, i) => (p * asset.dimensions[i]!) / old.asset.dimensions[i]!,
+      ) as Vec3
+      const ratio = asset.dimensions[1] / old.asset.dimensions[1]
+      const scale = child.scale.map((v) => v * ratio) as Vec3
+      updates.push({ id: child.id, data: { position, scale } })
+      continue
+    }
     const [x, y, z] = child.position
     if (
       Math.abs(x) > (asset.dimensions[0] * old.scale[0]) / 2 + 0.012 ||

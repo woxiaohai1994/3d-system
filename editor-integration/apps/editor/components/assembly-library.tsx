@@ -18,11 +18,13 @@ import {
 import { buildHomes } from '@/lib/backlot/build'
 import { districts, makePlan } from '@/lib/backlot/catalog'
 import { oakAssembly, oakScenes } from '@/lib/backlot/oak-scenes'
+import { seasonAssembly, seasonSets } from '@/lib/backlot/season-sets'
 import oakViews from '../public/backlot/oak/parts/views.json'
 import { AssemblyProperties, AssetShelf } from './assembly-properties'
 import { modelRequest, useModelLibrary } from './model-library-provider'
 import { useVisit } from './room-visit'
 
+const sets = [...seasonSets, ...oakScenes]
 const url = '/api/model-assets/assemblies'
 const builtins = [
   ...districts.flatMap((d) => [
@@ -34,8 +36,11 @@ const builtins = [
 const button = 'rounded-md bg-primary px-2 py-2 text-primary-foreground'
 function focusSet(b: BuildingNode) {
   const key = b.metadata.oakScene
-  if (typeof key !== 'string' || !Object.hasOwn(oakViews, key)) return
-  const view = oakViews[key as keyof typeof oakViews]
+  if (typeof key !== 'string') return
+  const view =
+    seasonSets.find((s) => s.key === key) ??
+    (Object.hasOwn(oakViews, key) ? oakViews[key as keyof typeof oakViews] : undefined)
+  if (!view) return
   const world = (p: number[]) =>
     new Vector3()
       .fromArray(p)
@@ -339,7 +344,7 @@ export default function AssemblyLibrary() {
             />
             <h3 className="font-medium">栎庭场景</h3>
             <div className="flex flex-wrap gap-1">
-              {['全部', ...new Set(oakScenes.map((row) => row.section))].map((x) => (
+              {['全部', ...new Set(sets.map((row) => row.section))].map((x) => (
                 <button
                   key={x}
                   type="button"
@@ -352,7 +357,7 @@ export default function AssemblyLibrary() {
               ))}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {oakScenes
+              {sets
                 .filter(
                   (row) =>
                     (section === '全部' || row.section === section) &&
@@ -366,6 +371,10 @@ export default function AssemblyLibrary() {
                     title={row.name}
                     onClick={() =>
                       run(async () => {
+                        if ('items' in row) {
+                          start(seasonAssembly(row, records), row.name)
+                          return
+                        }
                         const response = await fetch(`/backlot/oak/parts/${row.key}.json`)
                         if (!response.ok) throw Error('场景加载失败，请重试。')
                         start(oakAssembly(row.key, await response.json(), records), row.name)
@@ -375,8 +384,8 @@ export default function AssemblyLibrary() {
                     <img
                       alt=""
                       loading="lazy"
-                      className="aspect-[4/3] w-full rounded object-cover"
-                      src={`/backlot/oak/${row.key}.webp`}
+                      className="aspect-[4/3] w-full rounded object-contain"
+                      src={`/backlot/${'items' in row ? 'season' : 'oak'}/${row.key}.webp`}
                     />
                     <span className="mt-1 block truncate">{row.name}</span>
                   </button>

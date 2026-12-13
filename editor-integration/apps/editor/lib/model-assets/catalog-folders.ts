@@ -61,6 +61,8 @@ export const catalogFolders: ModelCategory[] = [
   { id: 'oak-valentine', name: '情人节', parentId: 'oak-holiday', icon: 'decor' },
   { id: 'oak-patrick', name: '圣帕特里克节', parentId: 'oak-holiday', icon: 'decor' },
   { id: 'oak-independence', name: '独立日', parentId: 'oak-holiday', icon: 'decor' },
+  { id: 'oak-thanksgiving', name: '感恩节', parentId: 'oak-holiday', icon: 'decor' },
+  { id: 'oak-rocks', name: '景石与砾石', parentId: 'landscape', icon: 'landscape' },
   { id: 'oak-patio', name: '户外桌椅', parentId: 'outdoor', icon: 'outdoor' },
   { id: 'oak-fence', name: '围栏与大门', parentId: 'outdoor', icon: 'outdoor' },
   { id: 'oak-paths', name: '步道与铺装', parentId: 'outdoor', icon: 'outdoor' },
