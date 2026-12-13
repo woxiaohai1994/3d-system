@@ -4,7 +4,6 @@ import { type AnyNode, type AnyNodeId, DoorNode, useInteractive, useScene } from
 import {
   ActionButton,
   ActionGroup,
-  cn,
   PanelSection,
   PanelWrapper,
   SegmentedControl,
@@ -15,31 +14,34 @@ import {
 } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
 import { useViewer } from '@pascal-app/viewer'
-import { Copy, DoorOpen, FlipHorizontal2, Move, Trash2 } from 'lucide-react'
+import { Copy, FlipHorizontal2, Move, Trash2 } from 'lucide-react'
 import { useCallback, useRef } from 'react'
 import { OpeningDocumentationFields } from '../shared/opening-documentation-fields'
+import { OpeningStyleCard } from '../shared/opening-style-card'
 import { scaleHandleHeight } from './door-math'
 
 const doorTypeOptions = [
-  { label: 'Hinged', value: 'hinged', available: true },
-  { label: 'Double', value: 'double', available: true },
-  { label: 'French', value: 'french', available: true },
-  { label: 'Folding', value: 'folding', available: true },
-  { label: 'Pocket', value: 'pocket', available: true },
-  { label: 'Barn', value: 'barn', available: true },
-  { label: 'Sliding', value: 'sliding', available: true },
+  { label: 'Hinged', value: 'hinged', zh: '单开门', available: true },
+  { label: 'Double', value: 'double', zh: '双开门', available: true },
+  { label: 'French', value: 'french', zh: '法式玻璃门', available: true },
+  { label: 'Folding', value: 'folding', zh: '折叠门', available: true },
+  { label: 'Pocket', value: 'pocket', zh: '入墙移门', available: true },
+  { label: 'Barn', value: 'barn', zh: '谷仓门', available: true },
+  { label: 'Sliding', value: 'sliding', zh: '推拉门', available: true },
 ] satisfies {
   label: string
+  zh: string
   value: DoorNode['doorType']
   available: boolean
 }[]
 
 const garageDoorTypeOptions = [
-  { label: 'Sectional', value: 'garage-sectional', available: true },
-  { label: 'Roll-up', value: 'garage-rollup', available: true },
-  { label: 'Tilt-up', value: 'garage-tiltup', available: true },
+  { label: 'Sectional', value: 'garage-sectional', zh: '分段提升门', available: true },
+  { label: 'Roll-up', value: 'garage-rollup', zh: '卷帘门', available: true },
+  { label: 'Tilt-up', value: 'garage-tiltup', zh: '上翻门', available: true },
 ] satisfies {
   label: string
+  zh: string
   value: DoorNode['doorType']
   available: boolean
 }[]
@@ -93,19 +95,6 @@ const hingedDoorSegments: DoorNode['segments'] = [
   },
 ]
 
-const defaultDoorDimensions: Record<DoorNode['doorType'], { width: number; height: number }> = {
-  hinged: { width: 0.9, height: 2.1 },
-  double: { width: 1.5, height: 2.1 },
-  french: { width: 1.5, height: 2.1 },
-  folding: { width: 1.8, height: 2.1 },
-  pocket: { width: 0.9, height: 2.1 },
-  barn: { width: 1, height: 2.1 },
-  sliding: { width: 1.5, height: 2.1 },
-  'garage-sectional': { width: 2.7, height: 2.4 },
-  'garage-rollup': { width: 2.7, height: 2.4 },
-  'garage-tiltup': { width: 2.7, height: 2.4 },
-}
-
 const defaultDoorSegmentsByType: Record<DoorNode['doorType'], DoorNode['segments']> = {
   hinged: hingedDoorSegments,
   double: hingedDoorSegments,
@@ -135,7 +124,7 @@ function isSameDoorValue(current: unknown, next: unknown): boolean {
 }
 
 export default function DoorPanel() {
-  const { t: uiText, label: uiLabel } = useI18n()
+  const { t: uiText, locale } = useI18n()
 
   const selectedId = useViewer((s) => s.selection.selectedIds[0])
   const setSelection = useViewer((s) => s.setSelection)
@@ -362,20 +351,12 @@ export default function DoorPanel() {
   }
 
   const getDoorTypeUpdates = (nextDoorType: DoorNode['doorType']): Partial<DoorNode> => {
-    const dimensions = defaultDoorDimensions[nextDoorType]
     const segments = structuredClone(defaultDoorSegmentsByType[nextDoorType])
-    const dimensionUpdates = {
-      width: dimensions.width,
-      height: dimensions.height,
-      position: [node.position[0], dimensions.height / 2, node.position[2]] as DoorNode['position'],
-    }
-
     if (nextDoorType === 'double' || nextDoorType === 'french') {
       return {
         doorCategory: 'interior',
         doorType: nextDoorType,
         leafCount: 2,
-        ...dimensionUpdates,
         handleSide: 'right',
         segments,
         ...(nextDoorType === 'french'
@@ -391,7 +372,6 @@ export default function DoorPanel() {
         doorCategory: 'interior',
         doorType: nextDoorType,
         leafCount: 4,
-        ...dimensionUpdates,
         openingShape: 'rectangle',
         handle: true,
         handleSide: 'right',
@@ -408,7 +388,6 @@ export default function DoorPanel() {
         doorCategory: 'interior',
         doorType: nextDoorType,
         leafCount: 1,
-        ...dimensionUpdates,
         openingShape: 'rectangle',
         handle: true,
         handleSide: 'right',
@@ -426,7 +405,6 @@ export default function DoorPanel() {
         doorCategory: 'interior',
         doorType: nextDoorType,
         leafCount: 1,
-        ...dimensionUpdates,
         openingShape: 'rectangle',
         handle: true,
         handleSide: 'right',
@@ -444,7 +422,6 @@ export default function DoorPanel() {
         doorCategory: 'interior',
         doorType: nextDoorType,
         leafCount: 2,
-        ...dimensionUpdates,
         openingShape: 'rectangle',
         handle: true,
         handleSide: 'right',
@@ -462,7 +439,6 @@ export default function DoorPanel() {
         doorCategory: 'garage',
         doorType: nextDoorType,
         leafCount: 1,
-        ...dimensionUpdates,
         handle: false,
         threshold: false,
         openingShape: 'rectangle',
@@ -479,7 +455,6 @@ export default function DoorPanel() {
         doorCategory: 'garage',
         doorType: nextDoorType,
         leafCount: 1,
-        ...dimensionUpdates,
         handle: false,
         threshold: false,
         openingShape: 'rectangle',
@@ -496,7 +471,6 @@ export default function DoorPanel() {
         doorCategory: 'garage',
         doorType: nextDoorType,
         leafCount: 1,
-        ...dimensionUpdates,
         handle: false,
         threshold: false,
         openingShape: 'rectangle',
@@ -512,7 +486,6 @@ export default function DoorPanel() {
       doorCategory: 'interior',
       doorType: nextDoorType,
       leafCount: 1,
-      ...dimensionUpdates,
       segments,
       threshold: true,
     }
@@ -560,29 +533,37 @@ export default function DoorPanel() {
           />
         </div>
         {!isOpening && (
-          <div className="grid grid-cols-2 gap-2 px-1 pt-1">
-            {(isGarageDoor ? garageDoorTypeOptions : doorTypeOptions).map((option) => {
-              const isSelected = doorType === option.value
-              return (
-                <button
-                  className={cn(
-                    'flex min-h-12 items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-xs transition-colors',
-                    isSelected
-                      ? 'border-orange-400/60 bg-orange-400/10 text-foreground'
-                      : 'border-border/50 bg-[#2C2C2E] text-muted-foreground hover:bg-[#3e3e3e] hover:text-foreground',
-                    !option.available &&
-                      'cursor-not-allowed opacity-45 hover:bg-[#2C2C2E] hover:text-muted-foreground',
-                  )}
-                  disabled={!option.available}
-                  key={option.value}
-                  onClick={() => handleUpdate(getDoorTypeUpdates(option.value))}
-                  type="button"
-                >
-                  <DoorOpen className="h-4 w-4 shrink-0" />
-                  <span className="truncate font-medium">{uiLabel(option.label)}</span>
-                </button>
-              )
-            })}
+          <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
+            {(isGarageDoor ? garageDoorTypeOptions : doorTypeOptions).map((option) => (
+              <OpeningStyleCard
+                key={option.value}
+                preview={{
+                  type: 'door',
+                  ...getDoorTypeUpdates(option.value),
+                  width: isGarageDoor
+                    ? 3.2
+                    : ['hinged', 'barn', 'pocket'].includes(option.value)
+                      ? 1
+                      : 1.7,
+                  height: 2.1,
+                  operationState: [
+                    'folding',
+                    'sliding',
+                    'barn',
+                    'pocket',
+                    'garage-tiltup',
+                  ].includes(option.value)
+                    ? 0.42
+                    : 0,
+                }}
+                name={locale === 'en' ? option.label : option.zh}
+                disabled={!option.available}
+                selected={doorType === option.value}
+                onClick={() => {
+                  if (doorType !== option.value) handleUpdate(getDoorTypeUpdates(option.value))
+                }}
+              />
+            ))}
           </div>
         )}
       </PanelSection>

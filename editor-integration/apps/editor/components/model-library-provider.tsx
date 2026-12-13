@@ -1,7 +1,9 @@
 'use client'
 
+import type { ItemNode } from '@pascal-app/core'
 import { setCatalogAssets } from '@pascal-app/editor/ai/runtime'
 import { setCatalogLabels } from '@pascal-app/editor/catalog-label'
+import { ModelOptions } from '@pascal-app/nodes'
 import {
   setLightAssetCollectionHandler,
   setLightAssets,
@@ -16,7 +18,9 @@ import {
   useState,
 } from 'react'
 import type { ModelRecord } from '@/lib/model-assets/contracts'
+import measuredWindows from '@/lib/model-assets/oak-windows.json'
 import { initialTaxonomy, type ModelTaxonomy } from '@/lib/model-assets/taxonomy'
+import { ModelAlternatives } from './model-alternatives'
 
 export async function modelRequest(url: string, init?: RequestInit) {
   const response = await fetch(url, init)
@@ -41,6 +45,16 @@ const LibraryContext = createContext<{
   error: string
   refresh: () => Promise<void>
 } | null>(null)
+
+function ItemStyles({ node }: { node: ItemNode }) {
+  return <ModelAlternatives node={node} records={useModelLibrary().records} />
+}
+const options = {
+  ItemStyles,
+  windowLayouts: Object.values(measuredWindows).sort(
+    (a, b) => a.top - b.top || a.columns - b.columns,
+  ),
+}
 
 export function ModelLibraryProvider({ children }: { children: ReactNode }) {
   const [records, setRecords] = useState<ModelRecord[]>([])
@@ -119,7 +133,7 @@ export function ModelLibraryProvider({ children }: { children: ReactNode }) {
   }, [refresh])
   return (
     <LibraryContext.Provider value={{ records, taxonomy, error, refresh }}>
-      {children}
+      <ModelOptions.Provider value={options}>{children}</ModelOptions.Provider>
     </LibraryContext.Provider>
   )
 }

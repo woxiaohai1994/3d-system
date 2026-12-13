@@ -15,7 +15,8 @@ import {
 import { useI18n } from '@pascal-app/editor/i18n'
 import { useViewer } from '@pascal-app/viewer'
 import { Copy, Link, Link2Off, Move, Trash2 } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useContext, useRef, useState } from 'react'
+import { ModelOptions } from '../shared/model-options'
 
 /**
  * Stage E inspector for item. 1:1 port of the legacy
@@ -32,6 +33,7 @@ import { useCallback, useRef, useState } from 'react'
  * (see the wiki / plan recipe).
  */
 export default function ItemPanel() {
+  const { ItemStyles } = useContext(ModelOptions)
   const { t: uiText } = useI18n()
 
   const selectedId = useViewer((s) => s.selection.selectedIds[0])
@@ -85,6 +87,8 @@ export default function ItemPanel() {
       rotation: [...node.rotation] as [number, number, number],
       name: node.name,
       asset: node.asset,
+      slots: node.slots,
+      scale: node.scale,
       parentId: node.parentId,
       side: node.side,
       metadata: { isNew: true },
@@ -109,6 +113,7 @@ export default function ItemPanel() {
       title={node.name || node.asset.name}
       width={300}
     >
+      {ItemStyles && <ItemStyles key={node.id} node={node} />}
       <PanelSection title={uiText('Position')}>
         <SliderControl
           label={

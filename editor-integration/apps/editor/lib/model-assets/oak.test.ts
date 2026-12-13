@@ -9,6 +9,7 @@ import {
   setCatalogLabels,
 } from '@pascal-app/editor/catalog-label'
 import { builtinRecords } from './builtins'
+import { looks, oakPrivate, oakSources } from './oak-library'
 import { ModelAssetStore } from './store'
 import {
   categoryCounts,
@@ -23,13 +24,23 @@ const oak = builtinRecords.filter((r) => r.id.startsWith('oak-'))
 
 test('Oak models have local geometry, previews and usable bounds', () => {
   const counts = categoryCounts(initialTaxonomy.nodes, oak, 'published')
-  expect(oak.filter((r) => !r.id.startsWith('oak-piece-'))).toHaveLength(171)
-  expect(oak.length).toBeGreaterThan(1700)
-  expect(counts.get('landscape')).toBeGreaterThan(100)
+  expect(oakSources.size).toBe(1929)
+  expect(Object.keys(looks)).toHaveLength(515)
+  expect(new Set(Object.values(looks).map((l) => l.key)).size).toBe(142)
+  expect(oak.length + oakPrivate.size).toBe(1556)
+  expect(new Set(oak.map((r) => r.metadata.name)).size).toBe(oak.length)
+  expect(counts.get('landscape')).toBeGreaterThan(0)
+  expect(
+    oak.some((r) =>
+      ['oak-windows', 'oak-walls', 'oak-inside', 'oak-outside', 'oak-garage'].includes(
+        r.metadata.category,
+      ),
+    ),
+  ).toBe(false)
   expect(oak.some((r) => r.id === 'oak-H01')).toBe(false)
   expect(oak.every((r) => counts.has(r.metadata.category))).toBe(true)
   expect(new Set(oak.map((r) => r.id)).size).toBe(oak.length)
-  for (const record of oak) {
+  for (const record of oakSources.values()) {
     const { asset } = record
     const read = (url: string) => readFileSync(join(import.meta.dir, '../../public', url))
     const glb = read(asset.src)
@@ -78,7 +89,7 @@ test('An existing library keeps its own categories and customizations across reo
 
 test('all library items have a Chinese title, a searchable English name and a subcategory', () => {
   const { nodes } = initialTaxonomy
-  expect(oak).toHaveLength(1929)
+  expect(oak).toHaveLength(226)
   setCatalogLabels(builtinRecords)
   try {
     for (const record of builtinRecords) {
@@ -94,7 +105,7 @@ test('all library items have a Chinese title, a searchable English name and a su
         expect(catalogDisplayName('zh-CN', asset, name)).toBe(metadata.name)
       }
     }
-    const bathroomDoors = oak.filter((r) => r.metadata.name === '浴室门')
+    const bathroomDoors = [...oakPrivate.values()].filter((r) => r.metadata.name === '浴室门')
     expect(bathroomDoors.length).toBeGreaterThan(0)
     for (const record of bathroomDoors) {
       expect(categoryPathLabel(nodes, record.metadata.category)).toBe(
@@ -138,6 +149,31 @@ test('nested cabinet IDs survive folder renames and later explicit model edits',
       Buffer.from('89504e470d0a1a0a', 'hex'),
     )
     expect(reopened.get(original.id).metadata.category).toBe('furniture')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('retired cards stay out of search, while earlier custom edits and light collections remain available', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oak-archive-'))
+  try {
+    const store = new ModelAssetStore(dir, builtinRecords)
+    const record = [...oakPrivate.values()].find((r) => r.metadata.name === '浴室门')!
+    expect(store.list().some((r) => r.id === record.id)).toBe(false)
+    const saved = store.setCollection(record.id, 0, 'lights', true)
+    expect(store.list().find((r) => r.id === record.id)?.collections).toEqual(['lights'])
+    const cleared = store.setCollection(saved.id, saved.revision, 'lights', false)
+    expect(store.list().some((r) => r.id === record.id)).toBe(false)
+    store.publish(
+      cleared.id,
+      cleared.revision,
+      { ...cleared.metadata, name: '自用推拉门' },
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+    )
+    expect(
+      new ModelAssetStore(dir, builtinRecords).list().find((r) => r.id === record.id)?.metadata
+        .name,
+    ).toBe('自用推拉门')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

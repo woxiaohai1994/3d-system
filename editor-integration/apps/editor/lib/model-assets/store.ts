@@ -13,6 +13,7 @@ import { builtinRecords } from './builtins'
 import { catalogFolders } from './catalog-folders'
 import { type ModelMetadata, type ModelRecord, modelMetadataSchema, recordAsset } from './contracts'
 import { inspectModel } from './inspect'
+import { oakSources } from './oak-library'
 import {
   initialTaxonomy,
   type ModelCategory,
@@ -63,8 +64,18 @@ export class ModelAssetStore {
     renameSync(temp, path.join(this.directory, 'taxonomy.json'))
     return next
   }
+  // An earlier catalog may have a saved customization or light collection on
+  // a retired card. Keep those user records accessible without restoring all variants.
+  private retired(id: string) {
+    return this.builtins === builtinRecords && id.startsWith('oak-')
+      ? oakSources.get(id.slice(4))
+      : undefined
+  }
   private folder(id: string) {
-    if (this.builtins.some((record) => record.id === id) && /^[a-zA-Z0-9_-]+$/.test(id))
+    if (
+      (this.builtins.some((record) => record.id === id) || this.retired(id)) &&
+      /^[a-zA-Z0-9_-]+$/.test(id)
+    )
       return path.join(this.directory, `builtin-${id}`)
     if (!/^model_[a-f0-9]{32}$/.test(id)) throw new Error('模型编号无效。')
     return path.join(this.directory, id)
@@ -74,7 +85,7 @@ export class ModelAssetStore {
   }
   private read(id: string, catalogIds: Record<string, string>): ModelRecord {
     const file = path.join(this.folder(id), 'record.json')
-    const builtin = this.builtins.find((record) => record.id === id)
+    const builtin = this.builtins.find((record) => record.id === id) ?? this.retired(id)
     const saved: ModelRecord | undefined = existsSync(file)
       ? JSON.parse(readFileSync(file, 'utf8'))
       : undefined
@@ -111,7 +122,24 @@ export class ModelAssetStore {
     const { catalogIds } = this.catalog()
     const ids = new Set(this.builtins.map((record) => record.id))
     if (existsSync(this.directory))
-      for (const id of readdirSync(this.directory)) if (/^model_[a-f0-9]{32}$/.test(id)) ids.add(id)
+      for (const folder of readdirSync(this.directory)) {
+        if (/^model_[a-f0-9]{32}$/.test(folder)) ids.add(folder)
+        if (!folder.startsWith('builtin-oak-')) continue
+        const id = folder.slice('builtin-'.length)
+        if (ids.has(id) || !this.retired(id)) continue
+        const file = path.join(this.directory, folder, 'record.json')
+        if (!existsSync(file)) continue
+        try {
+          const saved: ModelRecord = JSON.parse(readFileSync(file, 'utf8'))
+          if (
+            saved.catalogEdited ||
+            saved.collections?.length ||
+            saved.status === 'deleted' ||
+            saved.asset.source === 'mine'
+          )
+            ids.add(id)
+        } catch {}
+      }
     return [...ids]
       .flatMap((id) => {
         try {

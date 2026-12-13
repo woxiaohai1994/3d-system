@@ -30,6 +30,7 @@ export const MaterialSchema = z.object({
   // Coerce unknown presets (legacy/AI-generated data) to 'custom' instead of throwing.
   preset: MaterialPreset.catch('custom').optional(),
   properties: MaterialProperties.optional(),
+  unlit: z.boolean().optional(),
   texture: z
     .object({
       url: AssetUrl,

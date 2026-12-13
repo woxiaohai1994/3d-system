@@ -6,6 +6,9 @@ import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import catalog from '../../public/backlot/oak/catalog.json'
 import type { Assembly } from '../assemblies'
 import type { ModelRecord } from '../model-assets/contracts'
+import { looks, oakPrivate } from '../model-assets/oak-library'
+import { sceneFinishes } from './oak-materials'
+import { adaptStructure } from './oak-structure'
 import { componentAsset } from './replace-component'
 
 const categories: Record<string, string> = {
@@ -60,9 +63,12 @@ export function oakAssembly(key: string, scene: OakScene, records: ModelRecord[]
   const level = LevelNode.parse({ parentId: building.id, level: 0, name: `${entry.name} · 布景` })
   building.children.push(level.id)
   const nodes: Assembly['nodes'] = { [building.id]: building, [level.id]: level }
+  const materials: NonNullable<Assembly['materials']> = {}
+  const finishes = sceneFinishes(materials)
   const byId = new Map(records.map((r) => [r.id, r]))
   const items = scene.items.map((part) => {
-    const record = byId.get(`oak-${part.key}`)
+    const id = `oak-${looks[part.key]?.key ?? part.key}`
+    const record = byId.get(id) ?? oakPrivate.get(id)
     if (record?.status !== 'published')
       throw Error(`组合缺少「${record?.metadata.name ?? '场景组件'}」，请先在模型库恢复该模型。`)
     const asset = componentAsset(record)
@@ -76,7 +82,10 @@ export function oakAssembly(key: string, scene: OakScene, records: ModelRecord[]
     })
   })
   const inverses = scene.items.map((p) => pose(p).invert())
+  const converted = adaptStructure(scene, items, level, nodes, inverses, finishes)
   for (const [i, item] of items.entries()) {
+    if (converted.has(i)) continue
+    item.slots = finishes.slots(scene.items[i]!.key)
     const parent = scene.items[i]!.parent
     if (parent != null) {
       const host = items[parent]!
@@ -96,7 +105,7 @@ export function oakAssembly(key: string, scene: OakScene, records: ModelRecord[]
     const anchors = s.points.flatMap((p, index) => {
       const owner = s.hosts?.[index] ?? s.host
       if (owner == null || owner < 0) return []
-      const host = items[owner]!
+      const host = converted.get(owner) ?? items[owner]!
       const localPosition = new Vector3(...p).applyMatrix4(inverses[owner]!).toArray()
       return [
         {
@@ -126,5 +135,5 @@ export function oakAssembly(key: string, scene: OakScene, records: ModelRecord[]
     nodes[light.id as AnyNodeId] = light as unknown as Assembly['nodes'][AnyNodeId]
     ;(level.children as string[]).push(light.id)
   }
-  return { nodes, rootNodeIds: [building.id] }
+  return { nodes, materials, rootNodeIds: [building.id] }
 }

@@ -1,6 +1,8 @@
 import { DefaultLoadingManager, Group, LoadingManager } from 'three'
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
+import { prepareOakSurfaces } from './oak-surfaces'
+
 const ITEM_ASSET_UNAVAILABLE_KEY = 'pascalItemAssetUnavailable'
 const DEFAULT_RETRY_DELAYS_MS = [1_000, 3_000] as const
 const itemLoadGenerations = new Map<string, number>()
@@ -102,6 +104,7 @@ export class ItemGLTFLoader extends GLTFLoader {
       }
       finished = true
       try {
+        if (url.includes('/backlot/oak/')) prepareOakSurfaces(gltf.scene)
         onLoad(gltf)
       } finally {
         this.hostManager.itemEnd(url)

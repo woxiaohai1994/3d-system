@@ -3604,6 +3604,35 @@ function updateWindowMesh(node: WindowNode, mesh: THREE.Mesh) {
   currentWindowSlot = 'glass'
   for (let c = 0; c < numCols; c++) {
     for (let r = 0; r < numRows; r++) {
+      if (node.splitTopRow && r === 0 && numRows > 1 && colWidths[c]! > columnDividerThickness) {
+        const bar = Math.min(0.024, columnDividerThickness)
+        const pane = (colWidths[c]! - bar) / 2
+        currentWindowSlot = 'frame'
+        addBox(
+          mesh,
+          baseMaterial,
+          bar,
+          rowHeights[r]!,
+          frameDepth,
+          colXCenters[c]!,
+          rowYCenters[r]!,
+          0,
+        )
+        currentWindowSlot = 'glass'
+        for (const side of [-1, 1]) {
+          addBox(
+            mesh,
+            glassMaterial,
+            pane,
+            rowHeights[r]!,
+            glassDepth,
+            colXCenters[c]! + (side * (pane + bar)) / 2,
+            rowYCenters[r]!,
+            0,
+          )
+        }
+        continue
+      }
       addBox(
         mesh,
         glassMaterial,

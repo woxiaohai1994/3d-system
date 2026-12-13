@@ -10,7 +10,6 @@ import {
 import {
   ActionButton,
   ActionGroup,
-  cn,
   PanelSection,
   PanelWrapper,
   SegmentedControl,
@@ -22,8 +21,11 @@ import {
 import { useI18n } from '@pascal-app/editor/i18n'
 import { useViewer } from '@pascal-app/viewer'
 import { Copy, FlipHorizontal2, Move, Trash2 } from 'lucide-react'
-import { useCallback, useRef } from 'react'
+import { useCallback, useContext, useMemo, useRef } from 'react'
+import { ModelOptions } from '../shared/model-options'
 import { OpeningDocumentationFields } from '../shared/opening-documentation-fields'
+import { OpeningStyleCard } from '../shared/opening-style-card'
+import { windowGrids } from './layouts'
 
 function isSameWindowValue(current: unknown, next: unknown): boolean {
   if (typeof current === 'number' && typeof next === 'number') {
@@ -70,18 +72,17 @@ function isSameRadiusTuple(
   return current.every((value, index) => Math.abs(value - (next[index] ?? 0)) < 1e-6)
 }
 
-const windowTypeOptions: Array<{ label: string; value: WindowNode['windowType'] }> = [
-  { label: 'Fixed', value: 'fixed' },
-  { label: 'Sliding', value: 'sliding' },
-  { label: 'Casement', value: 'casement' },
-  { label: 'Awning', value: 'awning' },
-  { label: 'Single Hung', value: 'single-hung' },
-  { label: 'Double Hung', value: 'double-hung' },
-  { label: 'Bay', value: 'bay' },
-  { label: 'Bow', value: 'bow' },
-  { label: 'Louvered', value: 'louvered' },
-]
-
+const windowTypeOptions = [
+  ['fixed', '固定窗', 'Fixed'],
+  ['sliding', '推拉窗', 'Sliding'],
+  ['casement', '平开窗', 'Casement'],
+  ['awning', '上悬窗', 'Awning'],
+  ['single-hung', '单提窗', 'Single hung'],
+  ['double-hung', '双提窗', 'Double hung'],
+  ['bay', '凸窗', 'Bay'],
+  ['bow', '弧形凸窗', 'Bow'],
+  ['louvered', '百叶窗', 'Louvered'],
+] as const
 const shapedWindowTypes = new Set<WindowNode['windowType']>([
   'fixed',
   'casement',
@@ -93,7 +94,9 @@ const shapedWindowTypes = new Set<WindowNode['windowType']>([
 const silllessWindowTypes = new Set<WindowNode['windowType']>(['bay', 'bow'])
 
 export default function WindowPanel() {
-  const { t: uiText, label: uiLabel } = useI18n()
+  const { windowLayouts } = useContext(ModelOptions)
+  const grids = useMemo(() => windowGrids(windowLayouts), [windowLayouts])
+  const { t: uiText, locale } = useI18n()
 
   const selectedId = useViewer((s) => s.selection.selectedIds[0])
   const setSelection = useViewer((s) => s.setSelection)
@@ -228,6 +231,7 @@ export default function WindowPanel() {
       height: node.height,
       roughOpeningWidth: node.roughOpeningWidth,
       roughOpeningHeight: node.roughOpeningHeight,
+      slots: node.slots ? { ...node.slots } : undefined,
       windowType: node.windowType,
       operationState: node.operationState,
       awningDirection: node.awningDirection,
@@ -244,6 +248,7 @@ export default function WindowPanel() {
       openingRevealRadius: node.openingRevealRadius,
       columnRatios: [...node.columnRatios],
       rowRatios: [...node.rowRatios],
+      splitTopRow: node.splitTopRow,
       columnDividerThickness: node.columnDividerThickness,
       rowDividerThickness: node.rowDividerThickness,
       sill: node.sill,
@@ -421,49 +426,39 @@ export default function WindowPanel() {
         />
       </PanelSection>
 
-      <PanelSection title={uiText('Documentation')}>
-        <OpeningDocumentationFields
-          constructionType={node.constructionType}
-          dimensionReference={node.dimensionReference}
-          finishOpeningHeight={node.finishOpeningHeight}
-          finishOpeningWidth={node.finishOpeningWidth}
-          mark={node.mark}
-          masonryOpeningHeight={node.masonryOpeningHeight}
-          masonryOpeningWidth={node.masonryOpeningWidth}
-          onChange={handleUpdate}
-          roughOpeningHeight={node.roughOpeningHeight}
-          roughOpeningWidth={node.roughOpeningWidth}
-        />
-      </PanelSection>
-
       {showWindowTypeSection && (
-        <PanelSection title={uiText('Window Type')}>
-          <div className="grid grid-cols-2 gap-2 px-1 pt-1">
-            {windowTypeOptions.map((option) => {
-              const isSelected = displayedWindowType === option.value
+        <PanelSection title={locale === 'en' ? 'Window style' : '窗户款式'}>
+          <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
+            {windowTypeOptions.map(([kind, zh, en]) => {
+              const down = kind === 'awning' && awningDirection === 'down'
               return (
-                <button
-                  className={cn(
-                    'flex min-h-12 items-center rounded-lg border px-3 py-2.5 text-left text-xs transition-colors',
-                    isSelected
-                      ? 'border-orange-400/60 bg-orange-400/10 text-foreground'
-                      : 'border-border/50 bg-[#2C2C2E] text-muted-foreground hover:bg-[#3e3e3e] hover:text-foreground',
-                  )}
-                  key={option.value}
-                  onClick={() =>
+                <OpeningStyleCard
+                  preview={{
+                    type: 'window',
+                    windowType: kind,
+                    width: 1.55,
+                    height: 1.45,
+                    awningDirection,
+                    operationState: kind === 'louvered' ? 0.2 : 0.42,
+                    sill: !silllessWindowTypes.has(kind),
+                    columnRatios: [1],
+                    rowRatios: [1],
+                  }}
+                  key={kind}
+                  name={down ? (locale === 'en' ? 'Hopper' : '下悬窗') : locale === 'en' ? en : zh}
+                  selected={displayedWindowType === kind}
+                  onClick={() => {
+                    if (displayedWindowType === kind) return
+                    useInteractive.getState().cancelWindowAnimation(node.id)
+                    useInteractive.getState().removeWindowOpenState(node.id)
                     handleUpdate({
-                      windowType: option.value,
-                      ...(option.value === 'awning' ? { awningDirection } : {}),
-                      ...(!shapedWindowTypes.has(option.value)
-                        ? { openingShape: 'rectangle' }
-                        : {}),
-                      ...(silllessWindowTypes.has(option.value) ? { sill: false } : {}),
+                      windowType: kind,
+                      ...(kind === 'awning' ? { awningDirection } : {}),
+                      ...(!shapedWindowTypes.has(kind) ? { openingShape: 'rectangle' } : {}),
+                      ...(silllessWindowTypes.has(kind) ? { sill: false } : {}),
                     })
-                  }
-                  type="button"
-                >
-                  <span className="truncate font-medium">{uiLabel(option.label)}</span>
-                </button>
+                  }}
+                />
               )
             })}
           </div>
@@ -527,6 +522,49 @@ export default function WindowPanel() {
         </PanelSection>
       )}
 
+      {!isOpening && (
+        <PanelSection title={locale === 'en' ? 'Fixed window layouts' : '固定窗分格'}>
+          <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
+            {grids.map(([columns, rows, zh, en, top, split = false]) => {
+              const style: Partial<WindowNode> = {
+                windowType: 'fixed',
+                columnRatios: Array(columns).fill(1),
+                rowRatios: top ? [top, 100 - top] : Array(rows).fill(1),
+                splitTopRow: split,
+              }
+              return (
+                <OpeningStyleCard
+                  name={locale === 'en' ? en : zh}
+                  key={zh}
+                  preview={{
+                    type: 'window',
+                    ...style,
+                    width: 1.8,
+                    height: 1.45,
+                    columnDividerThickness: 0.05,
+                    rowDividerThickness: 0.05,
+                  }}
+                  selected={
+                    isFixedWindow &&
+                    numCols === columns &&
+                    numRows === rows &&
+                    !!node.splitTopRow === split &&
+                    node.columnRatios.every((v) => v === node.columnRatios[0]) &&
+                    (top
+                      ? Math.abs(normRows[0]! - top / 100) < 0.001
+                      : node.rowRatios.every((v) => v === node.rowRatios[0]))
+                  }
+                  onClick={() => {
+                    useInteractive.getState().cancelWindowAnimation(node.id)
+                    useInteractive.getState().removeWindowOpenState(node.id)
+                    handleUpdate({ ...style, ...(split ? { openingShape: 'rectangle' } : {}) })
+                  }}
+                />
+              )
+            })}
+          </div>
+        </PanelSection>
+      )}
       <PanelSection title={uiText('Position')}>
         <SliderControl
           label={
@@ -594,6 +632,7 @@ export default function WindowPanel() {
             onChange={(value) =>
               handleUpdate({
                 openingShape: value as WindowNode['openingShape'],
+                ...(value !== 'rectangle' ? { splitTopRow: false } : {}),
                 ...(value === 'rounded'
                   ? {
                       openingRadiusMode,
@@ -827,7 +866,10 @@ export default function WindowPanel() {
                 min={1}
                 onChange={(v) => {
                   const n = Math.max(1, Math.min(8, Math.round(v)))
-                  handleUpdate({ rowRatios: Array(n).fill(1 / n) })
+                  handleUpdate({
+                    rowRatios: Array(n).fill(1 / n),
+                    ...(n === 1 ? { splitTopRow: false } : {}),
+                  })
                 }}
                 precision={0}
                 step={1}
@@ -935,6 +977,21 @@ export default function WindowPanel() {
           )}
         </>
       )}
+
+      <PanelSection title={uiText('Documentation')}>
+        <OpeningDocumentationFields
+          constructionType={node.constructionType}
+          dimensionReference={node.dimensionReference}
+          finishOpeningHeight={node.finishOpeningHeight}
+          finishOpeningWidth={node.finishOpeningWidth}
+          mark={node.mark}
+          masonryOpeningHeight={node.masonryOpeningHeight}
+          masonryOpeningWidth={node.masonryOpeningWidth}
+          onChange={handleUpdate}
+          roughOpeningHeight={node.roughOpeningHeight}
+          roughOpeningWidth={node.roughOpeningWidth}
+        />
+      </PanelSection>
 
       <PanelSection title={uiText('Actions')}>
         <ActionGroup>

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { nodeLevelFrame } from '../procedural-items/query'
-import { transformPoint, type Frame } from '../procedural-items/spatial'
 import type { Vec3 } from '../procedural-items/recipe'
+import { type Frame, transformPoint } from '../procedural-items/spatial'
 import { getRegistryVersion, nodeRegistry } from '../registry/registry'
 import type { AnyNode } from '../schema/types'
 
@@ -43,11 +43,28 @@ const itemProvider: PointAttachmentProvider = {
   },
 }
 
+// Window and door origins are at the centre of the opening. Keep the
+// fractional position on each edge and the distance from the wall plane.
+const openingProvider: PointAttachmentProvider = {
+  capture(node, [x, y, z]) {
+    if ((node.type !== 'window' && node.type !== 'door') || !node.width || !node.height) return null
+    return { parameters: { u: x / node.width, v: y / node.height, z }, distance: 0 }
+  },
+  resolve(node, p) {
+    if (node.type !== 'window' && node.type !== 'door') return null
+    return [Number(p.u) * node.width, Number(p.v) * node.height, Number(p.z)]
+  },
+}
 function provider(node: AnyNode): PointAttachmentProvider | undefined {
   return (
     (nodeRegistry.get(node.type)?.extensions?.[POINT_ATTACHMENT_EXTENSION] as
       | PointAttachmentProvider
-      | undefined) ?? (node.type === 'item' ? itemProvider : undefined)
+      | undefined) ??
+    (node.type === 'item'
+      ? itemProvider
+      : node.type === 'window' || node.type === 'door'
+        ? openingProvider
+        : undefined)
   )
 }
 function toLocal(frame: Frame, point: Vec3): Vec3 {

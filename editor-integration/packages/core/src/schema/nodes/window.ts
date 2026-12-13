@@ -99,6 +99,8 @@ export const WindowNode = BaseNode.extend({
   // [1] = single pane (no division)
   columnRatios: z.array(z.number()).default([1]),
   rowRatios: z.array(z.number()).default([1]),
+  // One additional vertical bar per column in the upper lights only.
+  splitTopRow: z.boolean().optional(),
   columnDividerThickness: z.number().default(0.03),
   rowDividerThickness: z.number().default(0.03),
 

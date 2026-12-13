@@ -107,11 +107,14 @@ export function ModelCategoryBrowser({
   status: ModelRecord['status']
 }) {
   const { taxonomy, records } = useModelLibrary()
-  const nodes = taxonomy.nodes
+  const counts = useMemo(
+    () => categoryCounts(taxonomy.nodes, records, status),
+    [taxonomy.nodes, records, status],
+  )
+  const nodes = taxonomy.nodes.filter((n) => status !== 'published' || (counts.get(n.id) ?? 0) > 0)
   const path = categoryPath(nodes, selected)
   const roots = nodes.filter((n) => n.parentId === null)
   const children = nodes.filter((n) => n.parentId === selected)
-  const counts = useMemo(() => categoryCounts(nodes, records, status), [nodes, records, status])
   const total = records.filter((r) => r.status === status).length
   return (
     <div role="group" className="space-y-2" aria-label="浏览模型分类">

@@ -1,5 +1,12 @@
-import type { AnyNodeId, useScene } from '@pascal-app/core'
+import {
+  type AnyNode,
+  type AnyNodeId,
+  capturePointAttachment,
+  resolvePointAttachment,
+  type useScene,
+} from '@pascal-app/core'
 import { ItemNode } from '@pascal-app/core/schema'
+import { isStringLight, type Vec3 } from '@xiaohai/pascal-string-lights/schema'
 import type { ModelRecord } from '../model-assets/contracts'
 
 export function componentAsset(record: ModelRecord) {
@@ -10,17 +17,40 @@ export function componentAsset(record: ModelRecord) {
   return asset
 }
 
+// A wedding chair is filed with the wedding set but interchanges with seating.
+function styleGroup(category: string, id?: string) {
+  return id === 'oak-WG02' && category === 'oak-wedding' ? 'oak-seats' : category
+}
+
+export function componentChoices(node: ItemNode, records: ModelRecord[]) {
+  const current = records.find((r) => r.id === node.asset.id)
+  const category = styleGroup(current?.metadata.category ?? node.asset.category, node.asset.id)
+  const mounting = node.metadata.oakScene
+    ? (current?.asset.attachTo ?? node.asset.attachTo)
+    : node.asset.attachTo
+  return records.filter(
+    (r) =>
+      r.status === 'published' &&
+      !r.baseAsset?.tool &&
+      styleGroup(r.metadata.category, r.id) === category &&
+      r.asset.attachTo === mounting,
+  )
+}
+
 export function replaceComponent(
   scene: ReturnType<typeof useScene.getState>,
   id: AnyNodeId,
   record: ModelRecord,
 ) {
   const old = scene.nodes[id]
-  if (scene.readOnly || old?.type !== 'item' || !old.metadata.oakScene)
-    throw Error('请重新选中一个可编辑的场景物件。')
+  if (scene.readOnly || old?.type !== 'item') throw Error('请重新选中一个可编辑的场景物件。')
   if (record.status !== 'published' || record.baseAsset?.tool)
     throw Error('请选择已入库的单件模型。')
-  const asset = componentAsset(record)
+  if (!old.metadata.oakScene && old.asset.attachTo !== record.asset.attachTo)
+    throw Error('请选择安装方式相同的模型。')
+  const asset = old.metadata.oakScene
+    ? componentAsset(record)
+    : ItemNode.shape.asset.parse(record.asset)
   const updates: Parameters<typeof scene.updateNodes>[0] = []
   const delta =
     ((asset.surface?.height ?? asset.dimensions[1]) -
@@ -37,6 +67,32 @@ export function replaceComponent(
       throw Error(`新模型放不下上面的「${child.name}」，请先移开它或换一个更大的模型。`)
     updates.push({ id: child.id, data: { position: [x, y + delta, z] } })
   }
-  updates.push({ id: old.id, data: { asset, name: asset.name } })
+  // Item mounts are measured from the bottom centre. Transfer their relative
+  // location to the new bounds and recapture so subsequent scaling still works.
+  if (old.asset.src !== asset.src) {
+    const replacement = { ...old, asset }
+    for (const light of Object.values(scene.nodes) as unknown[]) {
+      if (!isStringLight(light) || !light.anchors.some((a) => a.nodeId === old.id)) continue
+      const anchors = light.anchors.map((a) => {
+        if (a.nodeId !== old.id) return a
+        const p =
+          (a.attachment && resolvePointAttachment(a.attachment, scene.nodes)) ?? a.localPosition
+        const localPosition = p.map((value, j) => {
+          const size = old.asset.dimensions[j]!
+          return size > 0 ? (value * asset.dimensions[j]!) / size : value
+        }) as Vec3
+        return {
+          ...a,
+          localPosition,
+          attachment: capturePointAttachment(replacement, localPosition, scene.nodes),
+        }
+      })
+      updates.push({ id: light.id as AnyNodeId, data: { anchors } as unknown as Partial<AnyNode> })
+    }
+  }
+  updates.push({
+    id: old.id,
+    data: { asset, name: asset.name, slots: old.asset.src === asset.src ? old.slots : undefined },
+  })
   scene.updateNodes(updates)
 }

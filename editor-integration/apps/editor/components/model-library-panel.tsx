@@ -23,10 +23,27 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { replaceComponent } from '@/lib/backlot/replace-component'
 import { MODEL_MAX_BYTES, type ModelRecord } from '@/lib/model-assets/contracts'
 import { categoryPath, categoryPathLabel } from '@/lib/model-assets/taxonomy'
+import { ModelFinishes } from './model-alternatives'
 import { ModelCategoryBrowser } from './model-category-browser'
 import { menuClass, menuItemClass } from './model-category-tree'
 import { ModelImportDialog } from './model-import-dialog'
 import { modelRequest, useModelLibrary } from './model-library-provider'
+
+const structureTools = [
+  {
+    id: 'window',
+    name: '窗户',
+    en: 'Window',
+    search: /^(门窗|窗|窗户|宽窗户?|窄窗户?|落地窗|平开窗|推拉窗|窗框|windows?)$/i,
+  },
+  {
+    id: 'door',
+    name: '门',
+    en: 'Door',
+    search: /^(门窗|门|浴室门|书房门|走廊门|房门|室内门|入户门|庭院门|推拉门|车库门|doors?)$/i,
+  },
+  { id: 'wall', name: '墙体', en: 'Wall', search: /^(墙|墙体|外墙|内墙|隔墙|walls?)$/i },
+] as const
 
 export function ModelLibraryPanel() {
   const library = useModelLibrary()
@@ -73,6 +90,13 @@ export function ModelLibraryPanel() {
   const canSwap =
     target?.type === 'item' && !!target.metadata.oakScene && section === 'published' && !managing
   const swapping = canSwap && swapId === target.id
+  const tools =
+    section === 'published' &&
+    !managing &&
+    !swapping &&
+    (!searchCurrent || category === 'all' || category === 'architecture')
+      ? structureTools.filter((t) => (query ? t.search.test(query) : category === 'architecture'))
+      : []
   const action = section === 'published' && !managing ? (swapping ? '替换为' : '放置') : '查看资料'
   const counts = (status: ModelRecord['status']) =>
     library.records.filter((r) => r.status === status).length
@@ -263,7 +287,7 @@ export function ModelLibraryPanel() {
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span role="status">
               {searchCurrent && category !== 'all' ? '当前分类' : '整个模型库'} · 找到{' '}
-              {records.length} 个
+              {records.length + tools.length} 个
             </span>
             {category !== 'all' && (
               <label className="flex items-center gap-1.5">
@@ -277,6 +301,9 @@ export function ModelLibraryPanel() {
             )}
           </div>
         )}
+        {target?.type === 'item' && section === 'published' && !managing && (
+          <ModelFinishes node={target} />
+        )}
         {canSwap && (
           <button
             type="button"
@@ -286,7 +313,14 @@ export function ModelLibraryPanel() {
               setSwapId(swapping ? undefined : target.id)
               setError('')
               if (!swapping) {
-                setCategory(targetRecord?.metadata.category ?? target.asset.category)
+                const group = targetRecord?.metadata.category ?? target.asset.category
+                setCategory(
+                  library.records.some(
+                    (r) => r.status === 'published' && r.metadata.category === group,
+                  )
+                    ? group
+                    : 'all',
+                )
                 setSearch('')
               }
             }}
@@ -327,6 +361,28 @@ export function ModelLibraryPanel() {
         }}
         className="min-h-0 flex-1 overflow-y-auto p-3"
       >
+        {tools.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            {tools.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="flex items-center gap-1 rounded-lg border bg-muted/30 px-3 py-2 text-xs hover:bg-accent"
+                onClick={() => {
+                  setExpanded(false)
+                  useViewer.getState().setSelection({ selectedIds: [], zoneId: null })
+                  const editor = useEditor.getState()
+                  editor.setPhase('structure')
+                  editor.setStructureLayer('elements')
+                  editor.setTool(t.id)
+                }}
+              >
+                <Plus size={14} />
+                {locale === 'en' ? `Add ${t.en}` : `添加${t.name}`}
+              </button>
+            ))}
+          </div>
+        )}
         {section === 'deleted' && (
           <p className="mb-3 px-1 text-xs leading-relaxed text-muted-foreground">
             删除后不再供新放置或智能助手调用。已在场景中使用的模型保留，可随时恢复。
@@ -450,7 +506,7 @@ export function ModelLibraryPanel() {
             </ContextMenu.Root>
           ))}
         </div>
-        {!records.length && (
+        {!records.length && !tools.length && (
           <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
             <Box size={28} strokeWidth={1.2} />
             <p className="text-sm">

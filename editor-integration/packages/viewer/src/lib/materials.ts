@@ -13,7 +13,11 @@ import {
 import { addAfterEffect, invalidate } from '@react-three/fiber'
 import * as THREE from 'three'
 import { float, mix, positionViewDirection, transformedNormalView } from 'three/tsl'
-import { MeshLambertNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu'
+import {
+  MeshBasicNodeMaterial,
+  MeshLambertNodeMaterial,
+  MeshStandardNodeMaterial,
+} from 'three/webgpu'
 
 import { resolveCdnUrl } from './asset-url'
 import { isKtx2Url, ktx2Loader, whenKtx2Ready } from './ktx2-loader'
@@ -562,7 +566,7 @@ export function createMaterial(
   shading: RenderShading = 'rendered',
 ): THREE.Material {
   const props = resolveMaterial(material)
-  const cacheKey = `${getCacheKey(props, shading)}-${getTextureKey(material)}`
+  const cacheKey = `${material?.unlit ? 'unlit-' : ''}${getCacheKey(props, shading)}-${getTextureKey(material)}`
 
   if (materialCache.has(cacheKey)) {
     return materialCache.get(cacheKey)!
@@ -584,8 +588,9 @@ export function createMaterial(
 
   if (map) materialParams.map = map
 
-  const threeMaterial =
-    shading === 'solid'
+  const threeMaterial = material?.unlit
+    ? new MeshBasicNodeMaterial(materialParams)
+    : shading === 'solid'
       ? new MeshLambertNodeMaterial(materialParams)
       : new MeshStandardNodeMaterial({
           ...materialParams,
