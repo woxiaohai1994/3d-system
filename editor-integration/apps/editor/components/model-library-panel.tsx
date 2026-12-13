@@ -76,7 +76,11 @@ export function ModelLibraryPanel() {
   const action = section === 'published' && !managing ? (swapping ? '替换为' : '放置') : '查看资料'
   const counts = (status: ModelRecord['status']) =>
     library.records.filter((r) => r.status === status).length
-  const nameOf = (record: ModelRecord) => catalogDisplayName(locale, record.asset)
+  const nameOf = (record: ModelRecord) =>
+    locale === 'en' && record.metadata.englishName
+      ? record.metadata.englishName
+      : record.metadata.name
+  const targetRecord = canSwap ? library.records.find((r) => r.id === target.asset.id) : undefined
   const records = library.records.filter(
     (r) =>
       r.status === section &&
@@ -282,12 +286,14 @@ export function ModelLibraryPanel() {
               setSwapId(swapping ? undefined : target.id)
               setError('')
               if (!swapping) {
-                setCategory(target.asset.category)
+                setCategory(targetRecord?.metadata.category ?? target.asset.category)
                 setSearch('')
               }
             }}
           >
-            {swapping ? '选择替换模型 · 取消' : `替换「${target.name || target.asset.name}」`}
+            {swapping
+              ? '选择替换模型 · 取消'
+              : `替换「${catalogDisplayName(locale, target.asset, target.name)}」`}
           </button>
         )}
         <ModelCategoryBrowser selected={category} onSelect={setCategory} status={section} />
@@ -323,7 +329,7 @@ export function ModelLibraryPanel() {
       >
         {section === 'deleted' && (
           <p className="mb-3 px-1 text-xs leading-relaxed text-muted-foreground">
-            删除后不再供新放置或 AI 调用。已在场景中使用的模型保留，可随时恢复。
+            删除后不再供新放置或智能助手调用。已在场景中使用的模型保留，可随时恢复。
           </p>
         )}
         <div
@@ -338,7 +344,7 @@ export function ModelLibraryPanel() {
                 >
                   <button
                     type="button"
-                    title={`${action}：${nameOf(record)}`}
+                    title={`${action}：${nameOf(record)}\n${categoryPathLabel(library.taxonomy.nodes, record.metadata.category)}\n${record.asset.dimensions?.map((n) => Number((n * 100).toFixed(1))).join(' × ')} 厘米`}
                     aria-label={`${action}：${nameOf(record)}`}
                     disabled={busy || section === 'deleted'}
                     onClick={() =>
@@ -363,20 +369,8 @@ export function ModelLibraryPanel() {
                       )}
                     </div>
                     <div className="px-3 pb-3">
-                      <p title={nameOf(record)} className="truncate text-xs font-medium">
+                      <p title={nameOf(record)} className="line-clamp-2 text-xs font-medium">
                         {nameOf(record)}
-                      </p>
-                      <p
-                        title={categoryPathLabel(library.taxonomy.nodes, record.metadata.category)}
-                        className="mt-1 truncate text-[10px] text-muted-foreground"
-                      >
-                        {categoryPathLabel(library.taxonomy.nodes, record.metadata.category)}
-                        <span className="mx-1.5 opacity-40">/</span>
-                        {
-                          { floor: '落地', 'wall-side': '挂墙', ceiling: '吊顶' }[
-                            record.metadata.mounting
-                          ]
-                        }
                       </p>
                     </div>
                   </button>

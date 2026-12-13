@@ -18,7 +18,11 @@ const categories: Record<string, string> = {
 }
 export const oakScenes = catalog
   .filter((row) => categories[row.category])
-  .map((row) => ({ ...row, section: categories[row.category]! }))
+  .map((row) => ({
+    ...row,
+    name: row.key === '1955' ? '五十年代复古住宅' : row.name,
+    section: categories[row.category]!,
+  }))
 
 type Piece = {
   key: string
@@ -60,10 +64,10 @@ export function oakAssembly(key: string, scene: OakScene, records: ModelRecord[]
   const items = scene.items.map((part) => {
     const record = byId.get(`oak-${part.key}`)
     if (record?.status !== 'published')
-      throw Error(`组合缺少「${part.name}」，请先在模型库恢复该模型。`)
+      throw Error(`组合缺少「${record?.metadata.name ?? '场景组件'}」，请先在模型库恢复该模型。`)
     const asset = componentAsset(record)
     return ItemNode.parse({
-      name: part.name,
+      name: record.metadata.name,
       asset,
       position: part.position,
       rotation: part.rotation,
@@ -106,7 +110,7 @@ export function oakAssembly(key: string, scene: OakScene, records: ModelRecord[]
     })
     const light = StringLightNode.parse({
       ...bulbLook(s.head, s.head === 'c9'),
-      name: s.name,
+      name: s.name.replace(/\.\d+$/, ''),
       parentId: level.id,
       points: s.points,
       anchors,

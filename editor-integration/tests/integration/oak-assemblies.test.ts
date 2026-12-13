@@ -62,6 +62,12 @@ test('all imported sets are complete standalone assemblies with editable nodes',
     const nodes = Object.values(assembly.nodes)
     expect(nodes.filter((n) => n.type === 'item').length).toBeGreaterThan(1)
     expect(nodes.some((n) => n.type === 'item' && n.asset.id === `oak-${key}`)).toBe(false)
+    for (const node of nodes) {
+      if (node.type === 'item') {
+        expect(node.name).toMatch(/^[\p{Script=Han}]+$/u)
+        expect(node.name).toBe(node.asset.name)
+      }
+    }
     validateAssembly(assembly)
     const data = JSON.parse(JSON.stringify(assembly))
     assemblyPayload.parse({ name: key, graph: data })

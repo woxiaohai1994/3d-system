@@ -1,5 +1,6 @@
 'use client'
 
+import { useI18n } from '@pascal-app/editor/i18n'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Box, Check, Ruler, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -36,14 +37,18 @@ export function ModelImportDialog({
   record: ModelRecord
   onClose: (published?: ModelRecord) => void
 }) {
+  const { locale } = useI18n()
+  const chinese = locale === 'zh-CN'
+  const visibleFields = fields.filter((key) => !chinese || key !== 'englishName')
+  const visibleTags = (tags: string[]) => tags.filter((tag) => !chinese || !/[a-z]/i.test(tag))
   const capture = useRef<(() => string) | null>(null)
   const abort = useRef<AbortController | null>(null)
   const ai = useAIConfiguration()
   const library = useModelLibrary()
   const [metadata, setMetadata] = useState<ModelMetadata>(record.metadata)
-  const [tagsText, setTagsText] = useState(record.metadata.tags.join(', '))
+  const [tagsText, setTagsText] = useState(visibleTags(record.metadata.tags).join('，'))
   const [suggestion, setSuggestion] = useState<ModelSuggestion | null>(null)
-  const [selected, setSelected] = useState<Set<string>>(new Set(fields))
+  const [selected, setSelected] = useState<Set<string>>(new Set(visibleFields))
   const [busy, setBusy] = useState<'ai' | 'save' | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -61,7 +66,7 @@ export function ModelImportDialog({
   }
   async function analyze() {
     if (!ai?.selection.profileId) {
-      setError('请先在 AI 助手中保存并选择配置。也可以直接手动填写入库。')
+      setError('请先在 智能助手中保存并选择配置。也可以直接手动填写入库。')
       return
     }
     setBusy('ai')
@@ -82,14 +87,14 @@ export function ModelImportDialog({
         }),
       })
       setSuggestion(result.suggestion)
-      setSelected(new Set(fields))
+      setSelected(new Set(visibleFields))
     } catch (e) {
       setError(
         abort.current.signal.aborted
-          ? '已取消 AI 分析，仍可手动填写。'
+          ? '已取消 智能分析，仍可手动填写。'
           : e instanceof Error
             ? e.message
-            : 'AI 分析失败。',
+            : '智能分析失败。',
       )
     } finally {
       setBusy(null)
@@ -177,7 +182,7 @@ export function ModelImportDialog({
               <div className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border/60 bg-background py-3">
                 {['宽', '高', '深'].map((label, i) => (
                   <div key={label} className="text-center">
-                    <p className="text-[11px] text-muted-foreground">{label} / cm</p>
+                    <p className="text-[11px] text-muted-foreground">{label}（厘米）</p>
                     <p className="mt-1 text-base font-medium tabular-nums">
                       {(dimensions[i]! * 100).toFixed(2)}
                     </p>
@@ -193,8 +198,8 @@ export function ModelImportDialog({
                 <summary className="cursor-pointer">模型文件与检测信息</summary>
                 <div className="mt-3 space-y-2 break-words">
                   <p>
-                    {record.filename}
-                    {record.bytes > 0 ? ` · ${(record.bytes / 1024).toFixed(1)} KB` : ''}
+                    {chinese && record.baseAsset ? record.metadata.name : record.filename}
+                    {record.bytes > 0 ? ` · ${(record.bytes / 1024).toFixed(1)} 千字节` : ''}
                   </p>
                   <p>部件：{record.facts.meshNames.join('、') || '目录未提供'}</p>
                   <p>材质名称：{record.facts.materials.join('、') || '目录未提供'}</p>
@@ -215,7 +220,7 @@ export function ModelImportDialog({
                   [
                     { id: 'info', label: '基本信息', icon: Box },
                     { id: 'placement', label: '尺寸与安装', icon: Ruler },
-                    { id: 'ai', label: 'AI 校正', icon: Sparkles },
+                    { id: 'ai', label: '智能校正', icon: Sparkles },
                   ] as const
                 ).map((t) => (
                   <button
@@ -242,16 +247,18 @@ export function ModelImportDialog({
                       onChange={(e) => update('name', e.target.value)}
                     />
                   </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block text-xs font-medium">
-                      英文别名
-                      <input
-                        className={`${inputClass} mt-1.5`}
-                        value={metadata.englishName}
-                        maxLength={120}
-                        onChange={(e) => update('englishName', e.target.value)}
-                      />
-                    </label>
+                  <div className={chinese ? '' : 'grid grid-cols-2 gap-3'}>
+                    {!chinese && (
+                      <label className="block text-xs font-medium">
+                        英文别名
+                        <input
+                          className={`${inputClass} mt-1.5`}
+                          value={metadata.englishName}
+                          maxLength={120}
+                          onChange={(e) => update('englishName', e.target.value)}
+                        />
+                      </label>
+                    )}
                     <label className="block text-xs font-medium">
                       分类
                       <select
@@ -286,16 +293,20 @@ export function ModelImportDialog({
                     <input
                       className={`${inputClass} mt-1.5`}
                       value={tagsText}
-                      placeholder="中英文均可，用逗号分隔"
+                      placeholder="用逗号分隔"
                       onChange={(e) => {
                         setTagsText(e.target.value)
-                        update(
-                          'tags',
-                          e.target.value
-                            .split(/[,，]/)
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        )
+                        update('tags', [
+                          ...new Set([
+                            ...(chinese
+                              ? record.metadata.tags.filter((tag) => /[a-z]/i.test(tag))
+                              : []),
+                            ...e.target.value
+                              .split(/[,，]/)
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          ]),
+                        ])
                       }}
                     />
                   </label>
@@ -396,7 +407,7 @@ export function ModelImportDialog({
                         disabled={!!busy}
                         onClick={analyze}
                       >
-                        AI 检查并建议校正
+                        智能检查并建议校正
                       </button>
                       {busy === 'ai' && (
                         <button
@@ -413,13 +424,13 @@ export function ModelImportDialog({
                         ? '正在分析…'
                         : ai?.selection.model
                           ? `使用 ${ai.selection.model} · 资料分析，非视觉识别`
-                          : '请先在 AI 助手中选择配置；也可直接手动填写'}
+                          : '请先在 智能助手中选择配置；也可直接手动填写'}
                     </p>
                   </div>
                   {suggestion && (
-                    <section aria-label="AI 校正建议" className="space-y-3">
+                    <section aria-label="智能校正建议" className="space-y-3">
                       <h3 className="text-sm font-semibold">选择要采用的建议</h3>
-                      {fields.map((key) => (
+                      {visibleFields.map((key) => (
                         <label
                           key={key}
                           className="flex gap-3 rounded-lg border border-border/60 p-3 text-xs"
@@ -472,10 +483,10 @@ export function ModelImportDialog({
                           className={buttonClass}
                           onClick={() => {
                             const next = { ...metadata }
-                            for (const key of fields)
+                            for (const key of visibleFields)
                               if (selected.has(key)) Object.assign(next, { [key]: suggestion[key] })
                             setMetadata(next)
-                            setTagsText(next.tags.join(', '))
+                            setTagsText(visibleTags(next.tags).join('，'))
                             setSuggestion(null)
                             setTab('info')
                             setNotice('已应用建议。请检查最终资料，再确认保存。')
@@ -514,7 +525,7 @@ export function ModelImportDialog({
           <footer className="flex items-center justify-between gap-4 border-t border-border/60 bg-background px-6 py-4">
             <p className="text-xs text-muted-foreground">
               {suggestion
-                ? '请先审核 AI 建议'
+                ? '请先审核 智能建议'
                 : record.status === 'draft'
                   ? '待入库'
                   : '仅影响后续放置'}

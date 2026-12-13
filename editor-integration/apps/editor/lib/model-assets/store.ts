@@ -10,6 +10,7 @@ import {
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { builtinRecords } from './builtins'
+import { catalogFolders } from './catalog-folders'
 import { type ModelMetadata, type ModelRecord, modelMetadataSchema, recordAsset } from './contracts'
 import { inspectModel } from './inspect'
 import {
@@ -24,14 +25,32 @@ export class ModelAssetStore {
     readonly directory: string,
     readonly builtins: ModelRecord[] = [],
   ) {}
-  taxonomy(): ModelTaxonomy {
+  private catalog() {
     const file = path.join(this.directory, 'taxonomy.json')
-    if (!existsSync(file)) return structuredClone(initialTaxonomy)
-    const saved: ModelTaxonomy = JSON.parse(readFileSync(file, 'utf8'))
-    return saved
+    const saved: ModelTaxonomy & { catalogIds?: Record<string, string> } = existsSync(file)
+      ? JSON.parse(readFileSync(file, 'utf8'))
+      : structuredClone(initialTaxonomy)
+    const { nodes, revision } = saved
+    const catalogIds: Record<string, string> = saved.catalogIds ?? {}
+    // On first use match existing folders by path. Keep their IDs through later moves and renames.
+    if (!saved.catalogIds) {
+      for (const folder of catalogFolders) {
+        const parentId = catalogIds[folder.parentId!] ?? folder.parentId
+        const existing =
+          nodes.find((n) => n.id === folder.id) ??
+          nodes.find((n) => n.parentId === parentId && n.name === folder.name)
+        if (existing) {
+          if (existing.id !== folder.id) catalogIds[folder.id] = existing.id
+        } else nodes.push({ ...folder, parentId })
+      }
+    }
+    return { taxonomy: { nodes, revision }, catalogIds }
+  }
+  taxonomy(): ModelTaxonomy {
+    return this.catalog().taxonomy
   }
   saveTaxonomy(revision: number, nodes: ModelCategory[]) {
-    const current = this.taxonomy()
+    const { taxonomy: current, catalogIds } = this.catalog()
     if (current.revision !== revision) throw new Error('分类已更新，请刷新后重试。')
     validateTaxonomy(nodes)
     const ids = new Set(nodes.map((n) => n.id))
@@ -40,7 +59,7 @@ export class ModelAssetStore {
     const next = { revision: revision + 1, nodes }
     mkdirSync(this.directory, { recursive: true, mode: 0o700 })
     const temp = path.join(this.directory, `taxonomy-${randomUUID()}.tmp`)
-    writeFileSync(temp, JSON.stringify(next), { mode: 0o600 })
+    writeFileSync(temp, JSON.stringify({ ...next, catalogIds }), { mode: 0o600 })
     renameSync(temp, path.join(this.directory, 'taxonomy.json'))
     return next
   }
@@ -51,22 +70,52 @@ export class ModelAssetStore {
     return path.join(this.directory, id)
   }
   get(id: string): ModelRecord {
+    return this.read(id, this.catalog().catalogIds)
+  }
+  private read(id: string, catalogIds: Record<string, string>): ModelRecord {
     const file = path.join(this.folder(id), 'record.json')
-    if (!existsSync(file)) {
-      const builtin = this.builtins.find((record) => record.id === id)
-      if (builtin) return structuredClone(builtin)
+    const builtin = this.builtins.find((record) => record.id === id)
+    const saved: ModelRecord | undefined = existsSync(file)
+      ? JSON.parse(readFileSync(file, 'utf8'))
+      : undefined
+    if (!builtin) {
+      if (saved) return saved
       throw new Error('未找到模型。')
     }
-    return JSON.parse(readFileSync(file, 'utf8'))
+    // Saving a collection or recycling an asset also snapshots its unedited catalog details.
+    const record = structuredClone(builtin)
+    const category = catalogIds[record.metadata.category] ?? record.metadata.category
+    record.metadata.category = category
+    record.asset.category = category
+    if (!saved) return record
+    if (saved.asset.source !== 'mine')
+      return {
+        ...saved,
+        metadata: record.metadata,
+        asset: record.asset,
+        baseAsset: record.baseAsset,
+        originalNames: record.originalNames,
+      }
+    if (
+      saved.baseAsset?.category === saved.metadata.category &&
+      saved.metadata.name === record.metadata.name &&
+      !saved.baseAsset.category.startsWith('oak-') &&
+      !saved.catalogEdited
+    ) {
+      saved.asset.category = category
+      saved.metadata.category = category
+    }
+    return saved
   }
   list() {
+    const { catalogIds } = this.catalog()
     const ids = new Set(this.builtins.map((record) => record.id))
     if (existsSync(this.directory))
       for (const id of readdirSync(this.directory)) if (/^model_[a-f0-9]{32}$/.test(id)) ids.add(id)
     return [...ids]
       .flatMap((id) => {
         try {
-          return [this.get(id)]
+          return [this.read(id, catalogIds)]
         } catch {
           return []
         }
@@ -140,6 +189,7 @@ export class ModelAssetStore {
       metadata,
       asset,
       status: 'published',
+      catalogEdited: true,
       revision: revision + 1,
     }
     this.write(next)

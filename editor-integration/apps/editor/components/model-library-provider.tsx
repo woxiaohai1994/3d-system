@@ -1,9 +1,10 @@
 'use client'
 
 import { setCatalogAssets } from '@pascal-app/editor/ai/runtime'
+import { setCatalogLabels } from '@pascal-app/editor/catalog-label'
 import {
-  setLightAssets,
   setLightAssetCollectionHandler,
+  setLightAssets,
 } from '@xiaohai/pascal-string-lights/assets'
 import {
   createContext,
@@ -54,6 +55,7 @@ export function ModelLibraryProvider({ children }: { children: ReactNode }) {
         taxonomy: ModelTaxonomy
       }
       if (current !== generation.current) return
+      setCatalogLabels(result.records)
       setRecords(result.records)
       setTaxonomy(result.taxonomy)
       setLightAssets(
@@ -110,6 +112,7 @@ export function ModelLibraryProvider({ children }: { children: ReactNode }) {
       channel?.close()
       window.removeEventListener('focus', reload)
       generation.current++
+      setCatalogLabels([])
       setCatalogAssets([])
       setLightAssets([])
     }

@@ -41,6 +41,8 @@ export type ModelRecord = {
   previousStatus?: 'draft' | 'published'
   origin?: 'builtin' | 'imported'
   baseAsset?: AssetInput & { tool?: string }
+  catalogEdited?: boolean
+  originalNames?: string[]
   collections?: string[]
   filename: string
   hash: string
@@ -117,7 +119,7 @@ export function recordTransform(
 }
 
 export function recordAsset(
-  record: Pick<ModelRecord, 'id' | 'metadata' | 'facts' | 'baseAsset'>,
+  record: Pick<ModelRecord, 'id' | 'metadata' | 'facts' | 'baseAsset' | 'originalNames'>,
 ): AssetInput {
   const { id, metadata } = record
   return {
@@ -129,7 +131,14 @@ export function recordAsset(
     src: record.baseAsset?.src ?? `/api/model-assets/${id}/file`,
     thumbnail: `/api/model-assets/${id}/thumbnail`,
     tags: [
-      ...new Set([metadata.englishName, metadata.description, ...metadata.tags].filter(Boolean)),
+      ...new Set(
+        [
+          ...(record.originalNames ? (record.baseAsset?.tags ?? []) : []),
+          metadata.englishName,
+          metadata.description,
+          ...metadata.tags,
+        ].filter(Boolean),
+      ),
     ],
     attachTo:
       metadata.mounting === 'floor'

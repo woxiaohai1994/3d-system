@@ -166,10 +166,10 @@ export function ModelCategoryBrowser({
       {path.length > 0 && (
         <nav
           aria-label="当前分类路径"
-          className="flex min-w-0 items-center gap-0.5 border-t border-border/50 pt-2"
+          className="flex min-w-0 flex-wrap items-center gap-0.5 border-t border-border/50 pt-2"
         >
           {path.map((node, index) => (
-            <div key={node.id} className="flex min-w-0 items-center">
+            <div key={node.id} className="flex max-w-full shrink-0 items-center">
               {index > 0 && <ChevronRight size={11} className="shrink-0 text-muted-foreground" />}
               <button
                 type="button"
@@ -179,9 +179,11 @@ export function ModelCategoryBrowser({
                 className="min-w-0 truncate rounded px-1 py-1 text-[11px] hover:bg-accent"
               >
                 {node.name}{' '}
-                <span className="tabular-nums text-muted-foreground">
-                  {counts.get(node.id) ?? 0}
-                </span>
+                {node.id === selected && (
+                  <span className="tabular-nums text-muted-foreground">
+                    {counts.get(node.id) ?? 0}
+                  </span>
+                )}
               </button>
               <CategoryPicker
                 label={`切换${node.name}的同级分类`}
@@ -195,7 +197,7 @@ export function ModelCategoryBrowser({
         </nav>
       )}
       {children.length > 0 && (
-        <div role="group" aria-label="下级分类" className="flex items-center gap-1 overflow-hidden">
+        <div role="group" aria-label="下级分类" className="flex flex-wrap items-center gap-1">
           <span className="shrink-0 rounded bg-muted px-2 py-1 text-[11px]">
             全部 {counts.get(selected) ?? 0}
           </span>
@@ -205,7 +207,7 @@ export function ModelCategoryBrowser({
               type="button"
               onClick={() => onSelect(node.id)}
               title={node.name}
-              className="flex min-w-0 items-center gap-1 rounded border border-border/70 px-2 py-1 text-[11px] hover:bg-accent"
+              className="flex max-w-full items-center gap-1 rounded border border-border/70 px-2 py-1 text-[11px] hover:bg-accent"
             >
               <span className="truncate">{node.name}</span>
               <span className="tabular-nums text-muted-foreground">{counts.get(node.id) ?? 0}</span>

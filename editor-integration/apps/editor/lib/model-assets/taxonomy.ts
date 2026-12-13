@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { catalogFolders } from './catalog-folders'
 
 export const categoryIcons = {
   architecture: '/icons/building.webp',
@@ -53,6 +54,7 @@ export const initialTaxonomy: ModelTaxonomy = {
     { id: 'landscape', name: '自然环境', parentId: null, icon: 'landscape' },
     { id: 'streetscape', name: '街区交通', parentId: null, icon: 'streetscape' },
     { id: 'office', name: '办公家具', parentId: 'furniture', icon: 'office' },
+    ...catalogFolders,
   ],
 }
 export function categoryPath(nodes: ModelCategory[], id: string): ModelCategory[] {
@@ -98,9 +100,11 @@ export function classifyRecord(record: import('./contracts').ModelRecord, nodes:
     ...record,
     asset: {
       ...record.asset,
+      name: record.metadata.name,
       category: record.metadata.category,
       tags: [
         ...(record.asset.tags ?? []),
+        ...(record.metadata.englishName ? [record.metadata.englishName] : []),
         ...path.map((n) => n.name),
         ...path.map((n) => `category-id:${n.id}`),
         `category-path:${path.map((n) => n.name).join(' / ')}`,

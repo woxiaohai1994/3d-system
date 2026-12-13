@@ -3,9 +3,21 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import {
+  catalogDisplayName,
+  catalogMatchesSearch,
+  setCatalogLabels,
+} from '@pascal-app/editor/catalog-label'
 import { builtinRecords } from './builtins'
 import { ModelAssetStore } from './store'
-import { categoryCounts, initialTaxonomy, validateTaxonomy } from './taxonomy'
+import {
+  categoryCounts,
+  categoryPath,
+  categoryPathLabel,
+  classifyRecord,
+  initialTaxonomy,
+  validateTaxonomy,
+} from './taxonomy'
 
 const oak = builtinRecords.filter((r) => r.id.startsWith('oak-'))
 
@@ -59,6 +71,73 @@ test('An existing library keeps its own categories and customizations across reo
     const reopened = new ModelAssetStore(dir, builtinRecords).taxonomy()
     expect(reopened.nodes).toHaveLength(nodes.length)
     expect(reopened.nodes.find((n) => n.id === 'custom')?.name).toBe('门窗选集')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('all library items have a Chinese title, a searchable English name and a subcategory', () => {
+  const { nodes } = initialTaxonomy
+  expect(oak).toHaveLength(1929)
+  setCatalogLabels(builtinRecords)
+  try {
+    for (const record of builtinRecords) {
+      const { asset, metadata } = classifyRecord(record, nodes)
+      expect(categoryPath(nodes, asset.category).length).toBeGreaterThan(1)
+      expect(asset.name).toMatch(/^[\p{Script=Han}]+$/u)
+      expect(metadata.englishName).toMatch(/[a-z]/i)
+      expect(catalogDisplayName('zh-CN', asset)).toBe(metadata.name)
+      expect(catalogDisplayName('en', asset)).toBe(metadata.englishName)
+      expect(catalogMatchesSearch(asset, metadata.englishName)).toBe(true)
+      expect(catalogDisplayName('zh-CN', asset, 'My custom title')).toBe('My custom title')
+      for (const name of record.originalNames ?? []) {
+        expect(catalogDisplayName('zh-CN', asset, name)).toBe(metadata.name)
+      }
+    }
+    const bathroomDoors = oak.filter((r) => r.metadata.name === '浴室门')
+    expect(bathroomDoors.length).toBeGreaterThan(0)
+    for (const record of bathroomDoors) {
+      expect(categoryPathLabel(nodes, record.metadata.category)).toBe(
+        '房屋建筑 / 门窗构件 / 室内门',
+      )
+    }
+    expect(oak.find((r) => r.metadata.name === '升降办公桌')?.metadata.category).toBe('office')
+    expect(oak.find((r) => r.metadata.name === '橡木砧板')?.metadata.category).toBe('oak-utensils')
+  } finally {
+    setCatalogLabels([])
+  }
+})
+
+test('nested cabinet IDs survive folder renames and later explicit model edits', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'catalog-'))
+  try {
+    const nodes = initialTaxonomy.nodes.filter((n) => !n.id.startsWith('oak-'))
+    nodes.push(
+      { id: 'user-cabinets', name: '橱柜', parentId: 'kitchen', icon: 'kitchen' },
+      { id: 'user-floor', name: '落地橱柜', parentId: 'user-cabinets', icon: 'kitchen' },
+    )
+    writeFileSync(join(dir, 'taxonomy.json'), JSON.stringify({ revision: 4, nodes }))
+    const store = new ModelAssetStore(dir, builtinRecords)
+    const tree = store.taxonomy()
+    expect(store.get('cabinet').metadata.category).toBe('user-floor')
+    expect(tree.nodes.find((n) => n.name === '吊柜')?.parentId).toBe('user-cabinets')
+    store.saveTaxonomy(
+      4,
+      tree.nodes.map((n) => (n.id === 'user-floor' ? { ...n, name: '厨房地柜' } : n)),
+    )
+    const reopened = new ModelAssetStore(dir, builtinRecords)
+    const cabinet = reopened.get('cabinet')
+    expect(categoryPathLabel(reopened.taxonomy().nodes, cabinet.metadata.category)).toBe(
+      '厨房餐饮 / 橱柜 / 厨房地柜',
+    )
+    const original = reopened.get('tv-stand')
+    reopened.publish(
+      original.id,
+      0,
+      { ...original.metadata, category: 'furniture' },
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+    )
+    expect(reopened.get(original.id).metadata.category).toBe('furniture')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

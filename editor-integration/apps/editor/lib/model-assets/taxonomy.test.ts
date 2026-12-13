@@ -7,6 +7,7 @@ import { builtinRecords } from './builtins'
 import { ModelAssetStore } from './store'
 import {
   categoryCounts,
+  categoryPath,
   categoryPathLabel,
   classifyRecord,
   initialTaxonomy,
@@ -29,7 +30,7 @@ test('taxonomy rejects cycles, orphans, duplicate siblings and deep moved subtre
   const roots = initialTaxonomy.nodes
   const nodes = [
     ...roots,
-    child('cabinets', '橱柜', 'kitchen'),
+    child('cabinets', '自定义橱柜', 'kitchen'),
     child('floor', '落地柜', 'cabinets'),
   ]
   expect(() => validateTaxonomy(nodes)).not.toThrow()
@@ -40,9 +41,11 @@ test('taxonomy rejects cycles, orphans, duplicate siblings and deep moved subtre
   expect(() =>
     validateTaxonomy(nodes.map((n) => (n.id === 'kitchen' ? { ...n, parentId: 'floor' } : n))),
   ).toThrow('自身')
-  expect(() => validateTaxonomy([...nodes, child('duplicate', '橱柜', 'kitchen')])).toThrow('同名')
+  expect(() => validateTaxonomy([...nodes, child('duplicate', '自定义橱柜', 'kitchen')])).toThrow(
+    '同名',
+  )
   expect(() =>
-    validateTaxonomy([...nodes, child('same_name_other_parent', '橱柜', 'furniture')]),
+    validateTaxonomy([...nodes, child('same_name_other_parent', '自定义橱柜', 'furniture')]),
   ).not.toThrow()
   expect(() => validateTaxonomy([...nodes, child('orphan', '其他', 'missing')])).toThrow('不存在')
   expect(() => validateTaxonomy([])).toThrow('至少')
@@ -104,7 +107,7 @@ test('persistent folder rename, move and order update AI paths without changing 
 test('counts include descendants exactly once, follow moves, and keep drafts and trash separate', () => {
   const nodes = [
     ...initialTaxonomy.nodes,
-    child('cabinets', '橱柜', 'kitchen'),
+    child('cabinets', '自定义橱柜', 'kitchen'),
     child('floor', '落地柜', 'cabinets'),
   ]
   const metadata = builtinRecords[0]!.metadata
@@ -132,8 +135,28 @@ test('curated residential library references valid categories and keeps source p
     expect(record.asset.src).toBe(record.baseAsset!.src)
     expect(record.asset.dimensions).toEqual(record.baseAsset!.dimensions)
   }
-  expect(builtinRecords.find((r) => r.id === 'tree')!.metadata.category).toBe('landscape')
-  expect(builtinRecords.find((r) => r.id === 'table-lamp')!.metadata.category).toBe('lighting')
-  expect(builtinRecords.find((r) => r.id === 'tesla')!.metadata.category).toBe('streetscape')
-  expect(builtinRecords.find((r) => r.id === 'toaster')!.metadata.category).toBe('kitchen')
+  expect(
+    categoryPath(
+      initialTaxonomy.nodes,
+      builtinRecords.find((r) => r.id === 'tree')!.metadata.category,
+    )[0]?.id,
+  ).toBe('landscape')
+  expect(
+    categoryPath(
+      initialTaxonomy.nodes,
+      builtinRecords.find((r) => r.id === 'table-lamp')!.metadata.category,
+    )[0]?.id,
+  ).toBe('lighting')
+  expect(
+    categoryPath(
+      initialTaxonomy.nodes,
+      builtinRecords.find((r) => r.id === 'tesla')!.metadata.category,
+    )[0]?.id,
+  ).toBe('streetscape')
+  expect(
+    categoryPath(
+      initialTaxonomy.nodes,
+      builtinRecords.find((r) => r.id === 'toaster')!.metadata.category,
+    )[0]?.id,
+  ).toBe('kitchen')
 })

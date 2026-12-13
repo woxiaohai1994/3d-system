@@ -2,6 +2,7 @@ import { type AnyNodeId, useScene } from '@pascal-app/core'
 import { Pencil } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { localizedRoomName, useI18n } from '../../../../../i18n'
+import { catalogDisplayName } from '../../../item-catalog/catalog-label'
 import { cn } from './../../../../../lib/utils'
 
 interface InlineRenameInputProps {
@@ -24,7 +25,11 @@ export const InlineRenameInput = memo(function InlineRenameInput({
   const updateNode = useScene((s) => s.updateNode)
   const { locale } = useI18n()
   const isZone = useScene((s) => s.nodes[nodeId]?.type === 'zone')
-  const name = useScene((s) => s.nodes[nodeId]?.name)
+  const name = useScene((s) => {
+    const node = s.nodes[nodeId]
+    if (node?.type === 'item' && node.name) return catalogDisplayName(locale, node.asset, node.name)
+    return node?.name
+  })
   const [value, setValue] = useState(name || '')
   const inputRef = useRef<HTMLInputElement>(null)
   const inputSize = Math.max((value || defaultName).length, 1)

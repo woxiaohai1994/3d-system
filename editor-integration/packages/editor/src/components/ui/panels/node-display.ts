@@ -40,7 +40,9 @@ export function getNodeDisplay(
   if (node.type === 'item') {
     return {
       icon: node.asset?.thumbnail || fallback.icon,
-      label: node.name || (node.asset ? catalogDisplayName(locale, node.asset) : fallback.label),
+      label: node.asset
+        ? catalogDisplayName(locale, node.asset, node.name)
+        : node.name || fallback.label,
     }
   }
   return {
