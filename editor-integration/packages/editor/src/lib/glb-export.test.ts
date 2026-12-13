@@ -14,6 +14,7 @@ import {
 import {
   buildDoorPreviewMesh,
   markViewerPresentationTextureBorrowed,
+  setWallCutawayHidden,
   type ViewerPresentationContribution,
   viewerPresentationRegistry,
 } from '@pascal-app/viewer'
@@ -84,6 +85,22 @@ function sceneWithVisibleAndHiddenBoxes(): {
 }
 
 describe('prepareSceneForExport', () => {
+  test('a partial wall exports its authored geometry without changing the live cut', () => {
+    const root = new THREE.Group()
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 0.2), new THREE.MeshStandardMaterial())
+    root.add(wall)
+    setWallCutawayHidden('wall_export', wall, false, [[0, Infinity]])
+    try {
+      const { scene } = prepareSceneForExport(root, {})
+      const exported = scene.children[0] as THREE.Mesh
+      exported.geometry.computeBoundingBox()
+      wall.geometry.computeBoundingBox()
+      expect(exported.geometry.boundingBox!.max.x).toBeCloseTo(3)
+      expect(wall.geometry.boundingBox!.max.x).toBeCloseTo(0)
+    } finally {
+      setWallCutawayHidden('wall_export', wall, false)
+    }
+  })
   test('converts NodeMaterials to classic glTF-standard materials', () => {
     const root = new THREE.Group()
     root.name = 'scene-renderer'

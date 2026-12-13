@@ -9,8 +9,27 @@
 // `loaded` guard inside `../lib/bootstrap` keeps the side effect
 // idempotent under HMR.
 import '../lib/bootstrap'
+import { setSharedAssetStorage } from '@pascal-app/core'
+import { setSharedPresetStorage } from '@xiaohai/pascal-string-lights/preset-store'
 import { useI18n } from '@pascal-app/editor/i18n'
 import { type ReactNode, useEffect } from 'react'
+
+if (typeof window !== 'undefined') {
+  setSharedPresetStorage('/api/light-presets')
+  const assetPath = (id: string) => `/api/scene-assets/${encodeURIComponent(id)}`
+  setSharedAssetStorage({
+    async read(id) {
+      const response = await fetch(assetPath(id))
+      if (response.status === 404) return null
+      if (!response.ok) throw new Error(`素材读取失败（${response.status}）`)
+      return response.blob()
+    },
+    async write(id, file) {
+      const response = await fetch(assetPath(id), { method: 'PUT', body: file })
+      if (!response.ok) throw new Error(`素材保存失败（${response.status}）`)
+    },
+  })
+}
 
 export function ClientBootstrap({
   children,

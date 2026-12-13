@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 import { SceneSaveSession } from './scene-save-session'
 
+test('remote changes do not rebase a pending local edit onto a newer server revision', async () => {
+  const session = new SceneSaveSession(3)
+  expect(session.observe(4, 'different scene', true)).toBe('conflict')
+  await session.save('local edits', async version => expect(version).toBe(3))
+  expect(session.observe(4, 'different scene')).toBe('remote')
+})
+
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void
   const promise = new Promise<T>((yes, no) => {

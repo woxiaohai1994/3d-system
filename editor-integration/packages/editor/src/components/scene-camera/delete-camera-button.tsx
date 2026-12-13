@@ -9,7 +9,6 @@ import {
   ContextMenuTrigger,
 } from '../ui/primitives/context-menu'
 import { cameraDeletionBlocked, deleteSceneCamera } from './delete-camera'
-import { useObjectMotion } from './motion-object-store'
 
 export function DeleteCameraButton({
   id,
@@ -23,7 +22,6 @@ export function DeleteCameraButton({
   const zh = useI18n().locale === 'zh-CN'
   useScene((state) => state.readOnly)
   useSceneAnimation()
-  useObjectMotion((state) => state.draft)
   const label = `${zh ? '删除相机' : 'Delete camera'}${name ? ` ${name}` : ''}`
   return (
     <button
@@ -54,7 +52,6 @@ export function CameraTab({
   const zh = useI18n().locale === 'zh-CN'
   useScene((state) => state.readOnly)
   useSceneAnimation()
-  useObjectMotion((state) => state.draft)
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>

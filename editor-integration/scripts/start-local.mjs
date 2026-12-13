@@ -1,9 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { startLanSharing } from './lan-share.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const workspace = dirname(root)
@@ -20,7 +21,8 @@ function run(command, args, env) {
 function openBrowser() {
   if (process.env.PASCAL_NO_OPEN === '1') return
   const command = windows ? 'cmd.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
-  const args = windows ? ['/d', '/c', 'start', '', url] : [url]
+  const gallery = `${url}/scenes`
+  const args = windows ? ['/d', '/c', 'start', '', gallery] : [gallery]
   const child = spawn(command, args, { stdio: 'ignore', detached: true })
   child.on('error', () => console.log(`请手动打开 ${url}`))
   child.unref()
@@ -35,7 +37,7 @@ async function main() {
   await new Promise((done, reject) => {
     const server = createServer()
     server.once('error', () => reject(new Error(`端口 ${port} 已被占用。若编辑器已启动，请直接打开 ${url}；否则先关闭占用端口的程序。`)))
-    server.listen(port, () => server.close(done))
+    server.listen(port, '127.0.0.1', () => server.close(done))
   })
   const candidates = [
     join(homedir(), '.bun/bin', windows ? 'bun.exe' : 'bun'),
@@ -53,22 +55,39 @@ async function main() {
     console.log('首次启动，正在安装依赖…')
     run(bun, ['install', '--frozen-lockfile'], env)
   }
+  const harness = join(root,'harness')
+  const harnessNode = join(harness,'node_modules/node/bin',windows?'node.exe':'node')
+  const cli = join(harness,'node_modules/@deepseek-ai/dsh/package.json')
+  const pins = JSON.parse(readFileSync(join(harness, 'package.json'), 'utf8')).dependencies
+  if (!existsSync(harnessNode) || !existsSync(cli) || JSON.parse(readFileSync(cli, 'utf8')).version !== pins['@deepseek-ai/dsh'] || spawnSync(harnessNode,['--version'],{encoding:'utf8'}).stdout?.trim() !== 'v' + pins.node) {
+    console.log('正在安装已锁定的 DeepSeek Harness 和专用 Node 运行时…')
+    const install=spawnSync(windows?'npm.cmd':'npm',['ci','--workspaces=false','--no-audit','--no-fund'],{cwd:harness,env,stdio:'inherit',shell:windows})
+    if(install.status!==0)throw Error('Harness 依赖安装失败')
+  }
   run(bun, ['run', 'postinstall'], env)
+  run(bun, ['run', '--cwd', 'packages/core', 'build'], env)
+  run(bun, ['run', '--cwd', 'packages/nodes', 'build'], env)
   console.log('等待服务就绪；按 Ctrl+C 停止。')
   const child = spawn(bun, ['run', '--cwd', 'apps/editor', 'dev', '--hostname', '127.0.0.1', '--port', String(port)], { cwd: root, env, stdio: 'inherit' })
   let stopped = false
+  let closeSharing = () => {}
   child.on('error', (error) => { stopped = true; console.error(error.message); process.exitCode = 1 })
-  child.on('exit', (code) => { stopped = true; process.exitCode = code ?? 0 })
+  child.on('exit', (code) => { stopped = true; closeSharing(); process.exitCode = code ?? 0 })
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stopped = true; child.kill(signal) })
-  for (let attempt = 0; attempt < 120 && !stopped; attempt++) {
+  while (!stopped) {
     try {
-      const response = await fetch(`${url}/scenes`, { signal: AbortSignal.timeout(3000) })
+      const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
       await response.body?.cancel()
-      if (response.ok) { console.log(`编辑器已就绪：${url}`); openBrowser(); return }
+      if (response.ok) {
+        closeSharing = await startLanSharing(port)
+        if (stopped) { closeSharing(); return }
+        console.log(`编辑器已就绪：${url}/scenes`)
+        openBrowser()
+        return
+      }
     } catch {}
     await new Promise((done) => setTimeout(done, 1000))
   }
-  if (!stopped) console.log(`尚未确认服务就绪，请查看日志。启动完成后可手动打开 ${url}`)
 }
 
 main().catch((error) => { console.error(error.message); process.exitCode = 1 })

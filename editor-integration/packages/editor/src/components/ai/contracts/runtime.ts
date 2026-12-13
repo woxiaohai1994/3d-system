@@ -134,6 +134,7 @@ export interface RoomPresetSummaryEntry {
  * stays purely technical: ids, names, node counts, scene coordinates.
  */
 export interface RoomPresetProvider {
+  available?: boolean
   /** 当前用户的预设清单（用于提示词注入 + 名称解析）。OSS 默认实现返回 []。 */
   list(): RoomPresetSummaryEntry[]
   /** 宿主把 zone 存为预设（序列化/配额/缩略图全在宿主侧）。 */

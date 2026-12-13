@@ -5,7 +5,7 @@ export { getMaxWallThickness }
 
 // Treat slab/ceiling polygons as implicit zones when no explicit zone node exists
 // for the level. Returns objects shaped like ZoneNode for downstream code.
-function getEffectiveZonesForLevel(
+export function getEffectiveZonesForLevel(
   levelId: string,
 ): { polygon: [number, number][]; name: string }[] {
   const explicit = getZonesForLevel(levelId)
@@ -159,8 +159,9 @@ export function checkWallCollision(
     const udz = wdz / wallLen
 
     // Project item center onto wall line
-    const t = ((ix + pushX - wall.start[0]) * udx + (iz + pushZ - wall.start[1]) * udz) / wallLen
-    if (t < -0.5 || t > wallLen + 0.5) continue
+    const along = (ix + pushX - wall.start[0]) * udx + (iz + pushZ - wall.start[1]) * udz
+    const reach = itemHalfExtentOnNormal(itemHalfX, itemHalfZ, udx, udz) + halfThick + 0.02
+    if (along <= -reach || along >= wallLen + reach) continue
 
     // Wall normal (perpendicular)
     const nx = -udz
@@ -198,8 +199,9 @@ export function checkWallCollision(
 
     const udx = wdx / wallLen
     const udz = wdz / wallLen
-    const t = ((newX - wall.start[0]) * udx + (newZ - wall.start[1]) * udz) / wallLen
-    if (t < -0.5 || t > wallLen + 0.5) continue
+    const along = (newX - wall.start[0]) * udx + (newZ - wall.start[1]) * udz
+    const reach = itemHalfExtentOnNormal(itemHalfX, itemHalfZ, udx, udz) + halfThick + 0.02
+    if (along <= -reach || along >= wallLen + reach) continue
 
     const nx = -udz
     const nz = udx

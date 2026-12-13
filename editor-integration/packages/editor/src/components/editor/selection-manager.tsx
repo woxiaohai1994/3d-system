@@ -49,6 +49,7 @@ import {
 } from '../../lib/direct-manipulation'
 import { createEditorApi } from '../../lib/editor-api'
 import { selectionEnabled } from '../../lib/interaction/scope'
+import { claimCanvasRelease, isCanvasReleaseClaimed } from '../../lib/canvas-click'
 import {
   type ActivePaintMaterial,
   buildRoofSegmentSurfaceMaterialPatch,
@@ -1578,7 +1579,7 @@ export const SelectionManager = () => {
 
     const onClick = (event: NodeEvent) => {
       // Skip if box-select just completed (drag ended over a node)
-      if (boxSelectHandled) return
+      if (boxSelectHandled || isCanvasReleaseClaimed(event.nativeEvent) || getMovingNode()) return
 
       // node:click is synthesized on pointer-up (use-node-events). A wall/fence
       // endpoint handle sits ON the wall body, so from a 3D angle the wall mesh
@@ -1708,11 +1709,11 @@ export const SelectionManager = () => {
           useEditor.getState().mode !== 'delete' &&
           !hasModifier &&
           isAlreadySole &&
-          !getMovingNode() &&
           canDirectMoveNode(nodeToSelect)
         ) {
           sfxEmitter.emit('sfx:item-pick')
           const moveTarget = resolveDirectManipulationNode(nodeToSelect, useScene.getState().nodes)
+          claimCanvasRelease(event.nativeEvent)
           useEditor.getState().setMovingNode(moveTarget as never)
           useViewer.getState().setSelection({ selectedIds: [] })
           return

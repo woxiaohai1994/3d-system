@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   ItemNode,
@@ -71,7 +72,9 @@ afterEach(() => {
   useScene.temporal.getState().clear()
   useScene.setState(saved)
   sceneRegistry.nodes.clear()
-  registry.forEach((v, k) => sceneRegistry.nodes.set(k, v))
+  registry.forEach((v, k) => {
+    sceneRegistry.nodes.set(k, v)
+  })
   restore()
   model.geometry.dispose()
   ;(model.material as MeshBasicMaterial).dispose()
@@ -105,17 +108,17 @@ test('clicking the eave side moves the whole path, rebinds it and keeps product 
   const moved = resolveLightPoints(loaded, object, (id) => sceneRegistry.nodes.get(id)).map((p) =>
     object.localToWorld(new Vector3(...p)),
   )
-  moved.forEach((p, i) =>
-    expect(p.distanceTo(points[i]!.clone().add(new Vector3(1, 0, 0)))).toBeLessThan(1e-6),
-  )
+  moved.forEach((p, i) => {
+    expect(p.distanceTo(points[i]!.clone().add(new Vector3(1, 0, 0)))).toBeLessThan(1e-6)
+  })
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
 })
 test('a target face too short for the string rejects placement without changing history', () => {
   const hit = querySceneSurface(new Ray(new Vector3(5, 2, 0), new Vector3(-1, 0, 0)), {
     targetIds: [host.id],
   })!
   expect(() => prepareLightSurfaceMove(light, hit)).toThrow()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
 })

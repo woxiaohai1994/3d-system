@@ -11,6 +11,8 @@ import {
   translateLabel,
 } from './messages'
 
+export { localizedRoomName } from './room-name'
+export { pluginDiagnostic } from './plugin-diagnostics'
 export type { Locale, MessageId, MessageValues } from './messages'
 export { SUPPORTED_LOCALES } from './messages'
 export const LOCALE_STORAGE_KEY = 'pascal-ui-locale'

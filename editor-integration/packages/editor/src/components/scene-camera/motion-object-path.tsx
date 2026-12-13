@@ -1,5 +1,5 @@
 import { objectTracks, sceneRegistry } from '@pascal-app/core'
-import { sampleObjectMotion } from '@pascal-app/viewer'
+import { createObjectMotionEvaluator } from '@pascal-app/viewer'
 import { Vector3 } from 'three'
 import { animationData } from '../scene-animation/document'
 import { useSceneAnimation } from '../scene-animation/store'
@@ -7,12 +7,15 @@ import { useObjectMotion } from './motion-object-store'
 import { objectTrackValid } from './motion-objects'
 import { MotionPath, SinglePathNode } from './motion-path'
 import { objectPathData } from './motion-path-data'
+import { usePassiveMotionReference } from './motion-references'
 
 export function MotionObjectPath() {
   const id = useObjectMotion((s) => s.nodeId),
     state = useSceneAnimation()
   const track = objectTracks(animationData()).find((t) => t.nodeId === id)
-  if (!track || !objectTrackValid(track) || state.exporting) return null
+  const passive = usePassiveMotionReference(id)
+  if (!track || !objectTrackValid(track) || state.exporting || passive) return null
+  const evaluator = createObjectMotionEvaluator(track)
   const parent = sceneRegistry.nodes.get(track.nodeId)?.parent
   parent?.updateWorldMatrix(true, false)
   if (track.points.length === 1) {
@@ -32,7 +35,7 @@ export function MotionObjectPath() {
           b = track.points[index + 1]!
         const points = Array.from({ length: 65 }, (_, i) => {
           const v = new Vector3(
-            ...sampleObjectMotion(track, a.time + ((b.time - a.time) * i) / 64).position,
+            ...evaluator.sample(a.time + ((b.time - a.time) * i) / 64)!.position,
           )
           return parent ? parent.localToWorld(v) : v
         })

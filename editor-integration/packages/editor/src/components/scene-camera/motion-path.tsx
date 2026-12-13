@@ -1,5 +1,6 @@
 import { sampleScenePlayback, sceneRegistry, useScene } from '@pascal-app/core'
 import {
+  createObjectMotionEvaluator,
   createTransformMotionEvaluator,
   type MotionPathData,
   OVERLAY_LAYER,
@@ -33,8 +34,10 @@ export function MotionPath(props: { points: Vector3[]; segmentId: string; select
   if (index < 0) return null
   const segment = data.segments[index]!
   if (segment.path !== 'bezier') return <MotionPathSpan {...props} span={0} />
-  const nodes = curveNodes(data, segment.id),
-    evaluator = createTransformMotionEvaluator(data)
+  const nodes = curveNodes(data, segment.id)
+  const evaluator = segment.followGround && node && node.type !== 'scene-camera'
+    ? createObjectMotionEvaluator({ ...data, nodeId: node.id, parentId: node.parentId })
+    : createTransformMotionEvaluator(data)
   const parent = node?.parentId ? sceneRegistry.nodes.get(node.parentId) : null
   parent?.updateWorldMatrix(true, false)
   return (

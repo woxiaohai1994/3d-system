@@ -4,7 +4,7 @@ import {
   type ColorPreset,
   type RenderShading,
 } from '@pascal-app/viewer'
-import type { Mesh, Object3D } from 'three'
+import type { InstancedMesh, Mesh, Object3D } from 'three'
 import type { MeshLambertNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu'
 
 export type LightDisplayMaterial = MeshLambertNodeMaterial &
@@ -17,6 +17,8 @@ export function applyLightShading(
   colorPreset: ColorPreset,
   sceneTheme: string,
 ) {
+  const neutral = !textures && colorPreset === 'white'
+  const colors = new Map<InstancedMesh, InstancedMesh['instanceColor']>()
   const replacements: Array<{ mesh: Mesh; original: Mesh['material'] }> = []
   if (!textures || shading === 'solid')
     group.traverse((object) => {
@@ -32,15 +34,24 @@ export function applyLightShading(
       material.transparent = source.transparent
       material.opacity = source.opacity
       material.alphaTest = source.alphaTest
-      material.emissive.copy(source.emissive)
-      material.emissiveIntensity = source.emissiveIntensity
-      material.emissiveMap = source.emissiveMap
-      // The attribute is animated on the geometry; every display material must keep reading it.
-      material.emissiveNode = source.emissiveNode
+      if (neutral) {
+        const instances = mesh as InstancedMesh
+        if (instances.instanceColor) {
+          colors.set(instances, instances.instanceColor)
+          instances.instanceColor = null
+        }
+        material.emissiveIntensity = 0
+      } else {
+        material.emissive.copy(source.emissive)
+        material.emissiveIntensity = source.emissiveIntensity
+        material.emissiveMap = source.emissiveMap
+        material.emissiveNode = source.emissiveNode
+      }
       replacements.push({ mesh, original: mesh.material })
       mesh.material = material
     })
   return () => {
+    for (const [mesh, color] of colors) mesh.instanceColor = color
     for (const replacement of replacements) {
       ;(replacement.mesh.material as MeshLambertNodeMaterial).dispose()
       replacement.mesh.material = replacement.original

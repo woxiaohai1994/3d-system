@@ -32,7 +32,13 @@ export function ViewfinderHelp({ node }: { node: SceneCameraNode | null }) {
     widgets.map((w) => w.name),
   )
   if (!selected.length)
-    return <>{zh ? '姿态模式 · 先选择控制骨。' : 'Pose mode · Select a control bone.'}</>
+    return (
+      <>
+        {zh
+          ? '姿态模式 · 请在三维画布或控制骨下拉框中选择控件。'
+          : 'Pose mode · Select a control in the 3D canvas or bone menu.'}
+      </>
+    )
   const active =
     widgets.find((widget) => widget.name === control) ??
     widgets.find((widget) => widget.name === 'Camera')
@@ -104,8 +110,8 @@ export function ViewfinderHelp({ node }: { node: SceneCameraNode | null }) {
     return (
       <>
         {zh
-          ? '机位 · 旋转 · 左键拖动机位线框；按住 Shift，按起始方向锁定横向或纵向；松开 Shift 恢复自由拖动，Esc 取消。'
-          : 'Camera · Rotate · Left-drag the camera outline; hold Shift to lock the initial horizontal or vertical direction, release Shift to move freely. Esc cancels.'}
+          ? '机位 · 旋转 · 左键拖动取景画面；按住 Shift，按起始方向锁定横向或纵向；松开 Shift 恢复自由拖动，Esc 取消。'
+          : 'Camera · Rotate · Left-drag the viewfinder; hold Shift to lock the initial horizontal or vertical direction, release Shift to move freely. Esc cancels.'}
       </>
     )
   return (

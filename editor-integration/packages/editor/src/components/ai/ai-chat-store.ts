@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { create } from 'zustand'
+import { remember } from './room-progress'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { abortActiveLoop } from './ai-agent-loop'
 import { undoConfirmedOperation } from './ai-preview-manager'
@@ -228,6 +229,14 @@ export const useAIChat = create<AIChatState & AIChatActions>()(
       },
 
       rejectOperations: (messageId) => {
+        remember(
+          get().currentProjectId,
+          messageId,
+          'Rejected / not applied: ' +
+            (get().messages.find((m) => m.id === messageId)?.operations ?? [])
+              .map((op) => op.type + ('asset' in op && op.asset ? ' ' + op.asset.id : ''))
+              .join(', '),
+        )
         set((state) => ({
           messages: state.messages.map((m) =>
             m.id === messageId ? { ...m, operationStatus: 'rejected' as const } : m,
@@ -281,6 +290,7 @@ export const useAIChat = create<AIChatState & AIChatActions>()(
           return
         }
 
+        remember(get().currentProjectId, log.messageId, 'Undone: ' + log.affectedNodeIds.join(', '))
         // Update log status
         set((state) => ({
           operationLog: state.operationLog.map((l) =>
@@ -530,6 +540,30 @@ export const useAIChat = create<AIChatState & AIChatActions>()(
       getConversationHistory: () => {
         const { messages, conversationSummary } = get()
 
+        const entry = (m: ChatMessage) => ({
+          role: m.role,
+          content:
+            m.content +
+            (m.operations?.length
+              ? '\n[Actual operation results: ' +
+                (m.operationStatus ?? 'pending') +
+                '; ' +
+                m.operations
+                  .map(
+                    (op) =>
+                      op.type +
+                      ' ' +
+                      ('asset' in op ? (op.asset?.id ?? '') : '') +
+                      ' ' +
+                      op.status +
+                      ('errorReason' in op && op.errorReason ? ' ' + op.errorReason : ''),
+                  )
+                  .join(', ')
+                  .slice(0, 2200) +
+                ']'
+              : ''),
+        })
+
         // If we have a summary, prepend it and only include messages after the summary point
         if (conversationSummary) {
           const recentMessages = messages.slice(-10)
@@ -542,19 +576,13 @@ export const useAIChat = create<AIChatState & AIChatActions>()(
               role: 'assistant' as const,
               content: 'Understood. I have the context from our previous conversation.',
             },
-            ...recentMessages.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
+            ...recentMessages.map(entry),
           ]
         }
 
         // No summary yet — keep last 20 messages
         const recent = messages.slice(-20)
-        return recent.map((m) => ({
-          role: m.role,
-          content: m.content,
-        }))
+        return recent.map(entry)
       },
     }),
     {

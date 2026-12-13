@@ -4,7 +4,7 @@ import { getRenderableSlabPolygon } from '../../lib/slab-polygon'
 import { levelBaseElevationAt } from '../../lib/terrain-support'
 import { nodeRegistry } from '../../registry'
 import type { AnyNode, AnyNodeId, CeilingNode, ItemNode, SlabNode, WallNode } from '../../schema'
-import { getScaledDimensions, isLowProfileItemSurface } from '../../schema'
+import { getScaledDimensions, isLowProfileItemSurface, type FloorAsset, isFloorRug, canOverlapRug } from '../../schema'
 import { getWallPlaneTop } from '../../services/storey'
 import useLiveNodeOverrides, { getEffectiveNode } from '../../store/use-live-node-overrides'
 import useLiveTransforms from '../../store/use-live-transforms'
@@ -551,8 +551,9 @@ export class SpatialGridManager {
     dimensions: [number, number, number],
     rotation: [number, number, number],
     ignoreIds?: string[],
+    candidate?: FloorAsset,
   ) {
-    return this.canPlaceOnFloorFootprints(levelId, [{ position, dimensions, rotation }], ignoreIds)
+    return this.canPlaceOnFloorFootprints(levelId, [{ position, dimensions, rotation }], ignoreIds, candidate)
   }
 
   canPlaceOnFloorFootprints(
@@ -563,6 +564,7 @@ export class SpatialGridManager {
       rotation: [number, number, number]
     }[],
     ignoreIds?: string[],
+    candidate?: FloorAsset,
   ) {
     const nodes = useScene.getState().nodes
     const ignoreSet = expandIgnoredNodeIds(ignoreIds, nodes)
@@ -596,7 +598,13 @@ export class SpatialGridManager {
       if (floorPlaced.applies && !floorPlaced.applies(node)) continue
       // Low-profile item surfaces (rugs, mats) are stack-on targets, not
       // obstacles — keep the long-standing item-only exemption.
-      if (node.type === 'item' && isLowProfileItemSurface(node as ItemNode)) continue
+      if (node.type === 'item') {
+        const item=node as ItemNode
+        const existing={...item.asset,dimensions:getScaledDimensions(item)}
+        if (candidate && (isFloorRug(candidate)||isFloorRug(existing))) {
+          if (canOverlapRug(candidate,existing)) continue
+        } else if (isLowProfileItemSurface(item)) continue
+      }
       if (resolveNodeLevelId(node, nodes) !== levelId) continue
 
       for (const footprint of getFloorPlacedFootprints(floorPlaced, node, { nodes })) {

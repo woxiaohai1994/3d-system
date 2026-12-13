@@ -1,6 +1,7 @@
 import {
   type AnyNode,
   type AnyNodeId,
+  computeStairSegmentTransforms as computeSegmentTransforms,
   createStairFlightFromStair,
   getEffectiveNode,
   getFloorStackedPosition,
@@ -464,62 +465,8 @@ function ensureUv2Attribute(geometry: THREE.BufferGeometry) {
 // SEGMENT CHAINING
 // ============================================================================
 
-interface SegmentTransform {
-  position: [number, number, number]
-  rotation: number
-}
 
-/**
- * Computes world-relative transforms for each segment by chaining
- * based on attachmentSide. This mirrors the prototype's StairSystem logic.
- */
-function computeSegmentTransforms(segments: StairSegmentNode[]): SegmentTransform[] {
-  const transforms: SegmentTransform[] = []
-  let currentPos = new THREE.Vector3(0, 0, 0)
-  let currentRot = 0
-
-  for (let i = 0; i < segments.length; i++) {
-    const segment = segments[i]!
-
-    if (i === 0) {
-      transforms.push({
-        position: [currentPos.x, currentPos.y, currentPos.z],
-        rotation: currentRot,
-      })
-    } else {
-      const prev = segments[i - 1]!
-      const localAttachPos = new THREE.Vector3()
-      let rotChange = 0
-
-      switch (segment.attachmentSide) {
-        case 'front':
-          localAttachPos.set(0, prev.height, prev.length)
-          rotChange = 0
-          break
-        case 'left':
-          localAttachPos.set(prev.width / 2, prev.height, prev.length / 2)
-          rotChange = Math.PI / 2
-          break
-        case 'right':
-          localAttachPos.set(-prev.width / 2, prev.height, prev.length / 2)
-          rotChange = -Math.PI / 2
-          break
-      }
-
-      // Rotate local attachment point by previous global rotation
-      localAttachPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), currentRot)
-      currentPos = currentPos.clone().add(localAttachPos)
-      currentRot += rotChange
-
-      transforms.push({
-        position: [currentPos.x, currentPos.y, currentPos.z],
-        rotation: currentRot,
-      })
-    }
-  }
-
-  return transforms
-}
+type SegmentTransform = ReturnType<typeof computeSegmentTransforms>[number]
 
 function rotateXZ(x: number, z: number, angle: number): [number, number] {
   const cos = Math.cos(angle)

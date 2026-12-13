@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101116">
+<title>光序 Luma · 灯效工作台</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/studio.css"></head>
+<body>
+<header class="mast"><div class="mast-inner"><div class="wordmark"><img src="/mark.svg" width="36" height="36" alt=""><strong>Luma</strong><span>光序</span></div><div class="mast-divider"></div><span class="project-name">灯效工作台</span><div class="engine"><i></i>本地渲染</div></div></header>
+<main>
+<div class="workspace">
+  <section aria-labelledby="preview-title">
+    <div class="title-row"><h1 id="preview-title">灯效预览</h1><div id="backgrounds" class="segments" role="group" aria-label="预览与导出背景"></div></div>
+    <div class="monitor"><div id="stage" data-bg="dark">
+      <div class="stage-label"><span class="live-dot" id="live-dot"></span><span id="live-label">实时预览</span></div>
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <canvas id="preview" aria-label="当前配色与闪烁模式的发光圆球动画"></canvas>
+      <div class="stage-caption"><span id="stage-effect">波浪</span><span class="caption-line"></span><span id="stage-en">In waves</span></div>
+      <div class="stage-spec" id="stage-spec">1920 × 1080</div>
+    </div>
+    <div class="transport"><button type="button" id="play" class="play" aria-label="暂停预览"></button><output id="clock" class="mono">0.00</output>
+      <input type="range" min="0" max="1000" value="0" id="seek" aria-label="预览进度"><span class="clock-end mono" id="period"></span>
+      <span class="transport-div"></span><span class="play-rate mono" id="play-rate">1×</span><button type="button" id="expand" class="icon-btn" aria-label="放大预览" title="放大预览"></button></div></div>
+  </section>
+  <section class="library" aria-labelledby="library-title"><div class="title-row"><h2 id="library-title">闪烁预设</h2><span class="subtle mono" id="preset-total"></span></div><div id="modes" class="mode-list"></div></section>
+  <section class="library" aria-labelledby="personal-title"><div class="title-row"><h2 id="personal-title">我的预设</h2>
+    <button type="button" class="minor-action" id="save-look">保存当前设置</button></div>
+    <div id="saved-looks" class="saved-looks"></div></section>
+</div>
+<aside>
+  <section class="panel appearance"><div class="panel-head"><h2><i data-icon="tune"></i>外观设置</h2><button id="reset" type="button" class="icon-btn" title="重置外观" aria-label="重置外观"><i data-icon="reset"></i></button></div>
+    <div class="panel-inside">
+    <div class="field-heading"><span class="field-title">配色</span><div class="segments" role="group" aria-label="配色方式"><button type="button" id="single-tab">单色</button><button type="button" id="combo-tab">组合色</button></div></div>
+    <div id="single-controls" class="single-color"><input type="color" id="single-picker" aria-label="打开单色色板" title="打开色板"><input id="single-hex" aria-label="单色 HEX 色值" maxlength="7" spellcheck="false" autocomplete="off"><label for="single-picker">选色</label></div>
+    <div id="combo-controls" hidden><div id="combo-picker"><button type="button" id="choose-combo" aria-expanded="false" aria-controls="combo-menu"><i id="combo-strip"></i><span id="combo-label"></span><i data-icon="chevron"></i></button>
+    <div id="combo-menu" hidden><input type="search" id="combo-search" placeholder="搜索节日或组合名称" aria-label="搜索节日或组合名称" autocomplete="off"><div id="combo-list"></div></div></div>
+    <button type="button" id="edit-palette" class="text-action">自定义组合</button></div>
+    <div id="color-tuning"></div>
+    <div class="material-row"><span class="field-title" id="material-label">灯泡材质</span><div id="materials" role="group" aria-labelledby="material-label">
+      <button type="button" data-material="clear"><i class="material-sample clear"></i>透明玻璃</button>
+      <button type="button" data-material="frosted"><i class="material-sample frosted"></i>磨砂玻璃</button>
+      <button type="button" data-material="flat"><i class="material-sample flat"></i>纯色</button>
+    </div></div>
+    <div class="rule"></div>
+    <div id="sliders">
+      <div class="slider-row" id="speed-row"><label class="slider-label" for="speed">播放速度<output id="out-speed" for="speed"></output></label><input type="range" id="speed" min="0.25" max="4" step="0.25" value="1"><small id="steady-speed-note" hidden>切换到闪烁模式时使用此速度</small></div>
+      <div class="slider-row"><label class="slider-label" for="loops"><span id="repeat-label">循环次数</span><output id="out-loops" for="loops"></output></label><input type="range" id="loops" min="1" max="4" value="1"></div>
+    </div></div>
+  </section>
+  <section class="panel export"><div class="panel-head"><h2><i data-icon="film"></i>导出设置</h2><span class="codec mono">MOV</span></div>
+    <div class="panel-inside">
+    <div class="export-inputs"><label>分辨率<div class="select-box"><select id="width"><option value="1920">1080p</option><option value="1280">720p</option></select><i data-icon="chevron"></i></div></label>
+    <label>帧率<div class="select-box"><select id="fps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select><span class="fps-unit">fps</span><i data-icon="chevron"></i></div></label></div>
+    <div class="duration"><span>成片时长</span><strong class="mono" id="total"></strong></div>
+    <button class="primary" id="export-btn" type="button"><i data-icon="download"></i><span id="export-label">导出视频</span></button>
+    <div class="format-note"><i data-icon="alpha"></i>ProRes 4444 <b>·</b> <span id="export-background"></span></div>
+    <div id="progress" hidden><progress value="0" max="1"></progress><div class="job-row"><span id="job-text" role="status"></span><button id="cancel-export" type="button">取消</button></div></div>
+    <a id="download" hidden>再次下载视频</a>
+    </div>
+  </section>
+</aside>
+</main>
+<dialog id="palette-dialog" class="studio-dialog" aria-labelledby="palette-title">
+  <form id="palette-form"><div class="dialog-title"><h2 id="palette-title">自定义配色</h2><button class="close-dialog" type="button" aria-label="关闭" data-close>×</button></div>
+    <label class="dialog-field">配色名称<input id="palette-name" required maxlength="60" autocomplete="off"></label>
+    <div class="field-heading"><span class="field-title">颜色顺序</span><button type="button" class="text-action" id="add-stop">＋ 添加颜色</button></div>
+    <div id="color-stops"></div>
+    <label class="dialog-field">排列方式<select id="color-rule"><option value="uniform">统一颜色</option><option value="sequence">依次交替</option><option value="blocks">分组排列</option><option value="gradient">渐变过渡</option><option value="random">固定随机</option></select></label>
+    <label class="dialog-field" id="block-field" hidden>每组灯数<input type="number" min="1" max="100" value="3" id="block-size"></label>
+    <div class="dialog-actions"><button type="button" class="minor-action" data-close>取消</button><button type="submit" class="primary">保存并应用</button></div>
+  </form>
+</dialog>
+<dialog id="look-dialog" class="studio-dialog" aria-labelledby="look-title">
+  <form id="look-form"><div class="dialog-title"><h2 id="look-title">保存当前设置</h2><button class="close-dialog" type="button" aria-label="关闭" data-close>×</button></div>
+    <label class="dialog-field">预设名称<input required maxlength="60" id="look-name" autocomplete="off"></label>
+    <p id="look-summary" class="subtle"></p><div class="dialog-actions"><button type="button" class="minor-action" data-close>取消</button><button type="submit" class="primary">保存预设</button></div>
+  </form>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body></html>
+

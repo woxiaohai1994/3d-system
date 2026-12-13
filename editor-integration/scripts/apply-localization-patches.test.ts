@@ -64,3 +64,24 @@ test('unknown upstream or local edits are rejected before modifying source', () 
   expect(() => applyLocalizationPatches(f.root)).toThrow('source changed')
   expect(readFileSync(f.source, 'utf8')).toBe(f.before)
 })
+
+test('upgrades the known previous patch and verifies the new result', () => {
+  const f = fixture()
+  const previous = 'export const label = "old translation"\n'
+  const directory = join(f.root, 'patches/localization')
+  const manifestPath = join(directory, 'manifest.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  manifest[0].upgrade = {
+    patch: 'upgrade.patch',
+    from: { 'src/panel.ts': createHash('sha256').update(previous).digest('hex') },
+  }
+  writeFileSync(manifestPath, JSON.stringify(manifest))
+  writeFileSync(
+    join(directory, 'upgrade.patch'),
+    `--- a/src/panel.ts\n+++ b/src/panel.ts\n@@ -1 +1 @@\n-${previous}+${f.after}`,
+  )
+  writeFileSync(f.source, previous)
+  expect(applyLocalizationPatches(f.root)).toEqual({ packages: 1, applied: 1 })
+  expect(readFileSync(f.source, 'utf8')).toBe(f.after)
+  expect(applyLocalizationPatches(f.root, true).applied).toBe(0)
+})

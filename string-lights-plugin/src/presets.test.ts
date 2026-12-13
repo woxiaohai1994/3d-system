@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test'
+import { createSurfaceRoleMaterial } from '@pascal-app/viewer'
 import { InstancedMesh } from 'three'
+import type { MeshStandardNodeMaterial } from 'three/webgpu'
 import { buildLightGeometry } from './geometry'
 import { makeLayout } from './layout'
+import { mergePresets, parsePresetLibrary } from './preset-store'
 import {
   colorPresetPatch,
   colorPresets,
@@ -10,10 +13,7 @@ import {
   matchesPreset,
 } from './presets'
 import { parseLightSettings } from './schema'
-import { mergePresets, parsePresetLibrary } from './preset-store'
 import { applyLightShading, type LightDisplayMaterial } from './shading'
-import { createSurfaceRoleMaterial } from '@pascal-app/viewer'
-import type { MeshStandardNodeMaterial } from 'three/webgpu'
 
 test('presets compose without changing bulb geometry, spacing, seed or environmental variation', () => {
   const base = parseLightSettings({
@@ -118,9 +118,9 @@ test('saved library overrides system presets, adds custom presets and rejects un
     JSON.parse(JSON.stringify({ colors: [edit, custom], effects: [effectPresets[0]] })),
   )
   const merged = mergePresets(colorPresets, saved.colors)
-  expect(merged).toHaveLength(9)
+  expect(merged).toHaveLength(colorPresets.length + 1)
   expect(merged[0]!.zh).toBe('我的白光')
-  expect(merged[8]!.id).toBe('user:test')
+  expect(merged.at(-1)!.id).toBe('user:test')
   expect(colorPresets[0]!.zh).toBe('白色')
   expect(() =>
     parsePresetLibrary({
@@ -199,12 +199,16 @@ test('zero glow disables emission while retaining bulb color; intensity scales a
       Array.from(lamp.geometry.getAttribute('lightEmission').array),
     )
     expect(emissions[0]!.every((v) => v === 0)).toBe(true)
-    emissions[2]!.forEach((v, i) => expect(v).toBeCloseTo(emissions[1]![i]! * 10, 5))
+    emissions[2]!.forEach((v, i) => {
+      expect(v).toBeCloseTo(emissions[1]![i]! * 10, 5)
+    })
     for (const lamp of lamps)
       expect(Array.from(lamp.instanceColor!.array)).toEqual(
         Array.from(lamps[0]!.instanceColor!.array),
       )
   } finally {
-    geometries.forEach((built) => built.dispose())
+    geometries.forEach((built) => {
+      built.dispose()
+    })
   }
 })

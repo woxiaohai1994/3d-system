@@ -4,6 +4,8 @@ import { sceneRegistry, useScene } from '@pascal-app/core'
 import { create } from '@react-three/test-renderer'
 import { createElement } from 'react'
 import { Object3D } from 'three'
+import { SCENE_LAYER, SHADOW_ONLY_LAYER } from '../../lib/layers'
+import { temporarilyShowShadowOnly } from '../../lib/scene-visibility'
 import useViewer from '../../store/use-viewer'
 import { LevelSystem } from './level-system'
 import { snapLevelsToTruePositions } from './level-utils'
@@ -79,10 +81,72 @@ afterEach(() => {
   useViewer.setState({
     levelMode: previousViewerState.levelMode,
     selection: previousViewerState.selection,
+    wallMode: previousViewerState.wallMode,
+    walkthroughMode: previousViewerState.walkthroughMode,
+    isExporting: previousViewerState.isExporting,
   })
 })
 
 describe('updateLevelPresentation', () => {
+  test('cutaway reveals a roofed terrace while preserving other levels, roof editing and captures', async () => {
+    const { levels, objects } = setupLevels([0, 0])
+    const [level, upper] = levels
+    const root = new Object3D(),
+      shell = new Object3D()
+    root.add(shell)
+    objects[0]!.add(root)
+    const roofId = 'roof_terrace',
+      segmentId = 'roof-segment_terrace'
+    const nodes = useScene.getState().nodes
+    useScene.setState({
+      nodes: {
+        ...nodes,
+        [roofId]: { type: 'roof', id: roofId, visible: true, parentId: level!.id },
+        [segmentId]: { type: 'roof-segment', id: segmentId, parentId: roofId },
+      } as typeof nodes,
+    })
+    sceneRegistry.nodes.set(roofId, root)
+    sceneRegistry.byType.roof!.add(roofId)
+    setLevelMode('solo', level!.id)
+    useViewer.setState({ wallMode: 'cutaway' })
+    const renderer = await create(createElement(LevelSystem))
+    const frame = () => renderer.advanceFrames(1, 1 / 60)
+    try {
+      await frame()
+      expect(shell.layers.isEnabled(SCENE_LAYER)).toBe(false)
+      expect(shell.layers.isEnabled(SHADOW_ONLY_LAYER)).toBe(true)
+      const accessory = new Object3D()
+      root.add(accessory)
+      await frame()
+      expect(accessory.layers.isEnabled(SCENE_LAYER)).toBe(false)
+      const restore = temporarilyShowShadowOnly(root)
+      expect(shell.layers.isEnabled(SCENE_LAYER)).toBe(true)
+      restore()
+      useViewer.setState({
+        selection: { ...useViewer.getState().selection, selectedIds: [segmentId] },
+      })
+      await frame()
+      expect(shell.layers.isEnabled(SCENE_LAYER)).toBe(true)
+      useViewer.setState({ selection: { ...useViewer.getState().selection, selectedIds: [] } })
+      for (const override of [
+        { walkthroughMode: true },
+        { isExporting: true },
+        { wallMode: 'up' as const },
+      ]) {
+        await frame()
+        expect(shell.layers.isEnabled(SCENE_LAYER)).toBe(false)
+        useViewer.setState(override)
+        await frame()
+        expect(shell.layers.isEnabled(SCENE_LAYER)).toBe(true)
+        useViewer.setState({ walkthroughMode: false, isExporting: false, wallMode: 'cutaway' })
+      }
+      setLevelMode('stacked', upper!.id)
+      await frame()
+      expect(shell.layers.isEnabled(SCENE_LAYER)).toBe(true)
+    } finally {
+      await renderer.unmount()
+    }
+  })
   test('writes offset positions to the registry transform used by floorplan and selection', async () => {
     const { objects } = setupLevels([0, 1.25, 0])
     setLevelMode('stacked')

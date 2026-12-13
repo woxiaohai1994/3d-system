@@ -25,6 +25,7 @@ import {
   useInteractive,
   useLiveNodeOverrides,
   useLiveTransforms,
+  usePlaybackTransforms,
   useScene,
 } from '@pascal-app/core'
 import { beginPerfAction, cancelPerfAction, commitPerfAction, useViewer } from '@pascal-app/viewer'
@@ -41,8 +42,9 @@ import {
   useState,
 } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { type Locale, useI18n } from '../../../i18n'
 import { markToolCancelConsumed } from '../../../hooks/use-keyboard'
-import { ROTATE_HANDLE_DRAG_LABEL } from '../../../lib/contextual-help'
+import { PLAN_ITEM_ROTATE_HANDLE, ROTATE_HANDLE_DRAG_LABEL } from '../../../lib/contextual-help'
 import {
   canDirectRotateNode,
   resolveDirectManipulationNode,
@@ -310,7 +312,11 @@ export function floorplanAffordanceReshapeScope(
   // matched, so the contextual HUD shows the "Shift = rotate freely" hint over
   // the drag. The affordance applies the 15° angle step itself.
   if (affordance.includes('rotate')) {
-    return { kind: 'handle-drag', nodeId, handle: ROTATE_HANDLE_DRAG_LABEL }
+    return {
+      kind: 'handle-drag',
+      nodeId,
+      handle: affordance === PLAN_ITEM_ROTATE_HANDLE ? PLAN_ITEM_ROTATE_HANDLE : ROTATE_HANDLE_DRAG_LABEL,
+    }
   }
   return null
 }
@@ -332,8 +338,9 @@ type RotationOverlayState = {
   startAngle: number
   endAngle: number
   radius: number
-  /** Swept magnitude in radians, for the degree chip. */
   sweep: number
+  /** Level-relative angle for tools that expose the object's final heading. */
+  heading?: number
 }
 
 type FloorplanEntryDescriptor = {
@@ -357,6 +364,7 @@ type NodeDeps = {
   node: AnyNode
   live: LiveTransform | undefined
   unit: 'metric' | 'imperial'
+  locale?: Locale
   metricNotation: 'meters' | 'millimeters'
   wallDimensionReference: FloorplanWallDimensionReference
   selected: boolean
@@ -493,6 +501,7 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
   const selectedLevelId = useViewer((s) => s.selection.levelId)
   const selectedBuildingId = useViewer((s) => s.selection.buildingId)
   const unit = useViewer((s) => s.unit)
+  const { locale } = useI18n()
   const metricNotation = useViewer((s) => s.metricNotation)
   const setSelection = useViewer((s) => s.setSelection)
   const nodes = useScene((s) => s.nodes)
@@ -1325,13 +1334,7 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
         pointerId,
       )
 
-    const onPointerMove = (event: PointerEvent) => {
-      const drag = dragRef.current
-      if (!drag || event.pointerId !== drag.pointerId) return
-
-      const planPoint = clientToPlan(event.clientX, event.clientY)
-      if (!planPoint) return
-
+    const applyDrag = (drag: ActiveDrag, planPoint: FloorplanPoint, event: PointerEvent | KeyboardEvent) => {
       drag.lastPlanPoint = planPoint
       drag.session.apply({
         planPoint,
@@ -1350,12 +1353,18 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
       // a zero-width sliver.
       const rot = drag.rotation
       if (rot) {
-        const current = Math.atan2(planPoint[1] - rot.pivot[1], planPoint[0] - rot.pivot[0])
-        let delta = current - rot.initialAngle
-        while (delta > Math.PI) delta -= 2 * Math.PI
-        while (delta < -Math.PI) delta += 2 * Math.PI
-        delta = snapDirectRotationDelta(delta, !isAngleSnapActive())
-        if (Math.abs(delta) < 0.0087) {
+        const readout = drag.session.rotationReadout?.()
+        let delta: number
+        if (readout) {
+          delta = readout.delta
+        } else {
+          const current = Math.atan2(planPoint[1] - rot.pivot[1], planPoint[0] - rot.pivot[0])
+          delta = current - rot.initialAngle
+          while (delta > Math.PI) delta -= 2 * Math.PI
+          while (delta < -Math.PI) delta += 2 * Math.PI
+          delta = snapDirectRotationDelta(delta, !isAngleSnapActive())
+        }
+        if (Math.abs(delta) < 0.0087 && !(readout && event.shiftKey)) {
           setRotationOverlay(null)
         } else {
           setRotationOverlay({
@@ -1364,9 +1373,20 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
             endAngle: rot.initialAngle + delta,
             radius: rot.radius,
             sweep: Math.abs(delta),
+            heading: readout?.heading,
           })
         }
       }
+    }
+
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag || event.pointerId !== drag.pointerId) return
+
+      const planPoint = clientToPlan(event.clientX, event.clientY)
+      if (!planPoint) return
+
+      applyDrag(drag, planPoint, event)
     }
 
     const onPointerUp = (event: PointerEvent) => {
@@ -1473,15 +1493,7 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
       ) {
         return
       }
-      drag.session.apply({
-        planPoint: drag.lastPlanPoint,
-        modifiers: {
-          shiftKey: event.shiftKey,
-          altKey: event.altKey,
-          ctrlKey: event.ctrlKey,
-          metaKey: event.metaKey,
-        },
-      })
+      applyDrag(drag, drag.lastPlanPoint, event)
     }
 
     window.addEventListener('pointermove', onPointerMove)
@@ -1569,6 +1581,7 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
             setMovingNodeOrigin={setMovingNodeOrigin}
             siblingEpoch={entry.dependsOnSiblingInputs ? (siblingEpochs.get(entry.id) ?? 0) : 0}
             unit={unit}
+            locale={locale}
             metricNotation={metricNotation}
             wallDimensionReference={effectiveWallDimensionReference}
             visibilityRootId={
@@ -1618,6 +1631,7 @@ export const FloorplanRegistryLayer = memo(function FloorplanRegistryLayer() {
             setMovingNodeOrigin={setMovingNodeOrigin}
             siblingEpoch={entry.dependsOnSiblingInputs ? (siblingEpochs.get(entry.id) ?? 0) : 0}
             unit={unit}
+            locale={locale}
             metricNotation={metricNotation}
             wallDimensionReference={effectiveWallDimensionReference}
             visibilityRootId={
@@ -1950,6 +1964,7 @@ type FloorplanRegistryEntryProps = {
   setMovingNodeOrigin: ReturnType<typeof useEditor.getState>['setMovingNodeOrigin']
   siblingEpoch: number
   unit: 'metric' | 'imperial'
+  locale?: Locale
   metricNotation: 'meters' | 'millimeters'
   wallDimensionReference: FloorplanWallDimensionReference
   visibilityRootId: AnyNodeId | undefined
@@ -2010,6 +2025,7 @@ const FloorplanRegistryEntry = memo(function FloorplanRegistryEntry({
   setMovingNodeOrigin,
   siblingEpoch,
   unit,
+  locale,
   metricNotation,
   wallDimensionReference,
   visibilityRootId,
@@ -2036,9 +2052,27 @@ const FloorplanRegistryEntry = memo(function FloorplanRegistryEntry({
   const groupMoveCursor =
     suppressHandles && classifyParticipant(node, selectedLevelId, nodes) !== null
   const live = useLiveTransforms((s) => (floorplanVisible ? s.transforms.get(nodeId) : undefined))
-  const liveOverride = useLiveNodeOverrides((s) =>
+  const nodeOverride = useLiveNodeOverrides((s) =>
     floorplanVisible ? s.overrides.get(nodeId) : undefined,
   )
+  const playingPose = usePlaybackTransforms((s) =>
+    floorplanVisible && 'position' in node && Array.isArray(node.position) && node.position.length === 3
+      ? s.poses.get(nodeId)
+      : undefined,
+  )
+  const liveOverride = useMemo(() => {
+    if (!playingPose || live || moving) return nodeOverride
+    return {
+      ...nodeOverride,
+      position: playingPose.position,
+      ...('rotation' in node
+        ? { rotation: Array.isArray(node.rotation) ? playingPose.rotation : playingPose.rotation[1] }
+        : {}),
+      ...('scale' in node && Array.isArray(node.scale) && playingPose.scale
+        ? { scale: playingPose.scale }
+        : {}),
+    }
+  }, [live, moving, node, nodeOverride, playingPose])
   const liveOverrides = floorplanVisible
     ? useLiveNodeOverrides.getState().overrides
     : EMPTY_LIVE_OVERRIDES
@@ -2151,6 +2185,7 @@ const FloorplanRegistryEntry = memo(function FloorplanRegistryEntry({
     selected,
     siblingEpoch,
     unit,
+    locale,
     metricNotation,
     wallDimensionReference,
     visibilityRootId,
@@ -2222,6 +2257,7 @@ type BuildFloorplanEntryGeometryArgs = {
   selected: boolean
   siblingEpoch: number
   unit: 'metric' | 'imperial'
+  locale?: Locale
   metricNotation: 'meters' | 'millimeters'
   wallDimensionReference: FloorplanWallDimensionReference
   visibilityRootId: AnyNodeId | undefined
@@ -2334,6 +2370,7 @@ export function buildFloorplanEntryGeometry({
   selected,
   siblingEpoch,
   unit,
+  locale,
   metricNotation,
   wallDimensionReference,
   visibilityRootId,
@@ -2362,6 +2399,7 @@ export function buildFloorplanEntryGeometry({
     ctxOverrides,
     live,
     unit,
+    locale,
     metricNotation,
     wallDimensionReference,
     selected,
@@ -2409,6 +2447,7 @@ export function buildFloorplanEntryGeometry({
     automaticDimensions,
     selected,
     unit,
+    locale,
     metricNotation,
     wallDimensionReference,
     highlighted,
@@ -2445,6 +2484,7 @@ export function buildFloorplanEntryGeometry({
         levelData,
         extensions: createFloorplanContextExtensions({
           automaticDimensions,
+          locale,
           metricNotation,
           purpose: 'edit',
           wallDimensionReference,
@@ -3663,6 +3703,7 @@ function nodeDepsEqual(a: NodeDeps, b: NodeDeps): boolean {
     'node',
     'live',
     'unit',
+    'locale',
     'metricNotation',
     'wallDimensionReference',
     'selected',
@@ -3764,7 +3805,7 @@ export function RotationAngleOverlay({
 }): React.ReactElement {
   const liveUnitsPerPixel = useFloorplanStaticUnitsPerPixel()
   const unitsPerPixel = unitsPerPixelOverride ?? liveUnitsPerPixel
-  const { pivot, startAngle, endAngle, radius, sweep } = overlay
+  const { pivot, startAngle, endAngle, radius, sweep, heading } = overlay
   const span = endAngle - startAngle
   const count = Math.max(8, Math.ceil((Math.abs(span) / Math.PI) * ROTATION_WEDGE_SEGMENTS))
   let d = `M ${pivot[0]} ${pivot[1]}`
@@ -3779,7 +3820,10 @@ export function RotationAngleOverlay({
   const lx = pivot[0] + Math.cos(midAngle) * labelDist
   const ly = pivot[1] + Math.sin(midAngle) * labelDist
 
-  const text = `${Math.round((sweep * 180) / Math.PI)}°`
+  const degrees = heading === undefined
+    ? Math.round((sweep * 180) / Math.PI)
+    : ((Math.round((heading * 180) / Math.PI) % 360) + 360) % 360
+  const text = `${degrees}°`
   const padX = unitsPerPixel * 6
   const padY = unitsPerPixel * 3
   const fontSize = Math.max(unitsPerPixel * 10, 0.08)
@@ -3788,7 +3832,7 @@ export function RotationAngleOverlay({
   const plateH = fontSize + padY * 2
 
   return (
-    <g className="floorplan-rotation-readout" pointerEvents="none">
+    <g className="floorplan-rotation-readout" role="img" aria-label={text} pointerEvents="none">
       <path d={d} fill={ROTATION_WEDGE_COLOR} fillOpacity={0.18} stroke="none" />
       <path
         d={d}

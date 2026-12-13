@@ -46,6 +46,7 @@ import {
   clearPlacementSurface,
   publishPlacementSurface,
 } from '../../../lib/active-placement-surface'
+import { claimCanvasRelease, isCanvasReleaseClaimed } from '../../../lib/canvas-click'
 import { EDITOR_LAYER } from '../../../lib/constants'
 import { formatLinearMeasurement } from '../../../lib/measurements'
 import { createMovementSfxTick } from '../../../lib/sfx/movement-tick'
@@ -112,7 +113,9 @@ import {
 } from './placement-strategies'
 import { resolveItemPlacementSurfaceNormal } from './placement-surface'
 import type { PlacementState, TransitionResult } from './placement-types'
-import type { DraftNodeHandle } from './use-draft-node'
+import { createItemDropClicks } from './item-drop-clicks'
+import type { DraftNodeHandle, ItemDropOptions } from './use-draft-node'
+import useInteractionScope from '../../../store/use-interaction-scope'
 
 const DEFAULT_DIMENSIONS: [number, number, number] = [1, 1, 1]
 
@@ -260,6 +263,7 @@ export interface PlacementCoordinatorConfig {
   asset: AssetInput | null
   draftNode: DraftNodeHandle
   initDraft: (gridPosition: Vector3) => void
+  enableDoubleClickCopy?: boolean
   onCommitted: () => boolean
   onCancel?: () => void
   initialState?: PlacementState
@@ -592,46 +596,72 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
       if (mesh) reconcileDraftRaycast(mesh)
     }
 
-    const finishCommittedPlacement = (
-      committedId: string | null,
-      wasAdopted: boolean,
-      repeat: () => void,
-    ) => {
-      if (configRef.current.onCommitted()) {
-        repeat()
-        return
-      }
+    let finished = false
+    const editor = useEditor.getState()
+    const dropClicks =
+      configRef.current.enableDoubleClickCopy && !editor.placementDragMode && editor.viewMode !== '2d'
+        ? createItemDropClicks()
+        : null
 
-      useAlignmentGuides.getState().clear()
-      useScene.temporal.getState().resume()
-      if (committedId) {
-        useViewer.getState().setSelection({ selectedIds: [committedId as AnyNodeId] })
-      }
-      if (!wasAdopted) {
-        useEditor.getState().setTool(null)
-      }
-      // A non-repeating placement is finished: return to select mode so the user
-      // lands on the just-placed (now selected) node instead of a tool-less build
-      // limbo. Repeat placements took the early return above and stay armed.
-      useEditor.getState().setMode('select')
-    }
-
-    const commitDraft = (
+    const finishPlacement = (
+      event: NodeEvent | GridEvent,
       nodeUpdate: Partial<ItemNode>,
-      options?: {
-        supportElevationCap?: number | null
-        preferredSupportSlabId?: string | null
-        pinSupport?: boolean
-      },
+      repeat: () => void,
+      options?: ItemDropOptions,
     ) => {
-      const draftId = draftNode.current?.id ?? null
+      const draft = draftNode.current
+      if (!draft) return
+      claimCanvasRelease(event.nativeEvent)
+      gridDispatch.cancel()
+      const clearFields = faceHostClearFields(draft)
       const wasAdopted = draftNode.isAdopted
-      const finalId = draftNode.commit(nodeUpdate, options)
-      if (draftId) {
-        useLiveTransforms.getState().clear(draftId)
-        useLiveNodeOverrides.getState().clearFields(draftId, faceHostClearFields(draftNode.current))
+      const native = event.nativeEvent.nativeEvent ?? event.nativeEvent
+      const useClickGesture =
+        dropClicks &&
+        (native.type === 'pointerup' || native.type === 'click') &&
+        (!native.pointerType || native.pointerType === 'mouse')
+      const update: Partial<ItemNode> = useClickGesture
+        ? {
+            position: [...draft.position],
+            rotation: [...draft.rotation],
+            side: draft.side,
+            parentId: draft.parentId,
+            ...nodeUpdate,
+          }
+        : nodeUpdate
+      const dropOptions = useClickGesture
+        ? { ...options, surfaceId: surfaceAttachmentId(draft) }
+        : options
+
+      const place = (copy: boolean) => {
+        if (finished || draftNode.current?.id !== draft.id) return
+        const id = copy
+          ? draftNode.stampCopy(update, dropOptions)
+          : draftNode.commit(update, dropOptions)
+        if (!id) return
+        useLiveTransforms.getState().clear(draft.id)
+        useLiveNodeOverrides.getState().clearFields(draft.id, clearFields)
+        if (copy) {
+          useEditor.getState().setMovingNodeOrigin('3d')
+          useInteractionScope.getState().update({ kind: 'moving', copying: true })
+          disableDraftRaycastNow()
+          alignmentCandidates = null
+          sfxEmitter.emit('sfx:item-place')
+          return
+        }
+        if (configRef.current.onCommitted()) {
+          repeat()
+          return
+        }
+        finished = true
+        useAlignmentGuides.getState().clear()
+        useScene.temporal.getState().resume()
+        useViewer.getState().setSelection({ selectedIds: [id as AnyNodeId] })
+        if (!wasAdopted) useEditor.getState().setTool(null)
+        useEditor.getState().setMode('select')
       }
-      return { committedId: finalId ?? draftId, wasAdopted }
+      if (useClickGesture) dropClicks.click(native, place)
+      else place(dropClicks?.copying ?? false)
     }
 
     const faceHostClearFields = (draft: ItemNode | null | undefined): Array<keyof ItemNode> => {
@@ -781,6 +811,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const ensureDraft = (result: TransitionResult) => {
+      if (finished) return
       gridPosition.current.set(...result.gridPosition)
       const c = worldToBuildingLocal(...result.cursorPosition)
       if (cursorGroupRef.current) {
@@ -1034,6 +1065,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     const cursorRayIntersectsShelf = createShelfStickiness()
 
     const onGridMove = (event: GridEvent) => {
+      if (finished) return
       if (surfacePointer.blocksGrid(event.nativeEvent.nativeEvent ?? event.nativeEvent)) return
       releaseCommit = () => onGridClick(event)
       // Lazy draft creation: if no draft yet (e.g. level wasn't ready during init), create now
@@ -1218,6 +1250,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onGridClick = (event: GridEvent) => {
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
       gridDispatch.flush()
       if (feedback.reason) return
       // Drop alignment guides on click — the move commits (guides done) or
@@ -1236,12 +1269,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
       // Carry the pointer surface cap into the commit so the persisted
       // supportSlabId reproduces the capped election (elects the aimed-at
       // lower slab — or the ground — instead of a deck hanging above).
-      const { committedId, wasAdopted } = commitDraft(result.nodeUpdate, {
-        supportElevationCap: pointerSupportCapRef.current,
-        preferredSupportSlabId: pointerSupportSurfaceRef.current?.supportSlabId,
-        pinSupport: pointerSupportSurfaceRef.current?.sourceNodeId != null,
-      })
-      finishCommittedPlacement(committedId, wasAdopted, () => {
+      finishPlacement(event, result.nodeUpdate, () => {
         draftNode.create(
           gridPosition.current,
           asset,
@@ -1257,6 +1285,10 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
         updatePreviewGeometry(previewBounds)
         updateDimensionGuides(previewBounds)
         revalidate()
+      }, {
+        supportElevationCap: pointerSupportCapRef.current,
+        preferredSupportSlabId: pointerSupportSurfaceRef.current?.supportSlabId,
+        pinSupport: pointerSupportSurfaceRef.current?.sourceNodeId != null,
       })
     }
 
@@ -1430,16 +1462,16 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onWallClick = (event: WallEvent) => {
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
       const result = wallStrategy.click(getContext(), event, getActiveValidators())
       if (!result) return
 
       event.stopPropagation()
-      const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
       if (result.dirtyNodeId) {
         useScene.getState().dirtyNodes.add(result.dirtyNodeId)
       }
 
-      finishCommittedPlacement(committedId, wasAdopted, () => {
+      finishPlacement(event, result.nodeUpdate, () => {
         const nodes = useScene.getState().nodes
         const enterResult = wallStrategy.enter(
           getContext(),
@@ -1464,7 +1496,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
       event.stopPropagation()
 
       if (asset.attachTo) {
-        if (draftNode.isAdopted) {
+        if (draftNode.isAdopted || dropClicks?.copying) {
           // Move mode: keep draft alive, reparent to level
           const oldWallId = placementState.current.wallId
           applyTransition(result)
@@ -1584,13 +1616,13 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onRoofWallClick = (event: RoofEvent) => {
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
       const result = roofWallStrategy.click(getContext(), event, altFreeRef.current)
       if (!result) return
 
       event.stopPropagation()
-      const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
 
-      finishCommittedPlacement(committedId, wasAdopted, () => {
+      finishPlacement(event, result.nodeUpdate, () => {
         const enterResult = roofWallStrategy.enter(getContext(), event, altFreeRef.current)
         if (enterResult) {
           applyTransition(enterResult)
@@ -1606,7 +1638,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
 
       event.stopPropagation()
 
-      if (draftNode.isAdopted) {
+      if (draftNode.isAdopted || dropClicks?.copying) {
         // Move mode: keep draft alive, reparent to level
         applyTransition(result)
         const draft = draftNode.current
@@ -1699,18 +1731,14 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onFaceHostClick = (event: NodeEvent) => {
-      const outcome = commitFaceHostClick({
-        commitDraft,
-        enterFaceHost,
-        event,
-        getContext,
-      })
-      if (!outcome) return
-      const { committedId, wasAdopted } = outcome
-      finishCommittedPlacement(committedId, wasAdopted, () => {
-        const enterResult = faceHostStrategy.enter(getContext(), event)
-        if (enterResult) applyTransition(enterResult)
-        else revalidate()
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
+      commitFaceHostClick({
+        enterFaceHost, event, getContext,
+        commitDraft: (update) => finishPlacement(event, update, () => {
+          const enterResult = faceHostStrategy.enter(getContext(), event)
+          if (enterResult) applyTransition(enterResult)
+          else revalidate()
+        }),
       })
     }
 
@@ -1727,7 +1755,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
       if (draft) {
         useLiveNodeOverrides.getState().clearFields(draft.id, faceHostClearFields(draft))
       }
-      if (draftNode.isAdopted) {
+      if (draftNode.isAdopted || dropClicks?.copying) {
         applyTransition(result)
         if (draft) useScene.getState().updateNode(draft.id, result.nodeUpdate)
       } else {
@@ -1962,6 +1990,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onItemClick = (event: NodeEvent<AnyNode>) => {
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
       gridDispatch.flush()
       if (feedback.reason) return
       // Click on the draft item itself. R3F dispatches click events to
@@ -1977,8 +2006,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
           const result = resolveFaceHostPreviewCommit(ctx)
           if (result) {
             event.stopPropagation()
-            const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
-            finishCommittedPlacement(committedId, wasAdopted, revalidate)
+            finishPlacement(event, result.nodeUpdate, revalidate)
             return
           }
         }
@@ -1989,8 +2017,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
             const result = shelfSurfaceStrategy.click(ctx, synthetic as never)
             if (result) {
               event.stopPropagation()
-              const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
-              finishCommittedPlacement(committedId, wasAdopted, () => {
+              finishPlacement(event, result.nodeUpdate, () => {
                 const enterResult = shelfSurfaceStrategy.enter(ctx, synthetic as never)
                 if (enterResult) {
                   applyTransition(enterResult)
@@ -2017,8 +2044,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
             const result = itemSurfaceStrategy.click(ctx, synthetic)
             if (result) {
               event.stopPropagation()
-              const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
-              finishCommittedPlacement(committedId, wasAdopted, () => {
+              finishPlacement(event, result.nodeUpdate, () => {
                 const enterResult = itemSurfaceStrategy.enter(ctx, synthetic)
                 if (enterResult) {
                   applyTransition(enterResult)
@@ -2043,8 +2069,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
             const result = ceilingStrategy.click(ctx, synthetic, getActiveValidators())
             if (result) {
               event.stopPropagation()
-              const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
-              finishCommittedPlacement(committedId, wasAdopted, () => {
+              finishPlacement(event, result.nodeUpdate, () => {
                 const nodes = useScene.getState().nodes
                 const enterResult = ceilingStrategy.enter(
                   surfaceContext(event),
@@ -2069,9 +2094,8 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
       if (!result) return
 
       event.stopPropagation()
-      const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
 
-      finishCommittedPlacement(committedId, wasAdopted, () => {
+      finishPlacement(event, result.nodeUpdate, () => {
         // Try to set up next draft on the same surface
         const enterResult = itemSurfaceStrategy.enter(surfaceContext(event), event)
         if (enterResult) {
@@ -2190,13 +2214,13 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onCeilingClick = (event: CeilingEvent) => {
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
       const result = ceilingStrategy.click(getContext(), event, getActiveValidators())
       if (!result) return
 
       event.stopPropagation()
-      const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
 
-      finishCommittedPlacement(committedId, wasAdopted, () => {
+      finishPlacement(event, result.nodeUpdate, () => {
         const nodes = useScene.getState().nodes
         const enterResult = ceilingStrategy.enter(getContext(), event, resolveLevelId, nodes)
         if (enterResult) {
@@ -2215,7 +2239,7 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
       event.stopPropagation()
 
       if (asset.attachTo) {
-        if (draftNode.isAdopted) {
+        if (draftNode.isAdopted || dropClicks?.copying) {
           // Move mode: keep draft alive, reparent to level
           const oldCeilingId = placementState.current.ceilingId
           applyTransition(result)
@@ -2331,15 +2355,15 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
     }
 
     const onShelfClick = (event: ShelfEvent) => {
+      if (finished || isCanvasReleaseClaimed(event.nativeEvent)) return
       gridDispatch.flush()
       if (feedback.reason) return
       const result = shelfSurfaceStrategy.click(surfaceContext(event), event)
       if (!result) return
 
       event.stopPropagation()
-      const { committedId, wasAdopted } = commitDraft(result.nodeUpdate)
 
-      finishCommittedPlacement(committedId, wasAdopted, () => {
+      finishPlacement(event, result.nodeUpdate, () => {
         const enterResult = shelfSurfaceStrategy.enter(surfaceContext(event), event)
         if (enterResult) {
           applyTransition(enterResult)
@@ -2565,11 +2589,26 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
 
     // ---- tool:cancel (Escape / programmatic) ----
     const onCancel = () => {
+      dropClicks?.cancel()
+      if (configRef.current.onCancel) {
+        finished = true
+        if (draftNode.current) {
+          useLiveTransforms.getState().clear(draftNode.current.id)
+          useLiveNodeOverrides.getState().clearFields(draftNode.current.id, faceHostClearFields(draftNode.current))
+        }
+      }
       useAlignmentGuides.getState().clear()
       if (configRef.current.onCancel) {
         configRef.current.onCancel()
       }
     }
+    const unsubscribeTool = dropClicks && useEditor.subscribe((next, previous) => {
+      if (finished) return
+      if (next.tool !== previous.tool || next.mode !== previous.mode || next.viewMode !== previous.viewMode) {
+        onCancel()
+      }
+    })
+    if (dropClicks) window.addEventListener('pointermove', dropClicks.move, true)
     emitter.on('tool:cancel', onCancel)
 
     // ---- Right-click cancel (quick click only, never a right-drag orbit) ----
@@ -2697,6 +2736,9 @@ export function usePlacementCoordinator(config: PlacementCoordinatorConfig): Rea
 
     return () => {
       tearingDown = true
+      dropClicks?.cancel()
+      unsubscribeTool?.()
+      if (dropClicks) window.removeEventListener('pointermove', dropClicks.move, true)
       feedback.clear()
       if (dragMode) window.removeEventListener('pointerup', onReleaseCommit)
       unsubDraftWatch()

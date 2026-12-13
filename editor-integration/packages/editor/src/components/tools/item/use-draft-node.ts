@@ -32,7 +32,15 @@ interface OriginalState {
   metadata: ItemNode['metadata']
 }
 
+export interface ItemDropOptions {
+  supportElevationCap?: number | null
+  preferredSupportSlabId?: string | null
+  pinSupport?: boolean
+  surfaceId?: string | null
+}
+
 export interface DraftNodeHandle {
+  stampCopy: (update: Partial<ItemNode>, options?: ItemDropOptions) => string | null
   updateSurface: (data: Partial<ItemNode>, surfaceId: string | null) => void
   /** Current draft item, or null */
   readonly current: ItemNode | null
@@ -53,16 +61,32 @@ export interface DraftNodeHandle {
    *  `supportElevationCap` (floor commits) is the pointer-decided surface
    *  elevation — it caps the persisted `supportSlabId` election so the
    *  commit lands on the surface the cursor pointed at. */
-  commit: (
-    finalUpdate: Partial<ItemNode>,
-    options?: {
-      supportElevationCap?: number | null
-      preferredSupportSlabId?: string | null
-      pinSupport?: boolean
-    },
-  ) => string | null
+  commit: (finalUpdate: Partial<ItemNode>, options?: ItemDropOptions) => string | null
   /** Destroy the current draft. Create mode: delete node. Move mode: restore original state. */
   destroy: () => void
+}
+
+function insertPlacedItem(node: ItemNode, surfaceId: string | null, options?: ItemDropOptions) {
+  const parentId = node.parentId as AnyNodeId
+  const nodes = useScene.getState().nodes
+  const committedNode = ItemNode.parse({
+    ...node,
+    metadata: { ...node.metadata, initialRotation: [...node.rotation] },
+    ...resolveSupportSlabPatch(
+      node,
+      { ...nodes, [node.id]: node },
+      {
+        maxElevation: options?.supportElevationCap,
+        preferredSlabId: options?.preferredSupportSlabId,
+        pinSupport: options?.pinSupport,
+      },
+    ),
+  })
+  useScene.getState().applyNodeChanges({
+    create: [{ node: committedNode, parentId }],
+    update: surfaceAttachmentUpdates(committedNode.id, parentId, surfaceId),
+  })
+  return committedNode
 }
 
 /**
@@ -128,7 +152,7 @@ export function useDraftNode(): DraftNodeHandle {
       roofSegmentId: node.roofSegmentId,
       roofFace: node.roofFace,
       blockFaceId: node.blockFaceId,
-      metadata: node.metadata,
+      metadata: (useScene.getState().nodes[node.id] ?? node).metadata,
     }
 
     draftRef.current = {
@@ -150,18 +174,14 @@ export function useDraftNode(): DraftNodeHandle {
   }, [])
 
   const commit = useCallback(
-    (
-      finalUpdate: Partial<ItemNode>,
-      options?: {
-        supportElevationCap?: number | null
-        preferredSupportSlabId?: string | null
-        pinSupport?: boolean
-      },
-    ): string | null => {
+    (finalUpdate: Partial<ItemNode>, options?: ItemDropOptions): string | null => {
       const draft = draftRef.current
       if (!draft) return null
 
-      const surfaceId = surfaceAttachmentId(useScene.getState().nodes[draft.id] ?? draft)
+      const surfaceId =
+        options?.surfaceId !== undefined
+          ? options.surfaceId
+          : surfaceAttachmentId(useScene.getState().nodes[draft.id] ?? draft)
       const stored = surfaceFramePose(
         finalUpdate.parentId ?? draft.parentId,
         surfaceId,
@@ -189,7 +209,7 @@ export function useDraftNode(): DraftNodeHandle {
             roofSegmentId: original.roofSegmentId,
             roofFace: original.roofFace,
             blockFaceId: original.blockFaceId,
-            metadata: original.metadata,
+            metadata: stripTransient(original.metadata),
           },
           original.surfaceId,
         )
@@ -275,24 +295,7 @@ export function useDraftNode(): DraftNodeHandle {
         metadata: updateProps.metadata ?? stripTransient(draft.metadata),
         parentId,
       })
-      const nodes = useScene.getState().nodes
-      const committedNode = ItemNode.parse({
-        ...finalNode,
-        metadata: { ...finalNode.metadata, initialRotation: [...finalNode.rotation] },
-        ...resolveSupportSlabPatch(
-          finalNode,
-          { ...nodes, [finalNode.id]: finalNode },
-          {
-            maxElevation: options?.supportElevationCap,
-            preferredSlabId: options?.preferredSupportSlabId,
-            pinSupport: options?.pinSupport,
-          },
-        ),
-      })
-      useScene.getState().applyNodeChanges({
-        create: [{ node: committedNode, parentId }],
-        update: surfaceAttachmentUpdates(committedNode.id, parentId, surfaceId),
-      })
+      const committedNode = insertPlacedItem(finalNode, surfaceId, options)
       if (usePlacementPreview.getState().node?.id === draft.id) {
         usePlacementPreview.getState().clear()
       }
@@ -379,6 +382,54 @@ export function useDraftNode(): DraftNodeHandle {
     }
   }, [])
 
+  const stampCopy = useCallback(
+    (update: Partial<ItemNode>, options?: ItemDropOptions) => {
+      const draft = draftRef.current
+      if (!draft) return null
+      const parentId = update.parentId ?? draft.parentId
+      if (!parentId) return null
+      const surfaceId = options?.surfaceId ?? null
+      const pose = { ...draft, ...update }
+      const copy = ItemNode.parse({
+        ...pose,
+        ...surfaceFramePose(parentId, surfaceId, pose, true),
+        id: undefined,
+        children: [],
+        parentId,
+        metadata: stripTransient(pose.metadata),
+      })
+      // Restore the picked item (or discard the previous ghost) before recording
+      // the creation. Each undo then removes exactly one placed copy.
+      const wasAdopted = adoptedRef.current
+      destroy()
+      if (wasAdopted && useScene.getState().nodes[draft.id]?.metadata?.isNew) {
+        useScene.getState().updateNode(draft.id, { metadata: stripTransient(draft.metadata) })
+      }
+      useScene.temporal.getState().resume()
+      let placed: ItemNode
+      try {
+        placed = insertPlacedItem(copy, surfaceId, options)
+      } finally {
+        useScene.temporal.getState().pause()
+      }
+      const preview = ItemNode.parse({
+        ...placed,
+        id: undefined,
+        metadata: { ...placed.metadata, isTransient: true, isNew: true },
+      })
+      useScene.getState().applyNodeChanges({
+        create: [{ node: preview, parentId: parentId as AnyNodeId }],
+        update: surfaceAttachmentUpdates(preview.id, parentId, surfaceId),
+      })
+      draftRef.current = { ...preview, ...surfaceFramePose(parentId, surfaceId, preview, false) }
+      usePlacementPreview
+        .getState()
+        .set(preview, useScene.getState().nodes[parentId as AnyNodeId] ?? null)
+      return placed.id
+    },
+    [destroy],
+  )
+
   const updateSurface = useCallback((data: Partial<ItemNode>, surfaceId: string | null) => {
     const draft = draftRef.current
     if (!draft) return
@@ -398,12 +449,13 @@ export function useDraftNode(): DraftNodeHandle {
       get isAdopted() {
         return adoptedRef.current
       },
+      stampCopy,
       updateSurface,
       create,
       adopt,
       commit,
       destroy,
     }),
-    [create, adopt, commit, destroy, updateSurface],
+    [create, adopt, commit, destroy, stampCopy, updateSurface],
   )
 }

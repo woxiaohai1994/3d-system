@@ -26,7 +26,8 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { useI18n } from '../../i18n'
+import { type Locale, useI18n } from '../../i18n'
+import { localizedLevelName } from '../../i18n/level-name'
 import {
   FLOORPLAN_VIEW_ROTATION_DEG,
   floorplanLocalToWorldPoint,
@@ -142,10 +143,11 @@ function boundsToViewBox(bounds: FloorplanBounds): FloorplanViewBox {
   }
 }
 
-function levelLabel(level: AnyNode): string {
+function levelLabel(level: AnyNode, locale: Locale): string {
   const named = (level as { name?: string }).name?.trim()
   if (named) return named
   const ordinal = (level as { level?: number }).level ?? 0
+  if (locale === 'zh-CN') return localizedLevelName(locale, { level: ordinal })
   if (ordinal === 0) return 'Ground floor'
   if (ordinal < 0) return `Basement ${Math.abs(ordinal)}`
   return `Level ${ordinal}`
@@ -212,6 +214,7 @@ function buildFloorplanGeometries(
   level: AnyNode,
   unit: 'metric' | 'imperial',
   metricNotation: 'meters' | 'millimeters',
+  locale: Locale,
 ): FloorplanRenderEntry[] {
   const building = level.parentId ? nodes[level.parentId] : undefined
   const levelTree = collectLevelTree(level, nodes)
@@ -286,6 +289,7 @@ function buildFloorplanGeometries(
         selected: false,
         unit,
         metricNotation,
+        locale,
         purpose: 'document',
         highlighted: false,
         hovered: false,
@@ -322,7 +326,7 @@ export function FloorplanPreview({
   showLevelSelector = true,
   synchronizeNavigation = false,
 }: FloorplanPreviewProps) {
-  const { t: uiText } = useI18n()
+  const { t: uiText, locale } = useI18n()
 
   const storeNodes = useScene((state) => (scene ? EMPTY_PREVIEW_NODES : state.nodes))
   const storeInstalledPlugins = useScene((state) =>
@@ -366,9 +370,9 @@ export function FloorplanPreview({
   const renderEntries = useMemo(
     () =>
       activeLevel
-        ? buildFloorplanGeometries(nodes, installedPlugins, activeLevel, unit, metricNotation)
+        ? buildFloorplanGeometries(nodes, installedPlugins, activeLevel, unit, metricNotation, locale)
         : [],
-    [activeLevel, installedPlugins, metricNotation, nodes, unit],
+    [activeLevel, installedPlugins, locale, metricNotation, nodes, unit],
   )
   const framingEntries = useMemo(() => {
     const structural = renderEntries.filter((entry) => entry.includeInInitialFit)
@@ -898,7 +902,7 @@ export function FloorplanPreview({
       <div
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight + - 0 F"
         aria-label={uiText('{arg0} 2D view', {
-          arg0: activeLevel ? levelLabel(activeLevel) : uiText('Floor plan'),
+          arg0: activeLevel ? levelLabel(activeLevel, locale) : uiText('Floor plan'),
         })}
         onKeyDown={onKeyDown}
         role="application"
@@ -1002,7 +1006,7 @@ export function FloorplanPreview({
           >
             {levels.map((level) => (
               <option key={level.id} value={level.id}>
-                {levelLabel(level)}
+                {levelLabel(level, locale)}
               </option>
             ))}
           </select>

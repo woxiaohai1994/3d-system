@@ -11,20 +11,3 @@ export function cameraPixels(pixels: Uint8Array, width: number, height: number, 
   }
   return output
 }
-
-export function cameraOverlayPixels(
-  pixels: Uint8Array,
-  width: number,
-  height: number,
-  webGPU: boolean,
-) {
-  const output = cameraPixels(pixels, width, height, webGPU)
-  // GPU blending over transparent black premultiplies RGB; ImageData expects straight alpha.
-  for (let i = 0; i < output.length; i += 4) {
-    const alpha = output[i + 3]!
-    if (alpha === 0 || alpha === 255) continue
-    for (let channel = 0; channel < 3; channel++)
-      output[i + channel] = (output[i + channel]! * 255) / alpha
-  }
-  return output
-}

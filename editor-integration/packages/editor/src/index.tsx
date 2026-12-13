@@ -228,6 +228,7 @@ export {
 export { useCommandPalette } from './components/ui/command-palette'
 export { ActionButton, ActionGroup } from './components/ui/controls/action-button'
 export { ItemRotationControls } from './components/ui/controls/item-rotation-controls'
+export { clearItemRotationPreview, commitItemRotation } from './lib/item-rotation'
 export {
   MaterialPaintPanel,
   type MaterialPaintPanelProps,
@@ -562,7 +563,7 @@ export { clearRoofDuplicateMetadata, duplicateRoofSubtree } from './lib/roof-dup
 // placement coordinator's roof-wall strategy.
 export { hasRoofFaceChildOverlap, type RoofWallHit, resolveRoofWallHit } from './lib/roof-wall-hit'
 export type { SceneGraph } from './lib/scene'
-export { applySceneGraphToEditor } from './lib/scene'
+export { applySceneGraphToEditor, loadSceneFromLocalStorage } from './lib/scene'
 export { movementSfxStepKey } from './lib/sfx/movement-tick'
 export { triggerSFX } from './lib/sfx-bus'
 export { playSFX, type SFXName, type SFXPlaybackOptions } from './lib/sfx-player'
@@ -732,4 +733,4 @@ export {
   type WallSnapPoint,
 } from './store/use-wall-snap-indicator'
 
-export { SceneTimelineButton } from './components/scene-camera/timeline-button'
+export { MotionReferencesButton, SceneTimelineButton } from './components/scene-camera/timeline-button'

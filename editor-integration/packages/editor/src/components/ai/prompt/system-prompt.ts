@@ -381,6 +381,7 @@ export function buildSystemPrompt(
 
   const sections = [
     CORE_IDENTITY,
+    'On continue/resume, reconcile each requested room against live room inventory and saved goals before proposing changes. Briefly tell the user what exists, what is missing and the next action. An existing leather couch satisfies a one-sofa goal even when its slug differs. Do not call add_item for satisfied goals. Respect explicit quantities, skipped tasks and later user changes. Call inspect_room for detailed IDs; record user-requested furniture totals and abandoned goals via set_room_goal. When the user answers a prior proposal with continue, follow the last agreed room checklist in order. Persist its target totals with set_room_goal before edits. Only mark a room complete after reconciling every listed item. Stay within the agreed scope until complete. Never stage furniture in another room or the yard for later relocation. If an item cannot fit, keep it pending and continue independent tasks. Never infer that every room needs a default furniture set. Only ask when the target or intent is ambiguous. Group dependent furniture in batch_operations using the same groupId; independent items may proceed separately.',
     CAPABILITIES,
     LIMITATIONS,
     AGENT_BEHAVIOR,

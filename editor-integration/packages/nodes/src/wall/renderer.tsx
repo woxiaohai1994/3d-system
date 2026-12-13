@@ -11,13 +11,14 @@ import {
 } from '@pascal-app/core'
 import {
   getVisibleWallMaterials,
+  isWallPointCutAway,
   NodeRenderer,
   useLibraryMaterialsVersion,
   useNodeEvents,
   useViewer,
 } from '@pascal-app/viewer'
 import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import type { Mesh } from 'three'
+import type { Mesh, Vector3 } from 'three'
 import { useShallow } from 'zustand/react/shallow'
 import { createPlaceholderGeometry } from '../shared/placeholder-geometry'
 import {
@@ -109,11 +110,13 @@ const WallRenderer = ({ node }: { node: WallNode }) => {
     for (const key of Object.keys(rawHandlers) as (keyof typeof rawHandlers)[]) {
       const fn = rawHandlers[key] as (e: unknown) => void
       ;(gated as Record<string, (e: unknown) => void>)[key] = (e: unknown) => {
-        const wallHidden = ref.current?.userData?.wallHidden === true
+        const point = (e as { point?: Vector3 }).point
+        const cutSection = !!point && !!ref.current && isWallPointCutAway(ref.current, point)
+        const wallHidden = ref.current?.userData?.wallHidden === true || cutSection
         if (
           wallPointerEventsSuppressed({
             wallHidden,
-            wallCutawayHidden: ref.current?.userData.wallCutawayHidden === true,
+            wallCutawayHidden: cutSection || ref.current?.userData.wallCutawayHidden === true,
             hoverHighlightMode: useViewer.getState().hoverHighlightMode,
             hiddenWallHoldActive: hiddenWallPointerEventsHeld(),
             // Reduced lazily: visible walls never suppress, so don't walk
@@ -201,11 +204,12 @@ const WallRenderer = ({ node }: { node: WallNode }) => {
             node={treatmentNode}
           />
         )}
-
-        {(node.children ?? []).map((childId) => (
-          <NodeRenderer key={`${node.id}:${childId}`} nodeId={childId} />
-        ))}
       </group>
+      {(node.children ?? []).map((childId) => (
+        <group key={childId} userData={{ wallCutawayContent: true, wallCutawayChildId: childId }}>
+          <NodeRenderer nodeId={childId} />
+        </group>
+      ))}
     </mesh>
   )
 }

@@ -17,6 +17,8 @@ import {
   LockKeyhole,
   Maximize2,
   Minus,
+  Pin,
+  PinOff,
   Plus,
   UnlockKeyhole,
 } from 'lucide-react'
@@ -52,6 +54,7 @@ import {
   DropdownMenuSubTrigger,
 } from '../ui/primitives/dropdown-menu'
 import { addSceneCamera } from './actions'
+import { deleteSceneCamera } from './delete-camera'
 import { CameraNumber } from './inspector'
 import { KeyframeContextMenu } from './keyframe-context-menu'
 import { MotionEasingPreview, motionEasingPresets } from './motion-easing-controls'
@@ -68,6 +71,7 @@ import { objectPathData } from './motion-path-data'
 import { usePathDrawing } from './motion-path-drawing'
 import { editMotionPath } from './motion-path-edit'
 import { MotionRangeHandles } from './motion-range-handles'
+import { useMotionReferences } from './motion-references'
 import {
   canCaptureViewportKey,
   captureViewportKey,
@@ -84,7 +88,7 @@ import { RigPropertyTimeline } from './rig-property-timeline'
 import { SceneCameraMarkers } from './scene-camera-markers'
 import { cameraTargetLabel } from './target-label'
 
-const labelWidth = 184,
+const labelWidth = 200,
   inset = 16,
   rowHeight = 36
 const button =
@@ -119,6 +123,8 @@ export function MotionTimeline({
     nodes = useScene((s) => s.nodes),
     readOnly = useScene((s) => s.readOnly)
   const drawing = usePathDrawing((s) => s.nodeId)
+  const pinnedIds = useMotionReferences((s) => s.pinnedIds)
+  const togglePin = useMotionReferences((s) => s.togglePin)
   const data = animationData(),
     duration = sceneAnimationDuration(data)
   const blocked = state.playing || state.exporting || readOnly || !!state.pickingAnchor
@@ -854,8 +860,16 @@ export function MotionTimeline({
                   <button
                     className="h-8 min-w-0 flex-1 truncate text-left focus-visible:outline-2"
                     aria-label={`${zh ? '选择轨道' : 'Select track'} ${row.name}`}
+                    title={row.name}
                     aria-pressed={selectedId === row.id}
                     onClick={() => selectRow(row)}
+                    onKeyDown={(e) => {
+                      if (!row.camera || row.id !== selectedId) return
+                      if (e.key !== 'Delete' && e.key !== 'Backspace') return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (!e.repeat) deleteSceneCamera(row.id)
+                    }}
                     disabled={blocked}
                   >
                     {row.name}
@@ -878,6 +892,22 @@ export function MotionTimeline({
                       onClick={() => observeMotionCamera(viewedCameraId === row.id ? null : row.id)}
                     >
                       {viewedCameraId === row.id ? <Eye size={16} /> : <EyeOff size={16} />}
+                    </button>
+                  )}
+                  {(row.points.length > 0 || pinnedIds.includes(row.id)) && (
+                    <button
+                      type="button"
+                      className={`${button} w-8 px-0 aria-pressed:bg-accent aria-pressed:text-sky-400`}
+                      aria-label={`${zh ? '固定显示轨迹' : 'Pin trajectory'} ${row.name}`}
+                      aria-pressed={pinnedIds.includes(row.id)}
+                      title={pinnedIds.includes(row.id)
+                        ? zh ? '取消固定轨迹' : 'Unpin trajectory'
+                        : zh ? '固定显示轨迹' : 'Pin trajectory'}
+                      onClick={() => togglePin(row.id)}
+                    >
+                      {pinnedIds.includes(row.id)
+                        ? <PinOff aria-hidden="true" size={14} />
+                        : <Pin aria-hidden="true" size={14} />}
                     </button>
                   )}
                   <button

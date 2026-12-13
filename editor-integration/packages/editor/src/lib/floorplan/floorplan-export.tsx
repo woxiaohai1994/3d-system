@@ -1,5 +1,9 @@
 'use client'
 
+import { getLocale } from '../../i18n'
+import { type Locale, translate, translateLabel } from '../../i18n/messages'
+import { localizedLevelName } from '../../i18n/level-name'
+import { scheduleCellText, scheduleIssueText } from './schedule-text'
 import {
   type AnyNode,
   type AnyNodeId,
@@ -132,9 +136,11 @@ export function resolveFloorplanExportViewState(
   metricNotation: FloorplanMetricNotation,
   wallDimensionReference?: FloorplanWallDimensionReference,
   automaticDimensions = true,
+  locale?: Locale,
 ) {
   return {
     ...NEUTRAL_VIEW_STATE,
+    ...(locale ? { locale } : {}),
     automaticDimensions,
     unit,
     metricNotation,
@@ -170,6 +176,7 @@ export type FloorplanPageLayout = {
 }
 
 export async function exportFloorplanPdf(scope: FloorplanExportScope): Promise<void> {
+  const locale = getLocale()
   const { nodes, installedPlugins } = useScene.getState()
   const viewer = useViewer.getState()
   const unit = viewer.unit
@@ -189,7 +196,7 @@ export async function exportFloorplanPdf(scope: FloorplanExportScope): Promise<v
   const annotationLayoutOverrides = useDrawingView.getState().annotationLayoutOverrides
   const drawingLabel =
     DRAWING_TYPE_OPTIONS.find((option) => option.id === drawingType)?.label ?? 'Floor plan'
-  const levels = resolveExportLevels(nodes)
+  const levels = resolveExportLevels(nodes, locale)
   if (levels.length === 0) {
     console.warn('[floorplan-export] no level to export')
     return
@@ -218,6 +225,7 @@ export async function exportFloorplanPdf(scope: FloorplanExportScope): Promise<v
         drawingType,
         wallDimensionReference,
         installedPlugins,
+        locale,
       )
       const schedules = collectFloorplanSchedules(nodes, level.id, unit, scope)
       if (geometries.length === 0 && schedules.length === 0) continue
@@ -256,7 +264,7 @@ export async function exportFloorplanPdf(scope: FloorplanExportScope): Promise<v
               layout.planBox.width,
               layout.planBox.height,
             )
-            drawFloorplanPageHeader(doc, level.label, drawingLabel)
+            drawFloorplanPageHeader(doc, level.label, translateLabel(locale, drawingLabel))
             const model = combineGeometryList(geometries.map((geometry) => geometry.model))
             if (model) {
               await renderFloorplanGeometryToPdfKit(doc, model, {
@@ -285,7 +293,7 @@ export async function exportFloorplanPdf(scope: FloorplanExportScope): Promise<v
       }
 
       if (schedules.length > 0) {
-        pageCount = drawFloorplanSchedulePages(doc, level.label, schedules, pageCount)
+        pageCount = drawFloorplanSchedulePages(doc, level.label, schedules, pageCount, locale)
       }
     }
 
@@ -366,6 +374,7 @@ function drawFloorplanSchedulePages(
   levelLabel: string,
   schedules: readonly FloorplanSchedule[],
   initialPageCount: number,
+  locale: Locale,
 ): number {
   const pageW = doc.internal.pageSize.getWidth()
   const pageH = doc.internal.pageSize.getHeight()
@@ -383,7 +392,11 @@ function drawFloorplanSchedulePages(
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(14)
     doc.setLineWidth(0.5)
-    doc.text(`${levelLabel} - Construction Schedules`, PAGE_MARGIN_PT, PAGE_MARGIN_PT + 12)
+    doc.text(
+      `${levelLabel} - ${translate(locale, 'Construction Schedules')}`,
+      PAGE_MARGIN_PT,
+      PAGE_MARGIN_PT + 12,
+    )
     y = PAGE_MARGIN_PT + TITLE_BAND_PT + 8
   }
 
@@ -391,7 +404,11 @@ function drawFloorplanSchedulePages(
     doc.setTextColor('#111827')
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(11)
-    doc.text(`${schedule.title}${continued ? ' (CONTINUED)' : ''}`, PAGE_MARGIN_PT, y + 11)
+    doc.text(
+      `${translateLabel(locale, schedule.title)}${continued ? translate(locale, ' (CONTINUED)') : ''}`,
+      PAGE_MARGIN_PT,
+      y + 11,
+    )
     y += 18
     doc.setFillColor('#334155')
     doc.rect(PAGE_MARGIN_PT, y, tableWidth, headerHeight, 'F')
@@ -403,7 +420,9 @@ function drawFloorplanSchedulePages(
     let x = PAGE_MARGIN_PT
     schedule.columns.forEach((column, index) => {
       const width = widths[index] ?? 0
-      doc.text(column.label, x + 4, y + 14, { maxWidth: Math.max(0, width - 8) })
+      doc.text(translateLabel(locale, column.label), x + 4, y + 14, {
+        maxWidth: Math.max(0, width - 8),
+      })
       x += width
     })
     y += headerHeight
@@ -420,7 +439,11 @@ function drawFloorplanSchedulePages(
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(8)
       for (const issue of schedule.issues) {
-        doc.text(`WARNING: ${issue}`, PAGE_MARGIN_PT, y + 9)
+        doc.text(
+          translate(locale, 'Warning: {message}', { message: scheduleIssueText(locale, issue) }),
+          PAGE_MARGIN_PT,
+          y + 9,
+        )
         y += 13
       }
     }
@@ -445,7 +468,11 @@ function drawFloorplanSchedulePages(
       let x = PAGE_MARGIN_PT
       schedule.columns.forEach((column, columnIndex) => {
         const width = widths[columnIndex] ?? 0
-        const text = truncatePdfText(doc, row.cells[column.key] ?? '', Math.max(0, width - 8))
+        const text = truncatePdfText(
+          doc,
+          scheduleCellText(locale, schedule.id, column.key, row.cells[column.key] ?? ''),
+          Math.max(0, width - 8),
+        )
         doc.text(text, x + 4, y + 13)
         x += width
       })
@@ -770,6 +797,7 @@ export function collectFloorplanGeometry(
   drawingType: ConstructionDrawingType,
   wallDimensionReference: FloorplanWallDimensionReference,
   installedPlugins: readonly string[],
+  locale?: Locale,
 ): ExportGeometry[] {
   const noLiveOverrides = new Map<string, LiveNodeOverrides>()
   const levelNodeIdsByType = new Map<string, AnyNodeId[]>()
@@ -883,6 +911,7 @@ export function collectFloorplanGeometry(
         metricNotation,
         wallDimensionReference,
         annotationVisibility.automaticDimensions,
+        locale,
       ),
       levelData,
     )
@@ -1028,7 +1057,10 @@ function combineGeometryList(
  * resolved level. Roof support levels are excluded: they are not occupied
  * stories, so they do not get a floor-plan page.
  */
-export function resolveExportLevels(nodes: Record<string, AnyNode>): ExportLevel[] {
+export function resolveExportLevels(
+  nodes: Record<string, AnyNode>,
+  locale: Locale = 'en',
+): ExportLevel[] {
   const selected = useViewer.getState().selection.levelId as AnyNodeId | null | undefined
   const activeLevelId = selected && nodes[selected] ? selected : firstLevelId(nodes)
   if (!activeLevelId) return []
@@ -1045,7 +1077,7 @@ export function resolveExportLevels(nodes: Record<string, AnyNode>): ExportLevel
 
   levelNodes = levelNodes.filter((n) => n.metadata.role !== 'roof')
   levelNodes.sort((a, b) => levelIndexOf(a) - levelIndexOf(b))
-  return levelNodes.map((n) => ({ id: n.id as AnyNodeId, label: levelLabelOf(n) }))
+  return levelNodes.map((n) => ({ id: n.id as AnyNodeId, label: levelLabelOf(n, locale) }))
 }
 
 function firstLevelId(nodes: Record<string, AnyNode>): AnyNodeId | null {
@@ -1059,10 +1091,12 @@ function levelIndexOf(node: AnyNode): number {
   return (node as { level?: number }).level ?? 0
 }
 
-function levelLabelOf(node: AnyNode): string {
+function levelLabelOf(node: AnyNode, locale: Locale): string {
   const name = node.name?.trim()
   if (name) return name
-  return `Level ${levelIndexOf(node)}`
+  return locale === 'en'
+    ? `Level ${levelIndexOf(node)}`
+    : localizedLevelName(locale, { level: levelIndexOf(node) })
 }
 
 function nextFrames(count: number): Promise<void> {

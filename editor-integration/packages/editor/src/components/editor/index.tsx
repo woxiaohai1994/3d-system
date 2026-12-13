@@ -83,8 +83,12 @@ import { useHostPanels } from '../ui/sidebar/use-plugin-panels'
 import { ViewerStage } from '../viewer/viewer-stage'
 import type { ViewerStageMode } from '../viewer/viewer-stage-modes'
 import { SceneCameraGizmo } from '../scene-camera/gizmo'
+import { usePathDrawing } from '../scene-camera/motion-path-drawing'
+import { useMotionReferences, useReferenceCameraId } from '../scene-camera/motion-references'
 import { SceneCameraRuntime } from '../scene-camera/runtime'
 import { SceneCameraOverlay } from '../scene-camera/overlay'
+import { useCameraStudio } from '../scene-camera/store'
+import { useSceneAnimation } from '../scene-animation/store'
 import { CaptureCameraRig } from './capture-camera-rig'
 import { CustomCameraControls } from './custom-camera-controls'
 import { DeleteConfirmationDialog } from './delete-confirmation-dialog'
@@ -1052,6 +1056,16 @@ const ViewerCanvas = memo(function ViewerCanvas({
   disablePostFx?: boolean
 }) {
   const viewMode = useEditor((s) => s.viewMode)
+  const referenceCameraId = useReferenceCameraId()
+  const referenceViewfinderOpen = useCameraStudio((s) =>
+    !!referenceCameraId && s.viewfinderId === referenceCameraId &&
+    !!s.viewfinderCanvas && !s.viewfinderCollapsed,
+  )
+  const motionOutputOpen = useSceneAnimation((s) =>
+    s.open && (s.previewing || s.exporting || (s.workspace === 'shot' && s.playing)),
+  )
+  const drawingInPlan = usePathDrawing((s) => s.nodeId !== null && s.view === '2d')
+  const needsCameraRender = referenceViewfinderOpen || motionOutputOpen || drawingInPlan
   const floorplanPaneRatio = useEditor((s) => s.floorplanPaneRatio)
   const setFloorplanPaneRatio = useEditor((s) => s.setFloorplanPaneRatio)
   const isPreviewMode = useEditor((s) => s.isPreviewMode)
@@ -1149,7 +1163,11 @@ const ViewerCanvas = memo(function ViewerCanvas({
           className="relative min-w-0 flex-1 overflow-hidden"
           data-pascal-viewer-3d
           ref={viewer3dRef}
-          style={{ display: show3d ? undefined : 'none' }}
+          style={show3d
+            ? undefined
+            : needsCameraRender
+              ? { position: 'absolute', visibility: 'hidden', width: 1, height: 1, pointerEvents: 'none' }
+              : { display: 'none' }}
         >
           <DeleteCursorLayer
             containerRef={viewer3dRef}
@@ -1176,7 +1194,7 @@ const ViewerCanvas = memo(function ViewerCanvas({
             transparent={presetIsolation === null ? undefined : true}
             onSceneReadyChange={onSceneReadyChange}
             renderContext="editor"
-            renderPaused={!show3d && !showLoader}
+            renderPaused={!show3d && !showLoader && !needsCameraRender}
             sceneReadyKey={sceneReadyKey}
             // Walk/drone framing during snapshot capture is camera-only: the
             // viewer's default selection manager would hover-highlight whatever
@@ -1367,6 +1385,7 @@ function EditorContent({
     return () => {
       useViewer.getState().setProjectId(null)
       useFloorplanMode.getState().setProjectId(null)
+      useMotionReferences.setState({ pinnedIds: [], visible: true })
     }
   }, [projectId])
 

@@ -132,13 +132,14 @@ export class SceneEditAdapter {
     return preview
   }
 
-  commit(preview: PreparedSceneEdits): SceneEditReceipt {
+  commit(preview: PreparedSceneEdits, revalidateRevision = false): SceneEditReceipt {
     this.assertActive()
     const prior = this.completed.get(preview)
     if (prior) return prior
     this.assertWritable()
     if (this.pending?.preview !== preview) throw new SceneEditError('INVALID_PREVIEW')
-    if (preview.sceneRevision !== this.revision) throw new SceneEditError('STALE_PREVIEW')
+    if (preview.sceneRevision !== this.revision && !revalidateRevision)
+      throw new SceneEditError('STALE_PREVIEW')
     const plan = planNodeEdits(
       snapshot(),
       this.pending.operations,

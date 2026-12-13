@@ -1,0 +1,280 @@
+import type { ColorPreset } from './model'
+
+type Variant = [id: string, label: string, stops: string]
+const federal = '美国年度联邦假日'
+const observance = '常见庆祝与纪念日'
+const cultural = '文化与宗教节日'
+
+function holiday(
+  id: string,
+  name: string,
+  english: string,
+  category: string,
+  label: string,
+  stops: string,
+  variants: Variant[] = [],
+  aliases = '',
+) {
+  const choices: Variant[] = [['', label, stops], ...variants]
+  const palettes: ColorPreset[] = choices.map(([variant, title, colors]) => ({
+    // The original combination keeps its ID so existing looks open with the same colours.
+    id: 'us-holiday-' + id + (variant ? '-' + variant : ''),
+    zh: name + ' · ' + title,
+    en: english,
+    holiday: 'general',
+    patch: { colorRule: 'sequence', colors: colors.split(' ').map((hex) => '#' + hex) },
+  }))
+  return { id, name, keywords: [name, english, category, aliases].join(' '), palettes }
+}
+
+// Editorial order for US decorative-light projects. Group variants within a holiday.
+export const holidays = [
+  holiday(
+    'christmas',
+    '圣诞节',
+    'Christmas',
+    federal,
+    '圣诞红绿金',
+    'dd303d 299651 ffd479',
+    [
+      ['classic', '经典红绿', 'e23038 218c41'],
+      ['candy-cane', '拐杖糖红白', 'ed3040 fff7ec'],
+      ['ice', '冰蓝雪白', '4176dc aedfff f8fbff'],
+      ['champagne', '香槟金与暖白', 'e7b354 fff0ce'],
+    ],
+    'xmas',
+  ),
+  holiday(
+    'halloween',
+    '万圣节前夜',
+    'Halloween',
+    observance,
+    '南瓜橙紫',
+    'ff7b18 8d3dd4 a6d83d',
+    [
+      ['witch', '女巫紫绿', '8d3dd4 99d53b'],
+      ['ember', '南瓜橙与烛光', 'ff7017 ffbe55 ffe7b6'],
+      ['ghost', '幽灵紫白', '753ccf d7b9ff f5f4ff'],
+    ],
+    '万圣夜',
+  ),
+  holiday(
+    'independence',
+    '独立日',
+    'Independence Day',
+    federal,
+    '烟火红白蓝',
+    'ff3547 ffffff 2864ff',
+    [
+      ['vintage', '复古旗帜色', 'b92f42 f4e4bd 243c72'],
+      ['stripes', '星条旗红白条纹', 'e13144 fff7ea'],
+    ],
+    '国庆 美国国庆 7月4日 七月四日 4th of july fourth of july',
+  ),
+  holiday(
+    'valentine',
+    '情人节',
+    'Valentine’s Day',
+    observance,
+    '红粉玫瑰',
+    'ef244d ff85ad ffd8e5',
+    [
+      ['red-white', '玫瑰红与烛白', 'da2242 fff0de'],
+      ['blush', '樱粉与香槟金', 'f4a4ba f4c476 ffeccf'],
+      ['berry', '莓红与淡紫', 'c92d68 ee78ac c7a0ed'],
+    ],
+    'valentine valentines 2月14日',
+  ),
+  holiday(
+    'st-patricks',
+    '圣帕特里克节',
+    'St. Patrick’s Day',
+    observance,
+    '三叶草绿金',
+    '159b51 74ce59 ffc954',
+    [
+      ['clover', '三叶草深浅绿', '087747 36aa50 b1db67'],
+      ['tricolor', '爱尔兰绿白橙', '15965d fff8eb ff8b38'],
+    ],
+    '圣帕里克 圣帕特里克 圣派翠克 爱尔兰节 st patrick saint patrick st patricks shamrock',
+  ),
+  holiday(
+    'thanksgiving',
+    '感恩节',
+    'Thanksgiving',
+    federal,
+    '丰收橙金',
+    'f9902c ffc65a 993b31 ba732e',
+    [
+      ['cranberry', '蔓越莓与琥珀', '9f233b da7236 f1ad4a'],
+      ['sage', '鼠尾草绿与奶油白', '869b70 f0dfb6 bd743c'],
+    ],
+  ),
+  holiday('easter', '复活节', 'Easter', cultural, '春日粉彩', 'ffa9c8 c3a6ee a2d9bd ffdf93', [
+    ['lilac', '丁香紫与奶油黄', 'b498e4 ffeb9c'],
+    ['garden', '薄荷绿与樱花粉', '93dcb9 f5a9c4 fff4de'],
+  ]),
+  holiday(
+    'new-years-eve',
+    '跨年夜',
+    'New Year’s Eve',
+    observance,
+    '午夜蓝与金',
+    '384a81 efbc54 f9ebc9',
+    [
+      ['silver', '银白冰蓝', 'd8e1eb f8fbff 95bfee'],
+      ['gold', '香槟金与暖白', 'ebbb68 fff1d7'],
+    ],
+    '除夕夜 new years eve',
+  ),
+  holiday('new-year', '元旦', 'New Year’s Day', federal, '香槟金银', 'ffd379 e6ebf2 fff2ce', [
+    ['midnight', '午夜蓝与银白', '263e78 c9d9e6 f9f8ef'],
+  ]),
+  holiday(
+    'christmas-eve',
+    '平安夜',
+    'Christmas Eve',
+    observance,
+    '烛光松绿',
+    'ffce85 fff3cf 397658',
+    [['candle', '浆果红与烛白', 'bd3540 ffe3b0']],
+  ),
+  holiday('mothers', '母亲节', 'Mother’s Day', observance, '康乃馨粉', 'ff89ab ed577d ffdfd1', [
+    ['peony', '牡丹粉紫', 'fa9dbd ad81d6 ffe1ec'],
+  ]),
+  holiday(
+    'memorial',
+    '阵亡将士纪念日',
+    'Memorial Day',
+    federal,
+    '绯红白蓝',
+    'ba3045 f4f2e8 264574',
+  ),
+  holiday(
+    'pride',
+    '骄傲月',
+    'Pride Month',
+    observance,
+    '六色彩虹',
+    'ee3840 ff9329 ffdb32 3bbd55 3678ed 914ed3',
+  ),
+  holiday('labor', '劳动节', 'Labor Day', federal, '红白钴蓝', 'dc4242 fff6e6 3456ab'),
+  holiday('fathers', '父亲节', 'Father’s Day', observance, '海军蓝与金', '244b82 70b8da f3c97d'),
+  holiday('hanukkah', '光明节', 'Hanukkah', cultural, '蓝白银', '4274d4 ffffff b8cde7', [
+    ['white-blue', '深蓝与烛白', '234f9d fff4db'],
+  ]),
+  holiday('mardi-gras', '狂欢节', 'Mardi Gras', observance, '紫绿金', '913ed3 15a763 ffcb3f', [
+    ['jewel', '深紫翡翠金', '682e92 08734e e5b54a'],
+  ]),
+  holiday('lunar', '农历新年', 'Lunar New Year', cultural, '春节红金', 'eb302b ffd05a d94832', [
+    ['lantern-red', '朱红与暖白', 'd52431 ffcc84 fff0cf'],
+  ]),
+  holiday('cinco', '五月五日节', 'Cinco de Mayo', cultural, '墨西哥三色', '19905a fff6e7 df3f46'),
+  holiday('veterans', '退伍军人节', 'Veterans Day', federal, '深蓝白红', '253a70 fff8e7 bd394b'),
+  holiday('juneteenth', '六月节', 'Juneteenth', federal, '旗帜红白蓝', 'ed3847 fff8ef 2957a4', [
+    ['pan-african', '泛非红黑绿', 'cf3046 000000 259752'],
+  ]),
+  holiday('diwali', '排灯节', 'Diwali', cultural, '金橙玫红', 'ffc24b ff8034 d74286 a34cbb', [
+    ['diya', '油灯琥珀金', 'ff9b2c f3c34c fff0be'],
+  ]),
+  holiday(
+    'dia-muertos',
+    '亡灵节',
+    'Día de los Muertos',
+    cultural,
+    '万寿菊与玫红',
+    'ff991c e94389 9143c9',
+    [['marigold', '万寿菊橙黄', 'fb8419 ffc138 b8462c']],
+  ),
+  holiday('flag', '国旗日', 'Flag Day', observance, '星条旗三色', 'c52c45 ffffff 284887'),
+  holiday('earth', '地球日', 'Earth Day', observance, '海蓝草绿', '248dd3 43af5c a1da77'),
+  holiday(
+    'presidents',
+    '华盛顿诞辰／总统日',
+    'Washington’s Birthday',
+    federal,
+    '红白海军蓝',
+    'cc3949 f8f6ed 28457f',
+  ),
+  holiday('ramadan', '斋月', 'Ramadan', cultural, '午夜蓝与金', '25345e e9bb59 fff0cc'),
+  holiday('eid-fitr', '开斋节', 'Eid al-Fitr', cultural, '祖母绿金', '21805d efc15f fff2d6'),
+  holiday('kwanzaa', '宽扎节', 'Kwanzaa', cultural, '红黑绿', 'd8313e 000000 239958'),
+  holiday('good-friday', '耶稣受难日', 'Good Friday', cultural, '深紫酒红', '5a3c77 882f4e d4c1cf'),
+  holiday(
+    'mid-autumn',
+    '中秋节',
+    'Mid-Autumn Festival',
+    cultural,
+    '月光琥珀',
+    'ffd27f ea8539 b9463b',
+  ),
+  holiday('advent', '将临期', 'Advent', cultural, '紫与玫瑰粉', '81458e cb83a0 f3dcaf'),
+  holiday(
+    'mlk',
+    '马丁·路德·金纪念日',
+    'Martin Luther King Jr. Day',
+    federal,
+    '金白蓝',
+    'e5af4e fff4db 324c92',
+  ),
+  holiday(
+    'patriot',
+    '九一一爱国者日',
+    'Patriot Day',
+    observance,
+    '深蓝白红',
+    '273e6e f7f4eb b2414b',
+  ),
+  holiday(
+    'indigenous',
+    '原住民日',
+    'Indigenous Peoples’ Day',
+    observance,
+    '秋日大地色',
+    'a75b36 d9ac69 49886c',
+  ),
+  holiday(
+    'epiphany',
+    '主显节／三王节',
+    'Three Kings’ Day',
+    cultural,
+    '紫金',
+    '824ca6 f5bd54 fff1c8',
+  ),
+  holiday('holi', '洒红节', 'Holi', cultural, '缤纷彩粉', 'f64b96 ff9836 ffdd50 28beb2 9a5be4'),
+  holiday('lantern', '元宵节', 'Lantern Festival', cultural, '灯笼红金', 'f53e36 ff9c3c ffd57c'),
+  holiday('passover', '逾越节', 'Passover', cultural, '蓝白银', '4e83bb fffaf1 c4d3e4'),
+  holiday(
+    'rosh-hashanah',
+    '犹太新年',
+    'Rosh Hashanah',
+    cultural,
+    '苹果与蜂蜜',
+    'cd4249 eab14e fff1ce',
+  ),
+  holiday('yom-kippur', '赎罪日', 'Yom Kippur', cultural, '暖白银灰', 'fffaf1 d4d9df e9e4da'),
+  holiday('eid-adha', '古尔邦节', 'Eid al-Adha', cultural, '青绿与金', '167a76 cda55c faf1db'),
+  holiday('sukkot', '住棚节', 'Sukkot', cultural, '果实金绿', '459b58 e4b543 e48736'),
+  holiday('purim', '普珥节', 'Purim', cultural, '紫色金彩', '9c50cd f1b533 e15892'),
+  holiday('election', '选举日', 'Election Day', observance, '红白蓝', 'cd3746 f9f7ed 345caa'),
+  holiday('columbus', '哥伦布日', 'Columbus Day', federal, '意大利三色', '269357 f8f4e7 d33741'),
+  holiday('arbor', '植树节', 'Arbor Day', observance, '森林绿', '246243 6db866 cfe783'),
+  holiday(
+    'grandparents',
+    '祖父母节',
+    'Grandparents Day',
+    observance,
+    '玫瑰与薰衣草',
+    'dfa0bd b5a1dc f6dcc6',
+  ),
+  holiday('groundhog', '土拨鼠日', 'Groundhog Day', observance, '大地棕金', 'a5704b d7a665 f4d897'),
+  holiday(
+    'inauguration',
+    '总统就职日',
+    'Inauguration Day',
+    observance,
+    '红白蓝（华盛顿地区）',
+    'c6414a fbf6ec 355491',
+  ),
+]
+export const holidayPalettes = holidays.flatMap((h) => h.palettes)

@@ -1,4 +1,11 @@
-import { type AnyNodeId, spatialGridManager, useScene, type WallNode } from '@pascal-app/core'
+import {
+  type AnyNodeId,
+  type FloorAsset,
+  canOverlapRug,
+  spatialGridManager,
+  useScene,
+  type WallNode,
+} from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { preparePluginAction } from './plugin-tools'
 import { optimizeLayout } from './ai-layout-optimizer'
@@ -97,6 +104,7 @@ export function validateToolCall(
   toolCall: AIToolCall,
   wallCache?: Map<string, WallNode[]>,
   pendingRemovalIds?: Set<string>,
+  snapWallCoordinates = true,
 ): ValidatedOperation[] {
   switch (toolCall.tool) {
     case 'plugin_action':
@@ -110,13 +118,13 @@ export function validateToolCall(
     case 'update_material':
       return [validateUpdateMaterial(toolCall)]
     case 'add_wall':
-      return [validateAddWall(toolCall, wallCache)]
+      return [validateAddWall(toolCall, wallCache, snapWallCoordinates)]
     case 'add_door':
       return [validateAddDoor(toolCall, wallCache, pendingRemovalIds)]
     case 'add_window':
       return [validateAddWindow(toolCall, wallCache, pendingRemovalIds)]
     case 'update_wall':
-      return [validateUpdateWall(toolCall, wallCache)]
+      return [validateUpdateWall(toolCall, wallCache, snapWallCoordinates)]
     case 'update_door':
       return [validateUpdateDoor(toolCall)]
     case 'update_window':
@@ -247,6 +255,7 @@ export function validateToolCall(
           fullOp,
           wallCache,
           batchRemovalIds.size > 0 ? batchRemovalIds : undefined,
+          snapWallCoordinates,
         )
       })
     }
@@ -268,11 +277,16 @@ export function validateToolCall(
  * Creates a per-batch wall cache to avoid redundant `getWallsForLevel` calls
  * across multiple validators within the same batch.
  */
-export function validateAllToolCalls(toolCalls: AIToolCall[]): ValidatedOperation[] {
+export function validateAllToolCalls(
+  toolCalls: AIToolCall[],
+  { snapWallCoordinates = true } = {},
+): ValidatedOperation[] {
   // Create wall cache for this validation batch — avoids repeated
   // tree traversals in getWallsForLevel across multiple tool calls.
   const wallCache = new Map<string, WallNode[]>()
-  const validated = toolCalls.flatMap((tc) => validateToolCall(tc, wallCache))
+  const validated = toolCalls.flatMap((tc) =>
+    validateToolCall(tc, wallCache, undefined, snapWallCoordinates),
+  )
   // Batch intra-collision: resolve overlaps between items in the same batch
   const deconflicted = resolveBatchCollisions(validated)
   const optimized = optimizeLayout(deconflicted)
@@ -300,15 +314,18 @@ function enforceZoneBoundaryPostOptimize(
   const levelId = op.levelId ?? useViewer.getState().selection.levelId
   if (!levelId) return op
 
+  let placementAsset: FloorAsset
   let dimensions: [number, number, number]
 
   if (op.type === 'add_item') {
     if (!op.asset || op.asset.attachTo) return op
+    placementAsset = op.asset
     dimensions = (op.asset.dimensions ?? [1, 1, 1]) as [number, number, number]
   } else {
     const { nodes } = useScene.getState()
     const node = nodes[op.nodeId]
     if (!node || node.type !== 'item' || node.asset.attachTo) return op
+    placementAsset = node.asset
     dimensions = (node.asset.dimensions ?? [1, 1, 1]) as [number, number, number]
   }
 
@@ -379,9 +396,17 @@ function enforceZoneBoundaryPostOptimize(
     dimensions,
     finalRot,
     ignoreIds,
+    placementAsset,
   )
   if (!placeCheck.valid && placeCheck.conflictIds.length > 0) {
-    const reAdjusted = tryAutoOffset(finalPos, dimensions, finalRot, levelId, ignoreIds)
+    const reAdjusted = tryAutoOffset(
+      finalPos,
+      dimensions,
+      finalRot,
+      levelId,
+      ignoreIds,
+      placementAsset,
+    )
     const stillInside = reAdjusted && !checkZoneBoundary(reAdjusted, dimensions, finalRot, levelId)
     if (reAdjusted && stillInside) {
       return {
@@ -426,6 +451,7 @@ function resolveBatchCollisions(operations: ValidatedOperation[]): ValidatedOper
   const result = [...operations]
   // Track placed items: AABB for fast broad-phase, plus position/dims/rotation for OBB refinement
   const placedItems: {
+    asset: FloorAsset
     aabb: { minX: number; maxX: number; minZ: number; maxZ: number }
     position: [number, number, number]
     dimensions: [number, number, number]
@@ -444,6 +470,7 @@ function resolveBatchCollisions(operations: ValidatedOperation[]): ValidatedOper
     let hasCollision = false
 
     for (const placed of placedItems) {
+      if (canOverlapRug(op.asset!, placed.asset)) continue
       const overlapX = Math.min(aabb.maxX, placed.aabb.maxX) - Math.max(aabb.minX, placed.aabb.minX)
       const overlapZ = Math.min(aabb.maxZ, placed.aabb.maxZ) - Math.max(aabb.minZ, placed.aabb.minZ)
 
@@ -509,6 +536,7 @@ function resolveBatchCollisions(operations: ValidatedOperation[]): ValidatedOper
     }
 
     placedItems.push({
+      asset: op.asset!,
       aabb: getItemAABB(position, dims, op.rotation),
       position,
       dimensions: dims,
@@ -585,7 +613,7 @@ export function buildToolResult(
   return {
     toolName,
     success,
-    summary: `Executed ${operations.length} operations: ${parts.join(', ')}.${
+    summary: `Applied ${validCount + adjustedCount} of ${operations.length} operations: ${parts.join(', ')}.${
       adjustments.length > 0 ? ` Adjustments: ${adjustments.join('; ')}` : ''
     }${errors.length > 0 ? ` Errors: ${errors.join('; ')}` : ''}${createdSummary}${removedSummary}`,
     details: {

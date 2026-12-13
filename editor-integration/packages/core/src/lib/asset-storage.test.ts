@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { loadAssetUrl, saveAsset } from './asset-storage'
+import { loadAssetUrl, saveAsset, setSharedAssetStorage } from './asset-storage'
 
 function file(contents: string, name = 'test.txt'): File {
   return new File([contents], name, { type: 'text/plain' })
@@ -40,6 +40,24 @@ describe('saveAsset', () => {
 })
 
 describe('loadAssetUrl', () => {
+  test('publishes an existing browser attachment with the ID already used by shared scenes', async () => {
+    const url = await saveAsset(file('legacy drawing'))
+    const shared = new Map<string, Blob>()
+    setSharedAssetStorage({
+      read: async (id) => shared.get(id) ?? null,
+      write: async (id, blob) => {
+        shared.set(id, blob)
+      },
+    })
+    try {
+      expect(await loadAssetUrl(url)).toStartWith('blob:')
+      expect(await shared.get(url.slice('asset://'.length))?.text()).toBe('legacy drawing')
+      const fresh = await saveAsset(file('new drawing'))
+      expect(await shared.get(fresh.slice('asset://'.length))?.text()).toBe('new drawing')
+    } finally {
+      setSharedAssetStorage(undefined)
+    }
+  })
   test('round-trips a saved asset back to an object URL', async () => {
     const url = await saveAsset(file('round-trip'))
     const objectUrl = await loadAssetUrl(url)

@@ -5,6 +5,7 @@ test('host model files and thumbnails stay on the host; bundled assets retain CD
   for (const path of [
     '/api/model-assets/model_123/file',
     '/api/model-assets/model_123/thumbnail',
+    '/backlot/oak7/pavilion.glb',
   ]) {
     expect(resolveCdnUrl(path)).toBe(path)
     expect(await resolveAssetUrl(path)).toBe(path)

@@ -1,3 +1,4 @@
+import { builtinPlugin } from '@pascal-app/nodes'
 import { expect, test } from 'bun:test'
 import {
   BlockNode,
@@ -11,7 +12,6 @@ import {
   useLiveNodeOverrides,
 } from '@pascal-app/core'
 import { Group, Mesh, Raycaster, Vector3 } from 'three'
-import { blockDefinition } from '../../packages/nodes/src/block/definition'
 import { buildBlockGeometry, getBlockSurface } from '../../packages/nodes/src/block/geometry'
 import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
 import { commitLight } from '../../../string-lights-plugin/src/commands'
@@ -28,7 +28,8 @@ test('block stable face bindings follow shape edits in 2D/3D, preview, history a
     caf = globalThis.cancelAnimationFrame
   globalThis.requestAnimationFrame = () => 0
   globalThis.cancelAnimationFrame = () => {}
-  if (!nodeRegistry.has('block')) registerNode(blockDefinition)
+  if (!nodeRegistry.has('block'))
+    registerNode(builtinPlugin.nodes!.find((d) => d.kind === 'block')!)
   if (!nodeRegistry.has(stringLightDefinition.kind)) registerNode(stringLightDefinition as never)
   const level = LevelNode.parse({ level: 0 }),
     block = BlockNode.parse({ parentId: level.id })
@@ -78,16 +79,14 @@ test('block stable face bindings follow shape edits in 2D/3D, preview, history a
     const stored = JSON.parse(JSON.stringify(light)) as typeof light
     const topology = {
       ...block.topology,
-      vertices: [...block.topology.vertices]
-        .reverse()
-        .map((v) => ({
-          ...v,
-          position: [v.position[0] * 1.5, v.position[1] * 2, v.position[2] * 0.7] as [
-            number,
-            number,
-            number,
-          ],
-        })),
+      vertices: [...block.topology.vertices].reverse().map((v) => ({
+        ...v,
+        position: [v.position[0] * 1.5, v.position[1] * 2, v.position[2] * 0.7] as [
+          number,
+          number,
+          number,
+        ],
+      })),
       faces: [...block.topology.faces].reverse(),
     }
     const next = { ...block, topology }
@@ -99,7 +98,7 @@ test('block stable face bindings follow shape edits in 2D/3D, preview, history a
     useLiveNodeOverrides.getState().set(block.id, { topology })
     const preview = resolveLightPoints(stored, object, (id) => sceneRegistry.nodes.get(id))
     const nodes = { ...useScene.getState().nodes, [block.id]: next }
-    const plan = planLightContext(stored, (id) => nodes[id]).points!(stored)
+    const plan = planLightContext(stored, (id) => nodes[id as keyof typeof nodes]).points!(stored)
     preview.forEach((p, i) => {
       expect(new Vector3(...p).distanceTo(expected[i]!)).toBeLessThan(1e-6)
       expect(new Vector3(...plan[i]!).distanceTo(expected[i]!)).toBeLessThan(1e-6)
@@ -113,9 +112,10 @@ test('block stable face bindings follow shape edits in 2D/3D, preview, history a
       JSON.stringify({ nodes: useScene.getState().nodes, rootNodeIds: [level.id] }),
     )
     expect(apiGraphSchema.safeParse(graph).success).toBe(true)
-    const restoredPlan = planLightContext(graph.nodes[light.id], (id) => graph.nodes[id]).points!(
+    const restoredPlan = planLightContext(
       graph.nodes[light.id],
-    )
+      (id) => graph.nodes[id as keyof typeof nodes],
+    ).points!(graph.nodes[light.id])
     expect(restoredPlan).toEqual(plan)
     const binding = stored.anchors[0]!.attachment!
     const identity = JSON.parse(String(binding.parameters.triangle)) as string[]
@@ -132,16 +132,18 @@ test('block stable face bindings follow shape edits in 2D/3D, preview, history a
     useScene.temporal.getState().undo()
     expect(useScene.getState().nodes[block.id]).toEqual(block)
     const original = resolveLightPoints(stored, object, (id) => sceneRegistry.nodes.get(id))
-    original.forEach((p, i) =>
-      expect(new Vector3(...p).distanceTo(new Vector3(...points[i]!))).toBeLessThan(1e-6),
-    )
+    original.forEach((p, i) => {
+      expect(new Vector3(...p).distanceTo(new Vector3(...points[i]!))).toBeLessThan(1e-6)
+    })
   } finally {
     globalThis.requestAnimationFrame = raf
     globalThis.cancelAnimationFrame = caf
     useLiveNodeOverrides.setState({ overrides })
     useScene.setState(saved)
     sceneRegistry.nodes.clear()
-    registry.forEach((v, k) => sceneRegistry.nodes.set(k, v))
+    registry.forEach((v, k) => {
+      sceneRegistry.nodes.set(k, v)
+    })
     restore()
   }
 })

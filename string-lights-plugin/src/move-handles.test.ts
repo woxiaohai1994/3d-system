@@ -32,9 +32,9 @@ test('whole-string axis nudges preserve products, support offsets and later host
   const after = resolveLightPoints(next, object, lookup).map((p) =>
     object.localToWorld(new Vector3(...p)),
   )
-  after.forEach((point, i) =>
-    expect(point.distanceTo(before[i]!.clone().add(new Vector3(0, -0.12, 0)))).toBeLessThan(1e-8),
-  )
+  after.forEach((point, i) => {
+    expect(point.distanceTo(before[i]!.clone().add(new Vector3(0, -0.12, 0)))).toBeLessThan(1e-8)
+  })
   host.position.x = 1
   const followed = resolveLightPoints(next, object, lookup).map((p) =>
     object.localToWorld(new Vector3(...p)),

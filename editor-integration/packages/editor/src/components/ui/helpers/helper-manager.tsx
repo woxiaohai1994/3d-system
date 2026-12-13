@@ -15,6 +15,7 @@ import {
   type ContextualShortcutHint,
   GROUP_MOVE_DRAG_LABEL,
   GROUP_ROTATE_DRAG_LABEL,
+  PLAN_ITEM_ROTATE_HANDLE,
   ROTATE_HANDLE_DRAG_LABEL,
   resolveRotateHandleHelpHints,
   resolveSelectModeHelpHints,
@@ -137,6 +138,8 @@ export function HelperManager() {
   const workspaceMode = useEditor((s) => s.workspaceMode)
   const scope = useInteractionScope((s) => s.scope)
   const movingNode = useMovingNode()
+  const showItemCopyGesture = useEditor((s) =>
+    s.viewMode !== '2d' && s.movingNodeOrigin !== '2d' && !s.placementDragMode)
   const activeHandleDrag = useActiveHandleDrag()
   const selectedIds = useViewer((s) => s.selection.selectedIds)
   const timelineCamera = useSceneAnimation((s) => s.open && !!s.cameraId)
@@ -225,6 +228,13 @@ export function HelperManager() {
   // advertise Shift = free rotation, the same angle-step bypass wall drafting
   // exposes. Takes priority over the idle select-mode hints since a handle
   // drag is the active interaction.
+  if (activeHandleDrag?.label === PLAN_ITEM_ROTATE_HANDLE) {
+    return (
+      <ContextualHelperPanel
+        hints={[{ keys: ['Shift'], label: 'Snap to fixed 15° angles', active: modifiers.shift }]}
+      />
+    )
+  }
   if (
     activeHandleDrag?.label === ROTATE_HANDLE_DRAG_LABEL ||
     activeHandleDrag?.label === GROUP_ROTATE_DRAG_LABEL
@@ -281,6 +291,8 @@ export function HelperManager() {
     return (
       <ItemHelper
         continuationContext={movingContinuationContext}
+        copyGesture={showItemCopyGesture && movingNode.type === 'item' && scope.kind === 'moving'
+          ? (scope.copying ? 'copying' : 'available') : undefined}
         showEsc
         showForce={collisionValidatesDrop}
         snapContext={snapContext}

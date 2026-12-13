@@ -203,6 +203,9 @@ export {
   getScaledDimensions,
   ItemNode,
   isLowProfileItemSurface,
+  type FloorAsset,
+  canOverlapRug,
+  isFloorRug,
   LOW_PROFILE_ITEM_SURFACE_MAX_HEIGHT,
 } from './nodes/item'
 export {

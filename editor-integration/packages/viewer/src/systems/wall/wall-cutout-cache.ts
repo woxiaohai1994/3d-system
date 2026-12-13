@@ -9,11 +9,20 @@ import {
   resolveWallEffectiveHeight,
   sceneRegistry,
   spatialGridManager,
+  type SlabNode,
   useLiveTransforms,
   useScene,
   type WallNode,
 } from '@pascal-app/core'
-import { type Camera, type Material, Matrix4, type Mesh, type Object3D, Vector3 } from 'three'
+import {
+  type Camera,
+  type Material,
+  Matrix4,
+  type Mesh,
+  type Object3D,
+  Quaternion,
+  Vector3,
+} from 'three'
 import { getMaterialTextureVersion } from '../../lib/materials'
 import { getSceneHiddenReasons } from '../../lib/scene-visibility'
 import useViewer, { type WallMode } from '../../store/use-viewer'
@@ -101,13 +110,14 @@ export class WallCutoutCache {
   private libraryVersion = -1
   private lastCameraPosition = new Vector3()
   private lastCameraTarget = new Vector3()
-  private cameraDirection = new Vector3()
+  private cameraRotation = new Quaternion()
   private cameraPosition = new Vector3()
   private cameraTarget = new Vector3()
   private lastUpdateTime = 0
   private occlusion = new WallCutawayOcclusion()
+  private cutawayFloors: SlabNode[] = []
   private cutawayHidden = new Set<string>()
-  private lastDirection = new Vector3()
+  private lastRotation = new Quaternion()
   private lastProjection = new Matrix4()
   private textureVersion = -1
   private selected = new Set<string>()
@@ -121,6 +131,7 @@ export class WallCutoutCache {
     for (const [id, wall] of this.walls) setWallCutawayHidden(id, wall.mesh, false)
     this.walls.clear()
     this.occlusion.clear()
+    this.cutawayFloors = []
     this.cutawayHidden.clear()
     this.viewer = undefined
     this.nodes = undefined
@@ -188,15 +199,11 @@ export class WallCutoutCache {
         : null
     const releasedPreview = previewId(previous) !== previewId(viewer) ? previewId(previous) : null
     this.viewer = viewer
-    let invalidated =
-      appearanceChanged ||
-      nodesChanged ||
-      registryChanged ||
-      this.rebuilt.size > 0 ||
-      this.transformed.size > 0 ||
-      releasedPreview !== null
+    let geometryChanged =
+      nodesChanged || registryChanged || this.rebuilt.size > 0 || this.transformed.size > 0
 
-    if (!invalidated && viewer.wallMode !== 'cutaway') return
+    if (!geometryChanged && !appearanceChanged && !releasedPreview && viewer.wallMode !== 'cutaway')
+      return
     const presentationChanged = new Set<Object3D>()
     if (viewer.wallMode === 'cutaway') {
       const next = new Map<Object3D, string>()
@@ -219,18 +226,21 @@ export class WallCutoutCache {
         }
       }
       this.presentation = next
-      invalidated ||= presentationChanged.size > 0
+      geometryChanged ||= presentationChanged.size > 0
     }
 
-    camera.getWorldDirection(this.cameraDirection)
+    const invalidated = geometryChanged || appearanceChanged || releasedPreview !== null
+    camera.getWorldQuaternion(this.cameraRotation)
     camera.getWorldPosition(this.cameraPosition)
-    this.cameraTarget.copy(focus ?? this.cameraDirection.clone().add(this.cameraPosition))
+    if (focus) this.cameraTarget.copy(focus)
+    else
+      this.cameraTarget.set(0, 0, -1).applyQuaternion(this.cameraRotation).add(this.cameraPosition)
     const cameraChanged =
       viewer.wallMode === 'cutaway' &&
       time - this.lastUpdateTime >= 1 / 30 &&
       (this.cameraPosition.distanceTo(this.lastCameraPosition) > 0.02 ||
         this.cameraTarget.distanceTo(this.lastCameraTarget) > 0.02 ||
-        this.cameraDirection.distanceTo(this.lastDirection) > 0.005 ||
+        this.cameraRotation.angleTo(this.lastRotation) > 0.005 ||
         !camera.projectionMatrix.equals(this.lastProjection))
     if (!invalidated && !cameraChanged) return
 
@@ -308,7 +318,27 @@ export class WallCutoutCache {
       }
     }
     if (viewer.wallMode === 'cutaway') {
-      this.cutawayHidden = this.occlusion.resolve(camera, Array.from(this.walls.values()), focus)
+      if (geometryChanged || cameraChanged || previous?.wallMode !== 'cutaway') {
+        if (nodesChanged || previous?.wallMode !== 'cutaway') {
+          const floors = Object.values(scene.nodes).filter((node) => node.type === 'slab')
+          if (
+            floors.length !== this.cutawayFloors.length ||
+            floors.some((floor, i) => floor !== this.cutawayFloors[i])
+          )
+            this.cutawayFloors = floors
+        }
+        this.cutawayHidden = this.occlusion.resolve(
+          camera,
+          Array.from(this.walls.values()),
+          focus,
+          this.cutawayFloors,
+        )
+        this.lastRotation.copy(this.cameraRotation)
+        this.lastProjection.copy(camera.projectionMatrix)
+        this.lastCameraPosition.copy(this.cameraPosition)
+        this.lastCameraTarget.copy(this.cameraTarget)
+        this.lastUpdateTime = time
+      }
       for (const wall of this.walls.values())
         this.apply(wall, viewer.wallMode, appearanceChanged || nodesChanged)
     } else {
@@ -322,13 +352,6 @@ export class WallCutoutCache {
     this.wallCount = wallIds.size
     this.libraryVersion = libraryVersion
     this.textureVersion = getMaterialTextureVersion()
-    if (invalidated || cameraChanged) {
-      this.lastDirection.copy(this.cameraDirection)
-      this.lastProjection.copy(camera.projectionMatrix)
-      this.lastCameraPosition.copy(this.cameraPosition)
-      this.lastCameraTarget.copy(this.cameraTarget)
-      this.lastUpdateTime = time
-    }
   }
 
   private refreshAppearance(wall: CachedWall): void {
@@ -397,7 +420,12 @@ export class WallCutoutCache {
     // false on stamp lift; translucent walls must continue receiving events.
     const stamp = mode !== 'translucent' && hidden
     if (wall.mesh.userData.wallHidden !== stamp) wall.mesh.userData.wallHidden = stamp
-    setWallCutawayHidden(wall.node.id, wall.mesh, mode === 'cutaway' && hidden)
+    setWallCutawayHidden(
+      wall.node.id,
+      wall.mesh,
+      mode === 'cutaway' && hidden,
+      mode === 'cutaway' ? this.occlusion.hiddenSpans.get(wall.node.id) : undefined,
+    )
     const variant = hidden ? wall.hiddenVariant : wall.visibleVariant
     // Non-highlight hover owns a temporary material until its restore callback runs.
     const viewer = this.viewer!

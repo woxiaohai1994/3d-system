@@ -184,6 +184,16 @@ export const ItemNode = BaseNode.extend({
 export type ItemNode = z.infer<typeof ItemNode>
 
 export const LOW_PROFILE_ITEM_SURFACE_MAX_HEIGHT = 0.1
+export type FloorAsset = { id:string; category?:string; dimensions?:readonly number[]; tags?:readonly string[]; attachTo?:string }
+export function isFloorRug(asset:FloorAsset) {
+  return !asset.attachTo && (asset.dimensions?.[1] ?? Infinity)<=LOW_PROFILE_ITEM_SURFACE_MAX_HEIGHT &&
+    /(?:^|[-_ ])(?:rug|carpet)(?:$|[-_ ])|地毯/i.test([asset.id,...(asset.tags??[])].join(' '))
+}
+export function canOverlapRug(a:FloorAsset,b:FloorAsset) {
+  const onRug=(asset:FloorAsset)=>!asset.attachTo && !isFloorRug(asset) &&
+    (asset.category==='furniture' || /(?:sofa|couch|table|chair|stool|desk|bench|bed|floor-lamp|indoor-plant)/i.test(asset.id))
+  return isFloorRug(a)&&onRug(b) || isFloorRug(b)&&onRug(a)
+}
 
 /**
  * Low, floor-resting items like rugs and parking mats can receive items visually,

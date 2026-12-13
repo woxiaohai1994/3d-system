@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   BuildingNode,
@@ -79,7 +80,9 @@ afterEach(() => {
   useViewer.setState(savedViewer)
   useInteractionScope.setState({ scope: savedScope })
   sceneRegistry.nodes.clear()
-  savedRegistry.forEach((v, k) => sceneRegistry.nodes.set(k, v))
+  savedRegistry.forEach((v, k) => {
+    sceneRegistry.nodes.set(k, v)
+  })
   restore()
   globalThis.requestAnimationFrame = oldRaf
   globalThis.cancelAnimationFrame = oldCaf
@@ -184,13 +187,20 @@ test('surface alignment stays on same model; excessive grid displacement falls b
   expect(result.point.x).toBeCloseTo(2.1)
   expect(result.point.y).toBeCloseTo(2.1)
   mode('grid')
-  useEditor.setState({ gridSnapStep: 10 })
-  const rejected = snapLightWorldPoint(new Vector3(...hit.point), {
+  // Use a narrow support whose nearest valid grid line is outside the 15 cm projection tolerance.
+  mesh.scale.x = 0.015
+  mesh.position.x = 2.22
+  mesh.updateMatrixWorld(true)
+  const edge = querySceneSurface(new Ray(new Vector3(2.22, 5, 3), new Vector3(0, -1, 0)), {
+    targetIds: [host.id],
+  })!
+  useEditor.setState({ gridSnapStep: 0.5 })
+  const rejected = snapLightWorldPoint(new Vector3(...edge.point), {
     view: '3d',
     levelId: level.id,
-    surface: hit,
+    surface: edge,
   })
-  expect(rejected.point.toArray()).toEqual(hit.point)
+  expect(rejected.point.toArray()).toEqual(edge.point)
   expect(useAlignmentGuides.getState().guides).toHaveLength(0)
   geometry.dispose()
   material.dispose()
@@ -239,7 +249,7 @@ test('2D support drag publishes guides and live preview, commits once, undo rest
   parent.updateMatrixWorld(true)
   useScene.temporal.getState().clear()
   const geometry = stringLightDefinition.floorplan!(light, {
-    resolve: (id) => useScene.getState().nodes[id],
+    resolve: (id: string) => sceneNode(useScene.getState().nodes, id),
     parent: level,
     children: [],
     siblings: [],
@@ -270,12 +280,12 @@ test('2D support drag publishes guides and live preview, commits once, undo rest
   const patch = useLiveNodeOverrides.getState().get(light.id) as { points: number[][] }
   expect(patch.points[0]![0]).toBeCloseTo(2.1)
   expect(useAlignmentGuides.getState().guides.length).toBeGreaterThan(0)
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   session.commit!()
   expect(useAlignmentGuides.getState().guides).toHaveLength(0)
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
 })
 
 test('mounted drawing tool uses the same snapped point for preview and commit, clearing guides on end', async () => {

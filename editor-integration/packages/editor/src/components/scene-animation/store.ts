@@ -32,6 +32,7 @@ export type SceneAnimationState = {
   timelineMax: number | null
   pickingAnchor: { segmentId: string; field: 'target' | 'center' } | null
   playing: boolean
+  recordingMoves: boolean
   navigating: boolean
   speed: number
   exporting: boolean
@@ -74,6 +75,7 @@ export const initialSceneAnimationState: SceneAnimationState = {
   timelineMax: null,
   pickingAnchor: null,
   playing: false,
+  recordingMoves: false,
   navigating: false,
   speed: 2,
   exporting: false,

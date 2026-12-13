@@ -1,6 +1,7 @@
 import { AI_TIMEOUT_MS } from '../../../integrations/ai/contracts'
 import type { AIThinking } from '../../../integrations/ai/profiles'
 import { streamChat } from '../../../integrations/ai/transport'
+import { placementScope, unchangedPlacementScope } from '../placement-scope'
 import { getAIAdapter } from '../ai-preview-manager'
 import { parseToolCall } from '../ai-stream-client'
 import type { ChatTransport } from '../contracts/runtime'
@@ -12,6 +13,7 @@ export type AIConnection = {
   thinking?: AIThinking
 }
 let connection: AIConnection = { profileId: '', locale: 'zh-CN' }
+export function getAIConnection() { return connection }
 export function setAIConnection(next: AIConnection) {
   connection = next
 }
@@ -34,15 +36,19 @@ export function createDefaultChatTransport(_options: DefaultTransportOptions = {
   return {
     async streamChat(request, callbacks, signal) {
       const context = identity()
+      const scope = placementScope()
       const result = await streamChat({ ...request, ...context }, callbacks.onTextChunk, signal)
       signal.throwIfAborted()
-      if (getAIAdapter().read().sceneRevision !== context.sceneRevision)
-        throw new Error('STALE_PREVIEW')
       const calls = result.calls.map((call) => {
         const parsed = parseToolCall(call.name, call.arguments)
         if (!parsed) throw new Error('INVALID_TOOL')
         return { ...call.arguments, ...parsed } as typeof parsed
       })
+      if (
+        getAIAdapter().read().sceneRevision !== context.sceneRevision &&
+        !unchangedPlacementScope(scope, calls)
+      )
+        throw new Error('STALE_PREVIEW')
       for (const call of calls) callbacks.onToolCall(call)
       callbacks.onComplete(
         result.text,

@@ -16,9 +16,10 @@ import {
   useViewer,
   ZONE_LAYER,
 } from '@pascal-app/viewer'
-import { CameraControls, CameraControlsImpl } from '@react-three/drei'
+import { CameraControls, CameraControlsImpl, Html } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { Crosshair } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Box3,
   type Camera,
@@ -311,6 +312,7 @@ function useFirstPersonCameraPoseRestore(
 
 export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) => {
   const controls = useRef<CameraControlsImpl | null>(null)
+  const [orbitPivot, setOrbitPivot] = useState<Vector3 | null>(null)
   const pendingAppliedPose = useRef<CameraPoseApplicationPlan | null>(null)
   const activePoseInterpolation = useRef<{
     camera: Camera
@@ -703,6 +705,7 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
       keys: keyboardPanKeys.current,
       begin: beginLocalCameraInteraction,
       end: () => cameraDraggingLifecycle.end(),
+      onOrbitPivot: setOrbitPivot,
       wheel: () => {
         beginLocalCameraInteraction()
         cameraDraggingLifecycle.scheduleEnd()
@@ -1051,20 +1054,27 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
   }
 
   return (
-    <CameraControls
-      impl={EditorCameraControls}
-      makeDefault
-      {...navigationLimits}
-      mouseButtons={mouseButtons}
-      onControlEnd={onControlEnd}
-      onControlStart={handleControlStart}
-      onUpdate={handleCameraUpdate}
-      onRest={onRest}
-      onSleep={onRest}
-      onTransitionStart={onTransitionStart}
-      ref={controls}
-      {...cameraNavigationSettings}
-      touches={touches}
-    />
+    <>
+      <CameraControls
+        impl={EditorCameraControls}
+        makeDefault
+        {...navigationLimits}
+        mouseButtons={mouseButtons}
+        onControlEnd={onControlEnd}
+        onControlStart={handleControlStart}
+        onUpdate={handleCameraUpdate}
+        onRest={onRest}
+        onSleep={onRest}
+        onTransitionStart={onTransitionStart}
+        ref={controls}
+        {...cameraNavigationSettings}
+        touches={touches}
+      />
+      {orbitPivot && (
+        <Html center position={orbitPivot} style={{ pointerEvents: 'none' }} zIndexRange={[50, 0]}>
+          <Crosshair aria-hidden="true" className="size-4 text-white drop-shadow-[0_0_2px_black]" />
+        </Html>
+      )}
+    </>
   )
 }

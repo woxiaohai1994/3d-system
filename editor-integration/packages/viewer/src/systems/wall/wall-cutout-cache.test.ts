@@ -331,9 +331,13 @@ describe('WallCutoutCache', () => {
     })
     cache.update(camera, 1.21, focus)
     expect(sceneRegistry.nodes.get(node.id)!.userData.wallCutawayHidden).toBe(true)
+    expect(scan).toHaveBeenCalledTimes(2)
     camera.zoom = 2
     camera.updateProjectionMatrix()
     cache.update(camera, 1.3, focus)
+    expect(scan).toHaveBeenCalledTimes(3)
+    camera.rotateZ(Math.PI / 4)
+    cache.update(camera, 1.4, focus)
     expect(scan).toHaveBeenCalledTimes(4)
     scan.mockRestore()
   })

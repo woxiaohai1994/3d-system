@@ -1,4 +1,4 @@
-import { type AnyNodeId, spatialGridManager, useScene } from '@pascal-app/core'
+import { type AnyNodeId, type FloorAsset, pointInPolygon, spatialGridManager, useScene } from '@pascal-app/core'
 import { getAIRuntime } from '../runtime'
 import type {
   AddItemToolCall,
@@ -12,7 +12,12 @@ import type {
   ValidatedUpdateItem,
   ValidatedUpdateMaterial,
 } from '../types'
-import { checkWallCollision, checkZoneBoundary, getItemAABB } from './collision-detection'
+import {
+  checkWallCollision,
+  checkZoneBoundary,
+  getEffectiveZonesForLevel,
+  getItemAABB,
+} from './collision-detection'
 import {
   getCeilingAtPosition,
   getLevelHeightContext,
@@ -28,6 +33,53 @@ export function validateAddItem(
   call: AddItemToolCall,
   _wallCache?: Map<string, import('@pascal-app/core').WallNode[]>,
 ): ValidatedAddItem {
+  const initial = validateItemPosition(call)
+  if (
+    initial.status !== 'invalid' ||
+    !initial.asset ||
+    !initial.errorReason ||
+    !/collides with existing|surrounded by walls|overlap existing items/.test(initial.errorReason)
+  )
+    return initial
+  const levelId = resolveEffectiveLevelId(call.levelId)
+  if (!levelId) return initial
+  const zones = getEffectiveZonesForLevel(levelId)
+  const contains = (poly: [number, number][], pos: number[]) =>
+    pointInPolygon(pos[0]!, pos[2]!, poly)
+  const room = zones.find((z) => contains(z.polygon, call.position))
+  for (const distance of [0, 0.5, 1, 1.5, 2, 3]) {
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const position: [number, number, number] = [
+        call.position[0] + dx * distance,
+        call.position[1],
+        call.position[2] + dz * distance,
+      ]
+      if (room && !contains(room.polygon, position)) continue
+      for (const turn of distance === 0 ? [Math.PI / 2] : [0, Math.PI / 2]) {
+        const found = validateItemPosition({
+          ...call,
+          position,
+          rotationY: (call.rotationY ?? 0) + turn,
+        })
+        if (found.status !== 'invalid' && (!room || contains(room.polygon, found.position)))
+          return {
+            ...found,
+            status: 'adjusted',
+            adjustmentReason: '已在目标区域找到可用位置和方向。',
+          }
+      }
+      if (distance === 0) break
+    }
+  }
+  return initial
+}
+
+function validateItemPosition(call: AddItemToolCall): ValidatedAddItem {
   // Resolve effective level ID: explicit from tool call (validated), fallback to viewer selection.
   // This enables multi-level batch operations where the AI specifies target levels.
   const effectiveLevelId = resolveEffectiveLevelId(call.levelId)
@@ -131,11 +183,13 @@ export function validateAddItem(
         position,
         asset.dimensions ?? [1, 1, 1],
         rotation,
+        undefined,
+        asset,
       )
 
       if (!canPlace.valid && canPlace.conflictIds.length > 0) {
         // Try to auto-offset the position
-        const adjusted = tryAutoOffset(position, asset.dimensions ?? [1, 1, 1], rotation, levelId)
+        const adjusted = tryAutoOffset(position, asset.dimensions ?? [1, 1, 1], rotation, levelId, undefined,asset)
 
         if (adjusted) {
           position = adjusted
@@ -150,6 +204,7 @@ export function validateAddItem(
             position,
             asset.dimensions ?? [1, 1, 1],
             rotation,
+            undefined, asset,
           )
           if (!recheck.valid && recheck.conflictIds.length > 0) {
             // Collision confirmed — item cannot be placed without clipping.
@@ -166,9 +221,9 @@ export function validateAddItem(
               const altStr = alternatives
                 .map((p) => `[${p.map((v) => v.toFixed(1)).join(', ')}]`)
                 .join(' or ')
-              errorMsg += ` Suggested valid positions: ${altStr}. You can retry with one of these positions, or use propose_placement to let the user choose, or use ask_user to let the user specify a custom position.`
+              errorMsg += ` Suggested valid positions: ${altStr}. Try the alternatives within the approved room, or choose a smaller equivalent.`
             } else {
-              errorMsg += ` No valid nearby positions found. The area may be too crowded. Use ask_user to suggest the user remove some items or specify a different area.`
+              errorMsg += ` No valid nearby positions found. The area may be too crowded. Choose a smaller equivalent or rearrange within the approved scope.`
             }
 
             return {
@@ -270,6 +325,7 @@ export function validateAddItem(
           position,
           asset.dimensions ?? [1, 1, 1],
           rotation,
+          undefined, asset,
         )
         if (!postMoveCheck.valid && postMoveCheck.conflictIds.length > 0) {
           const reAdjusted = tryAutoOffset(
@@ -277,6 +333,7 @@ export function validateAddItem(
             asset.dimensions ?? [1, 1, 1],
             rotation,
             levelId,
+            undefined,asset,
           )
           const stillInside =
             reAdjusted &&
@@ -392,12 +449,11 @@ export function validateMoveItem(
         node.asset.dimensions,
         rotation,
         [node.id], // Ignore self
+        node.asset,
       )
 
       if (!canPlace.valid) {
-        const adjusted = tryAutoOffset(position, node.asset.dimensions, rotation, levelId, [
-          node.id,
-        ])
+        const adjusted = tryAutoOffset(position,node.asset.dimensions,rotation,levelId,[node.id],node.asset)
 
         if (adjusted) {
           position = adjusted
@@ -486,11 +542,10 @@ export function validateMoveItem(
           node.asset.dimensions,
           rotation,
           [node.id],
+          node.asset,
         )
         if (!postMoveCheck.valid && postMoveCheck.conflictIds.length > 0) {
-          const reAdjusted = tryAutoOffset(position, node.asset.dimensions, rotation, levelId, [
-            node.id,
-          ])
+          const reAdjusted = tryAutoOffset(position,node.asset.dimensions,rotation,levelId,[node.id],node.asset)
           const stillInside =
             reAdjusted &&
             !checkZoneBoundary(
@@ -666,6 +721,7 @@ export function findAlternativePositions(
   rotation: [number, number, number],
   levelId: string,
   maxResults: number = 2,
+  candidateAsset?:FloorAsset,
 ): [number, number, number][] {
   // 8 directions: cardinal + diagonal (normalized diagonal distance)
   const directions: [number, number][] = [
@@ -696,6 +752,7 @@ export function findAlternativePositions(
         candidate,
         dimensions,
         rotation,
+        undefined,candidateAsset,
       )
       if (!floorCheck.valid) continue
 
@@ -728,6 +785,7 @@ export function tryAutoOffset(
   rotation: [number, number, number],
   levelId: string,
   ignoreIds?: string[],
+  candidateAsset?:FloorAsset,
 ): [number, number, number] | null {
   const result = spatialGridManager.canPlaceOnFloor(
     levelId,
@@ -735,6 +793,7 @@ export function tryAutoOffset(
     dimensions,
     rotation,
     ignoreIds,
+    candidateAsset,
   )
   if (result.valid) return null // No collision
 
@@ -785,6 +844,7 @@ export function tryAutoOffset(
     dimensions,
     rotation,
     ignoreIds,
+    candidateAsset,
   )
   if (verify.valid) return candidate
 

@@ -7,7 +7,7 @@ import { applySceneCameraProjection, sceneCameraAspect, sceneCameraWorldPose } f
 import { motionCameraParentMatrix } from './motion-state'
 import type { RigInputSurface } from './rig-keyboard'
 import { rigPose } from './rig-state'
-import { canNavigateViewfinder, canShowRigViewfinder } from './viewfinder-navigation'
+import { canNavigateViewfinder } from './viewfinder-navigation'
 import { viewportFrameRect } from './viewport-frame'
 
 export function rigViewfinderRect(canvas: HTMLCanvasElement): DOMRect {
@@ -25,13 +25,8 @@ export function rigViewfinderRect(canvas: HTMLCanvasElement): DOMRect {
 export function rigViewfinderSurface(
   node: SceneCameraNode,
   canvas: HTMLCanvasElement,
-  objectMode = false,
 ): RigInputSurface | null {
-  if (
-    !(objectMode ? canShowRigViewfinder : canNavigateViewfinder)(node, canvas) ||
-    !rigPose(node).rig?.native
-  )
-    return null
+  if (!canNavigateViewfinder(node, canvas) || !rigPose(node).rig?.native) return null
   const state = useSceneAnimation.getState()
   const parent =
     (state.open ? motionCameraParentMatrix(node, state.time) : cameraRigParentMatrix(node)) ??

@@ -1,15 +1,18 @@
 import {
   type AnyNode,
+  type AnyNodeId,
   getScaledDimensions,
   type HandleDescriptor,
   type ItemNode as ItemNodeType,
   type NodeDefinition,
 } from '@pascal-app/core'
-import type { FloorplanNodeExtension } from '@pascal-app/editor'
-import { buildItemContextualDimensions, buildItemFloorplan } from './floorplan'
+import { buildItemFloorplan } from './floorplan'
 import { itemFloorplanMoveTarget } from './floorplan-move'
+import { itemResizeAffordance } from './floorplan-resize'
+import { itemRotateAffordance, rotateItemYaw } from './floorplan-rotate'
 import { itemPaint } from './paint'
 import { itemParametrics } from './parametrics'
+import { commitItemScale, uniformItemScale } from './scale'
 import { ItemNode } from './schema'
 
 // The two floor gizmos flank the item at mid-height so they never overlap,
@@ -35,10 +38,7 @@ function itemRotateHandle(): HandleDescriptor<ItemNodeType> {
     shape: 'rotate',
     // Negate the cursor delta to match three.js Y-rotation handedness
     // (positive Ry takes +X → −Z, while atan2(z, x) increases +X → +Z).
-    apply: (initial, delta) => {
-      const [rx, ry, rz] = initial.rotation ?? [0, 0, 0]
-      return { rotation: [rx, ry - delta, rz] }
-    },
+    apply: (initial, delta) => ({ rotation: rotateItemYaw(initial.rotation, delta) }),
     placement: {
       // Past the item's right edge at mid-height, floated in front. The
       // registered item mesh carries position + rotation only (scale lives on
@@ -92,6 +92,39 @@ function itemMoveHandle(): HandleDescriptor<ItemNodeType> {
 // how far to either side of the item they sit.
 const WALL_GIZMO_LIFT = 0.12
 const WALL_SIDE_OFFSET = 0.3
+
+function itemScaleHandle(wallMounted: boolean): HandleDescriptor<ItemNodeType> {
+  const width = (n: ItemNodeType) => Math.abs(getScaledDimensions(n)[0])
+  return {
+    kind: 'linear-resize',
+    axis: 'x',
+    direction: -1,
+    anchor: 'max',
+    faceNormal: wallMounted,
+    cursor: 'ew-resize',
+    portal: 'grandparent',
+    // A block face or named support surface can insert a frame between the item and its host.
+    portalTarget: wallMounted ? undefined : (n) => n.parentId as AnyNodeId | null,
+    visible: (n) => width(n) > 0,
+    currentValue: width,
+    apply: (initial, next) => {
+      const initialWidth = width(initial)
+      // The left grip travels by half the width change as both edges expand about the origin.
+      const relativeChange = (2 * (next - initialWidth)) / initialWidth
+      return { scale: uniformItemScale(initial.scale, relativeChange) }
+    },
+    commit: (initial, patch, scene) => {
+      if (patch.scale) commitItemScale(initial, patch.scale, scene)
+    },
+    placement: {
+      position: (n) => {
+        const x = -width(n) / 2 - GIZMO_SIDE_OFFSET
+        if (wallMounted) return [x, 0, WALL_GIZMO_LIFT]
+        return [x, n.asset.attachTo === 'ceiling' ? -0.08 : 0.08, 0]
+      },
+    },
+  }
+}
 
 // Spin the item flat against the wall — rotation about its local +Z (the wall
 // normal), written to rotation[2]. Sits just past the item's right edge.
@@ -173,12 +206,6 @@ export const itemDefinition: NodeDefinition<typeof ItemNode> = {
   schema: ItemNode,
   category: 'furnish',
   surfaceRole: 'furnishing',
-  extensions: {
-    'pascal:editor/floorplan': {
-      contextualDimensions: buildItemContextualDimensions,
-    } satisfies FloorplanNodeExtension<ItemNodeType>,
-  },
-
   // Defaults shape is cast: the schema requires a fully-typed `asset`
   // field, but in practice items are always created from the catalog
   // (the asset is supplied at placement time). `createNode` re-parses
@@ -279,18 +306,13 @@ export const itemDefinition: NodeDefinition<typeof ItemNode> = {
 
   parametrics: itemParametrics,
 
-  // In-world rotate + move gizmos for selected items.
-  //  - Floor items: world-Y rotate + free floor-plane move cross.
-  //  - Wall items: wall-normal rotate (spin flat against the wall) + a move
-  //    cross constrained to the wall face. Both ride the wall frame.
-  //  - Ceiling items: no gizmos yet (move via the move tool).
   handles: (node) => {
     const attachTo = (node as ItemNodeType).asset.attachTo
     if (attachTo === 'wall' || attachTo === 'wall-side') {
-      return [itemWallRotateHandle(), itemWallMoveHandle()]
+      return [itemWallRotateHandle(), itemWallMoveHandle(), itemScaleHandle(true)]
     }
-    if (attachTo) return []
-    return [itemRotateHandle(), itemMoveHandle()]
+    if (attachTo) return [itemScaleHandle(false)]
+    return [itemRotateHandle(), itemMoveHandle(), itemScaleHandle(false)]
   },
 
   renderer: {
@@ -322,6 +344,7 @@ export const itemDefinition: NodeDefinition<typeof ItemNode> = {
   // Stage C: floor-plan polygon. ctx.resolve walks the parent chain
   // (wall / nested item / level) to compute the world-space transform.
   floorplan: buildItemFloorplan,
+  floorplanAffordances: { 'item-resize': itemResizeAffordance, 'item-rotate': itemRotateAffordance },
   // 2D move-on-floorplan handler. Branches on `asset.attachTo`:
   // wall items snap to walls (like door / window), ceiling items
   // snap to ceiling polygons, floor items snap to slabs. attachTo

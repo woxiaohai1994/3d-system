@@ -12,7 +12,8 @@ import {
   roofFacePointToSegment,
   useLiveTransforms,
 } from '@pascal-app/core'
-import { formatLinearMeasurement, readFloorplanMetricNotationOverride } from '@pascal-app/editor'
+import type { ItemResizePayload } from './floorplan-resize'
+import type { ItemRotationPayload } from './floorplan-rotate'
 import { restingNodePlanFrame } from '../shared/resting-surface-plan'
 
 /**
@@ -208,58 +209,6 @@ export function resolveItemTransform(
   return result
 }
 
-export function buildItemContextualDimensions(
-  node: ItemNode,
-  ctx: GeometryContext,
-): FloorplanGeometry | null {
-  const transform = resolveItemTransform(node, ctx)
-  if (!transform) return null
-  const [width, , depth] = getScaledDimensions(node)
-  if (width <= 1e-6 || depth <= 1e-6) return null
-
-  const centerLocalZ = node.asset.attachTo === 'wall-side' ? depth / 2 : 0
-  const [centerOffsetX, centerOffsetY] = rotateVec(0, centerLocalZ, transform.rotation)
-  const cx = transform.x + centerOffsetX
-  const cy = transform.y + centerOffsetY
-  const halfWidth = width / 2
-  const halfDepth = depth / 2
-  const point = (x: number, y: number): FloorplanPoint => {
-    const [rx, ry] = rotateVec(x, y, transform.rotation)
-    return [cx + rx, cy + ry]
-  }
-  const widthNormal = rotateVec(0, -1, transform.rotation)
-  const depthNormal = rotateVec(1, 0, transform.rotation)
-  const unit = ctx.viewState?.unit ?? 'metric'
-  const metricNotation = readFloorplanMetricNotationOverride(ctx) ?? 'meters'
-  const stroke = ctx.viewState?.palette?.selectedStroke ?? '#2563eb'
-
-  return {
-    kind: 'group',
-    children: [
-      {
-        kind: 'dimension',
-        start: point(-halfWidth, -halfDepth),
-        end: point(halfWidth, -halfDepth),
-        offsetNormal: widthNormal,
-        offsetDistance: 0.28,
-        extensionOvershoot: 0.08,
-        text: formatLinearMeasurement(width, unit, metricNotation),
-        stroke,
-      },
-      {
-        kind: 'dimension',
-        start: point(halfWidth, -halfDepth),
-        end: point(halfWidth, halfDepth),
-        offsetNormal: depthNormal,
-        offsetDistance: 0.28,
-        extensionOvershoot: 0.08,
-        text: formatLinearMeasurement(depth, unit, metricNotation),
-        stroke,
-      },
-    ],
-  }
-}
-
 export function buildItemFloorplan(node: ItemNode, ctx: GeometryContext): FloorplanGeometry | null {
   const transform = resolveItemTransform(node, ctx)
   if (!transform) return null
@@ -326,6 +275,7 @@ export function buildItemFloorplan(node: ItemNode, ctx: GeometryContext): Floorp
     children.push({
       kind: 'image',
       url: floorPlanUrl,
+      fitVisiblePixels: true,
       center: [cx, cy],
       width,
       height: depth,
@@ -353,6 +303,28 @@ export function buildItemFloorplan(node: ItemNode, ctx: GeometryContext): Floorp
   // already moving: during a move the dot sits under the cursor, so a release
   // over it would re-arm the move (and re-enter edit) instead of committing.
   if (isSelected && !isMoving) {
+    const front = halfD + centerLocalZ
+    const reach = Math.hypot(halfW, front)
+    const axis = rotateVec(halfW / reach, front / reach, transform.rotation)
+    children.push({
+      kind: 'move-arrow',
+      point: [transform.x + axis[0] * (reach + 0.12), transform.y + axis[1] * (reach + 0.12)],
+      angle: Math.atan2(axis[1], axis[0]),
+      affordance: 'item-resize',
+      payload: { axis, reach } satisfies ItemResizePayload,
+    })
+    if (node.asset.attachTo !== 'wall' && node.asset.attachTo !== 'wall-side') {
+      const [dx, dz] = rotateVec(halfW + 0.22, -halfD - 0.22, transform.rotation)
+      const pivot: FloorplanPoint = [cx, cy]
+      children.push({
+        kind: 'rotate-arrow',
+        point: [cx + dx, cy + dz],
+        angle: Math.atan2(dz, dx),
+        affordance: 'item-rotate',
+        pivot,
+        payload: { center: pivot, initialHeading: transform.rotation } satisfies ItemRotationPayload,
+      })
+    }
     children.push({
       kind: 'move-handle',
       point: [cx, cy],

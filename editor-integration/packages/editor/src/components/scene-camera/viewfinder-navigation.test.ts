@@ -18,13 +18,11 @@ import { bindRigKeyboard, type RigGesture } from './rig-keyboard'
 import { rigSelectionTransform } from './rig-selection-transform'
 import { rigPose, rigSnapshot, selectRigControl, useRigEditor } from './rig-state'
 import { rigViewfinderRect, rigViewfinderSurface } from './rig-viewfinder-surface'
-import { registerRigViewfinderOverlay } from './rig-viewfinder-target'
 import { registerRigWidgetDrag } from './rig-widget-drag'
 import { useCameraStudio } from './store'
 import {
   bindViewfinderWheel,
   canNavigateViewfinder,
-  canShowRigViewfinder,
   startViewfinderNavigation,
 } from './viewfinder-navigation'
 import { createFreeViewfinderEdit } from './viewfinder-navigation-math'
@@ -149,38 +147,6 @@ function wheel(f: ReturnType<typeof setup>) {
   Object.assign(e, { clientX: 400, clientY: 230, deltaY: -60, deltaMode: 0 })
   f.canvas.dispatchEvent(e)
   return e
-}
-
-function delayedOverlay(f: ReturnType<typeof setup>) {
-  const requests: {
-    x: number
-    y: number
-    nearest: boolean | undefined
-    signal: AbortSignal | undefined
-    promise: Promise<string | null>
-    resolve: (hit: string | null) => void
-  }[] = []
-  cleanup.push(
-    registerRigViewfinderOverlay(f.canvas, {
-      nodeId: f.node.id,
-      canvas: f.canvas,
-      pick: (x, y, nearest, signal) => {
-        let resolve!: (hit: string | null) => void
-        const promise = new Promise<string | null>((complete) => {
-          resolve = complete
-        })
-        requests.push({ x, y, nearest, signal, promise, resolve })
-        return promise
-      },
-    }),
-  )
-  return requests
-}
-
-async function returnPick(request: ReturnType<typeof delayedOverlay>[number], hit: string | null) {
-  request.resolve(hit)
-  await request.promise
-  await Promise.resolve()
 }
 
 for (const button of [0, 1, 2])
@@ -406,316 +372,34 @@ test('source input rectangle excludes letterbox margins', () => {
   expect(rigViewfinderRect(f.canvas)).toMatchObject({ left: 40, top: 190, width: 640, height: 360 })
 })
 
-test('delayed viewfinder hit starts the retained Aim move while the pointer remains down', async () => {
-  const f = setup('dolly'),
-    h = bindSource(f, ['Aim'], 'translate'),
-    before = rigPose(f.node).rig!,
-    requests = delayedOverlay(f)
-  expect(press(f)).not.toBeNull()
-  expect(requests).toHaveLength(1)
-  expect(requests[0]).toMatchObject({ x: 0.5625, y: 0.5 })
-  expect(useViewer.getState().inputDragging).toBe(true)
-  event('pointermove')
-  expect(h.gesture).toBeNull()
-  expect(h.result).toEqual(before)
-  await returnPick(requests[0]!, 'Aim')
-  expect(h.gesture?.mode).toBe('translate')
-  expect(h.result.native!.bones.Aim).not.toEqual(before.native!.bones.Aim)
-  expect(h.result.native!.bones.Camera).toEqual(before.native!.bones.Camera)
-  expect(h.commits).toBe(0)
-  expect(useViewer.getState().inputDragging).toBe(true)
-  event('pointerup')
-  expect(h.commits).toBe(1)
-  expect(h.gesture).toBeNull()
-  expect(useViewer.getState().inputDragging).toBe(false)
-})
-
-for (const mode of ['translate', 'rotate', 'scale'] as const)
-  test(`delayed viewfinder ${mode} transfers move and release without another pointer event`, async () => {
-    const f = setup('dolly'),
-      h = bindSource(f, ['Aim'], mode),
-      before = rigPose(f.node).rig!,
-      requests = delayedOverlay(f)
-    press(f)
-    event('pointermove')
-    event('pointerup')
-    expect(h.commits).toBe(0)
-    expect(h.result).toEqual(before)
-    expect(useViewer.getState().inputDragging).toBe(true)
-    await returnPick(requests[0]!, 'Aim')
-    expect(h.result.native!.bones.Aim).not.toEqual(before.native!.bones.Aim)
-    expect(h.result.native!.bones.Camera).toEqual(before.native!.bones.Camera)
-    expect(h.commits).toBe(1)
-    expect(h.gesture).toBeNull()
-    expect(h.controls.camera).toBe(h.observer)
-    expect(h.controls.getMode()).toBe(mode)
-    expect(useRigEditor.getState()).toMatchObject({
-      control: 'Aim',
-      mode,
-      selectedControls: ['Aim'],
-    })
-    expect(useViewer.getState().inputDragging).toBe(false)
-    event('pointerup')
-    expect(h.commits).toBe(1)
-  })
-
-test('released GPU hit waits for the newly selected Aim controller before committing', async () => {
-  const f = setup('dolly'),
-    camera = bindSource(f, ['Camera'], 'translate'),
-    before = rigPose(f.node).rig!,
-    requests = delayedOverlay(f)
-  press(f)
-  event('pointermove')
-  event('pointerup')
-  await returnPick(requests[0]!, 'Aim')
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: ['Aim'] })
-  expect(camera.result).toEqual(before)
-  expect(camera.commits).toBe(0)
-  expect(useViewer.getState().inputDragging).toBe(true)
-  const aim = bindSource(f, ['Aim'], 'translate')
-  expect(aim.result.native!.bones.Aim).not.toEqual(before.native!.bones.Aim)
-  expect(aim.result.native!.bones.Camera).toEqual(before.native!.bones.Camera)
-  expect(aim.commits).toBe(1)
-  expect(aim.gesture).toBeNull()
-  expect(useViewer.getState().inputDragging).toBe(false)
-})
-
-test('delayed GPU miss keeps the selected Aim tool and retained drag sequence', async () => {
-  const f = setup('dolly'),
-    h = bindSource(f, ['Aim'], 'translate'),
-    before = rigPose(f.node).rig!,
-    requests = delayedOverlay(f)
-  press(f)
-  event('pointermove')
-  event('pointerup')
-  await returnPick(requests[0]!, null)
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: ['Aim'] })
-  expect(h.result.native!.bones.Aim).not.toEqual(before.native!.bones.Aim)
-  expect(h.result.native!.bones.Camera).toEqual(before.native!.bones.Camera)
-  expect(h.commits).toBe(1)
-  expect(useViewer.getState().inputDragging).toBe(false)
-})
-
-for (const end of ['Escape', 'minimize', 'collapse', 'lock', 'Object mode'] as const)
-  test(`pending viewfinder GPU ${end} cancels immediately and ignores a released late hit`, async () => {
-    const f = setup('dolly')
-    if (end === 'collapse') {
-      useSceneAnimation.setState({ open: true, cameraId: f.node.id, workspace: 'shot', time: 0 })
-      useCameraStudio.setState({
-        open: false,
-        viewfinderId: f.node.id,
-        viewfinderCanvas: f.canvas,
-        viewfinderCollapsed: false,
-      })
-    }
-    const h = bindSource(f, ['Camera'], 'translate'),
-      before = rigPose(f.node).rig!,
-      requests = delayedOverlay(f)
-    expect(press(f)).not.toBeNull()
-    event('pointermove')
-    event('pointerup')
-    if (end === 'Escape') event('keydown', { key: 'Escape' })
-    else if (end === 'minimize') useCameraStudio.setState({ minimized: true })
-    else if (end === 'collapse') useCameraStudio.setState({ viewfinderCollapsed: true })
-    else if (end === 'Object mode') useRigEditor.setState({ poseCameraId: null })
-    else useSceneAnimation.setState({ lockedIds: [f.node.id] })
-    expect(requests[0]!.signal!.aborted).toBe(true)
-    expect(useViewer.getState().inputDragging).toBe(false)
-    expect(useInteractionScope.getState().scope.kind).toBe('idle')
-    await returnPick(requests[0]!, 'Aim')
-    expect(useRigEditor.getState()).toMatchObject({
-      control: 'Camera',
-      selectedControls: ['Camera'],
-    })
-    expect(h.result).toEqual(before)
-    expect(h.gesture).toBeNull()
-    expect(h.commits).toBe(0)
-    expect(useScene.temporal.getState().pastStates).toHaveLength(0)
-  })
-
-test('older viewfinder GPU result cannot replace the selection from a newer pointer down', async () => {
-  const f = setup('dolly'),
-    requests = delayedOverlay(f)
-  useRigEditor.setState({
-    control: 'Root',
-    selectionCameraId: f.node.id,
-    selectedControls: ['Root'],
-  })
-  press(f)
-  event('pointerdown', { clientX: 400, clientY: 230 })
-  expect(requests[0]!.signal!.aborted).toBe(true)
-  expect(press(f)).not.toBeNull()
-  expect(requests).toHaveLength(2)
-  event('pointerup', { clientX: 400, clientY: 230 })
-  await returnPick(requests[1]!, 'Aim')
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: ['Aim'] })
-  expect(useViewer.getState().inputDragging).toBe(false)
-  await returnPick(requests[0]!, 'Camera')
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: ['Aim'] })
-  expect(useViewer.getState().inputDragging).toBe(false)
-})
-
-test('pending viewfinder GPU result cannot replace a newer control-panel selection', async () => {
-  const f = setup('dolly'),
-    requests = delayedOverlay(f),
-    names = rigSnapshot(f.node)!.widgets.map((widget) => widget.name)
-  useRigEditor.setState({
-    control: 'Root',
-    selectionCameraId: f.node.id,
-    selectedControls: ['Root'],
-  })
-  press(f)
-  event('pointerup', { clientX: 400, clientY: 230 })
-  selectRigControl(f.node.id, names, 'Camera')
-  await returnPick(requests[0]!, 'Aim')
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Camera', selectedControls: ['Camera'] })
-  expect(useViewer.getState().inputDragging).toBe(false)
-})
-
-for (const mode of ['rotate', 'scale'] as const)
-  test(`Camera ${mode} at the preview optical origin keeps finite source channels`, async () => {
-    const f = setup('dolly'),
-      h = bindSource(f, ['Camera'], mode)
-    press(f)
-    await Promise.resolve()
-    event('pointermove')
-    expect(h.gesture?.mode).toBe(mode)
-    const value = h.result.native!.bones.Camera!
-    expect([...value.location, ...value.rotation, ...value.scale].every(Number.isFinite)).toBe(true)
-    event('keydown', { key: 'Escape' })
-    expect(h.result).toEqual(rigPose(f.node).rig!)
-  })
-
-test('native blank click without a published pick clears bone selection and retains the rig object', async () => {
+test('clicking the clean viewfinder preserves the pose control selected in the main scene', () => {
   const f = setup('dolly'),
     h = bindSource(f, ['Aim'], 'translate')
   expect(press(f)).not.toBeNull()
-  event('pointermove', { clientX: 402, clientY: 230 })
-  event('pointerup', { clientX: 402, clientY: 230 })
-  await Promise.resolve()
-  expect(useRigEditor.getState()).toMatchObject({
-    control: 'Aim',
-    selectionCameraId: f.node.id,
-    selectedControls: [],
-  })
-  expect(useViewer.getState().selection.selectedIds).toEqual([f.node.id])
+  event('pointerup', { clientX: 400, clientY: 230 })
+  expect(useRigEditor.getState().selectedControls).toEqual(['Aim'])
   expect(useViewer.getState().inputDragging).toBe(false)
   expect(h.commits).toBe(0)
 })
 
-test('native blank drag without a published pick retains selected Aim and applies the source gesture', async () => {
+test('viewfinder cannot start a pose drag before a control is selected', () => {
+  const f = setup('dolly')
+  useRigEditor.setState({ selectionCameraId: f.node.id, selectedControls: [] })
+  expect(press(f)).toBeNull()
+  expect(useViewer.getState().inputDragging).toBe(false)
+})
+
+test('closing the viewfinder cancels a pending pose drag before it moves a control', () => {
   const f = setup('dolly'),
-    h = bindSource(f, ['Aim'], 'translate'),
-    before = rigPose(f.node).rig!
-  press(f)
+    h = bindSource(f, ['Aim'], 'translate')
+  expect(press(f)).not.toBeNull()
+  useCameraStudio.setState({ minimized: true })
   event('pointermove')
   event('pointerup')
-  await Promise.resolve()
-  expect(h.result.native!.bones.Aim).not.toEqual(before.native!.bones.Aim)
-  expect(h.result.native!.bones.Camera).toEqual(before.native!.bones.Camera)
-  expect(h.commits).toBe(1)
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: ['Aim'] })
-  expect(useViewer.getState().selection.selectedIds).toEqual([f.node.id])
-})
-
-for (const published of [false, true])
-  test(`native Shift blank ${published ? 'GPU miss' : 'fallback'} preserves selection without transforming`, async () => {
-    const f = setup('dolly'),
-      h = bindSource(f, ['Aim'], 'translate'),
-      before = rigPose(f.node).rig!,
-      requests = published ? delayedOverlay(f) : null
-    press(f, 0, { shiftKey: true })
-    event('pointermove', { shiftKey: true })
-    event('pointerup', { shiftKey: true })
-    if (requests) await returnPick(requests[0]!, null)
-    else await Promise.resolve()
-    expect(h.result).toEqual(before)
-    expect(h.commits).toBe(0)
-    expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: ['Aim'] })
-    expect(useViewer.getState().inputDragging).toBe(false)
-  })
-
-test('native delayed blank click clears only bones and its browser click cannot deselect the rig', async () => {
-  const f = setup('dolly'),
-    h = bindSource(f, ['Aim'], 'translate'),
-    requests = delayedOverlay(f)
-  let ordinaryClicks = 0
-  f.canvas.addEventListener('click', () => {
-    ordinaryClicks++
-    useViewer.getState().setSelection({ selectedIds: [] })
-  })
-  press(f)
-  event('pointerup', { clientX: 400, clientY: 230 })
-  await returnPick(requests[0]!, null)
-  expect(useRigEditor.getState()).toMatchObject({ control: 'Aim', selectedControls: [] })
-  const click = Object.assign(new Event('click', { cancelable: true }), { button: 0, detail: 1 })
-  f.canvas.dispatchEvent(click)
-  expect(click.defaultPrevented).toBe(true)
-  expect(ordinaryClicks).toBe(0)
-  expect(useViewer.getState().selection.selectedIds).toEqual([f.node.id])
+  expect(useRigEditor.getState().selectedControls).toEqual(['Aim'])
+  expect(useViewer.getState().inputDragging).toBe(false)
+  expect(h.gesture).toBeNull()
   expect(h.commits).toBe(0)
-})
-
-for (const change of ['mode', 'pivot'] as const)
-  test(`native ${change} change cancels pending GPU selection and preserves the newer panel state`, async () => {
-    const f = setup('dolly'),
-      h = bindSource(f, ['Camera'], 'translate'),
-      requests = delayedOverlay(f),
-      before = rigPose(f.node).rig!
-    press(f)
-    event('pointermove')
-    event('pointerup')
-    if (change === 'mode') useRigEditor.setState({ mode: 'rotate' })
-    else useRigEditor.setState({ pivot: 'CURSOR' })
-    expect(requests[0]!.signal!.aborted).toBe(true)
-    expect(useViewer.getState().inputDragging).toBe(false)
-    await returnPick(requests[0]!, 'Aim')
-    expect(useRigEditor.getState()).toMatchObject({
-      control: 'Camera',
-      selectedControls: ['Camera'],
-      ...(change === 'mode' ? { mode: 'rotate' } : { pivot: 'CURSOR' }),
-    })
-    expect(h.result).toEqual(before)
-    expect(h.commits).toBe(0)
-  })
-
-for (const invalid of ['studio ready', 'focus picking', 'object edit'] as const)
-  test(`${invalid} invalidation promptly disposes native preview pending input`, async () => {
-    const f = setup('dolly'),
-      h = bindSource(f, ['Camera'], 'translate'),
-      requests = delayedOverlay(f)
-    press(f)
-    if (invalid === 'studio ready') useCameraStudio.setState({ ready: false })
-    else if (invalid === 'focus picking') useCameraStudio.setState({ pickingFocus: true })
-    else useObjectMotion.setState({ nodeId: f.node.id })
-    expect(requests[0]!.signal!.aborted).toBe(true)
-    expect(useViewer.getState().inputDragging).toBe(false)
-    await returnPick(requests[0]!, 'Aim')
-    expect(useRigEditor.getState().control).toBe('Camera')
-    expect(h.commits).toBe(0)
-  })
-
-test('native GPU coordinates use the shown frame inside horizontal letterbox margins', async () => {
-  const f = setup('dolly'),
-    requests = delayedOverlay(f)
-  f.canvas.getBoundingClientRect = () => ({ left: 40, top: 50, width: 800, height: 360 }) as DOMRect
-  expect(
-    startViewfinderNavigation(
-      f.node,
-      f.canvas,
-      Object.assign(new Event('pointerdown'), {
-        button: 0,
-        pointerId: 1,
-        clientX: 80,
-        clientY: 230,
-      }) as PointerEvent,
-    ),
-  ).toBeNull()
-  expect(requests).toHaveLength(0)
-  press(f)
-  expect(requests[0]).toMatchObject({ x: 0.4375, y: 0.5 })
-  event('pointerup', { clientX: 400, clientY: 230 })
-  await returnPick(requests[0]!, null)
 })
 
 test('Object rig navigation accepts the ordinary canvas without source hit targets or pose selection', () => {
@@ -726,7 +410,6 @@ test('Object rig navigation accepts the ordinary canvas without source hit targe
     selectedControls: [],
     selectionCameraId: f.node.id,
   })
-  expect(canShowRigViewfinder(f.node, f.canvas)).toBe(true)
   expect(canNavigateViewfinder(f.node, f.canvas)).toBe(true)
   const first = press(f)
   expect(first).not.toBeNull()
@@ -764,17 +447,6 @@ for (const type of ['dolly', 'crane', '2d'] as const)
         mode: 'scale',
       })
       useCameraStudio.setState({ transformMode: 'rotate' })
-      let picks = 0
-      cleanup.push(
-        registerRigViewfinderOverlay(f.canvas, {
-          nodeId: f.node.id,
-          canvas: f.canvas,
-          pick: async () => {
-            picks++
-            return 'Camera'
-          },
-        }),
-      )
       expect(press(f, button)).not.toBeNull()
       event('pointermove')
       const preview = useLiveNodeOverrides.getState().get(f.node.id)?.rig as SceneCameraNode['rig']
@@ -796,7 +468,6 @@ for (const type of ['dolly', 'crane', '2d'] as const)
         control: 'Aim',
         mode: 'scale',
       })
-      expect(picks).toBe(0)
       const observed: (number[] | undefined)[] = [],
         sample = () => {
           const current = useScene.getState().nodes[f.node.id] as SceneCameraNode

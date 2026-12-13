@@ -1,3 +1,4 @@
+import { sceneNode, lightsIn } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   BuildingNode,
@@ -16,7 +17,7 @@ import { nodeSceneFrame, transformPoint } from '@pascal-app/core/procedural-item
 import { Matrix4, Vector3 } from 'three'
 import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
 import { commitLight, updateLight } from '../../../string-lights-plugin/src/commands'
-import { StringLightNode, isStringLight } from '../../../string-lights-plugin/src/schema'
+import { StringLightNode } from '../../../string-lights-plugin/src/schema'
 import {
   planLightContext,
   lightPlanDependencies,
@@ -88,7 +89,7 @@ afterEach(() => {
   globalThis.cancelAnimationFrame = caf
 })
 function current() {
-  return useScene.getState().nodes[light.id] as unknown as StringLightNode
+  return sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
 }
 function resolved(
   node = current(),
@@ -110,7 +111,9 @@ function world(
 }
 function close(actual: Vector3[], expected: Vector3[]) {
   expect(actual).toHaveLength(expected.length)
-  actual.forEach((point, i) => expect(point.distanceTo(expected[i]!)).toBeLessThan(1e-6))
+  actual.forEach((point, i) => {
+    expect(point.distanceTo(expected[i]!)).toBeLessThan(1e-6)
+  })
 }
 
 test('scatter follows transformed and nonuniformly scaled hosts with fixed bulb geometry, colors and one undo', () => {
@@ -191,9 +194,9 @@ test('pure plan, live overrides and native whole-light moves resolve the same at
     sceneNodes: useScene.getState().nodes,
   } as never) as { children: Array<{ cx: number; cy: number }> }
   const bulbs = makeLayout(resolved(node)).bulbs
-  plan.children.forEach((circle, i) =>
-    expect([circle.cx, circle.cy]).toEqual([bulbs[i]!.position[0], bulbs[i]!.position[2]]),
-  )
+  plan.children.forEach((circle, i) => {
+    expect([circle.cx, circle.cy]).toEqual([bulbs[i]!.position[0], bulbs[i]!.position[2]])
+  })
   updateLight(light.id, { colors: ['#00ff00'] })
   expect(current().scatterAttachment).toEqual(node.scatterAttachment)
   expect(current().scatterFrame).toEqual(node.scatterFrame)
@@ -203,23 +206,28 @@ test('copy remaps point-set hosts, isolates copies, and cross-container single c
   useScene.getState().updateNode(host.id, { position: [6, 0, 2] })
   const before = useScene.getState().nodes
   const copies = cloneNodesInto(Object.values(before), { rootId: building.id }).nodes
-  const copy = copies.find(isStringLight)!
+  const copy = lightsIn(copies)[0]!
   const copiedHost = copies.find((node) => node.type === 'item')!
   expect(copy.scatterAttachment!.nodeId).toBe(copiedHost.id)
   expect(
     copy.scatterAttachment!.points.every((point) => point.attachment!.nodeId === copiedHost.id),
   ).toBe(true)
-  const combined = { ...before, ...Object.fromEntries(copies.map((node) => [node.id, node])) }
+  const combined: Record<string, AnyNode> = {
+    ...before,
+    ...Object.fromEntries(copies.map((node) => [node.id, node])),
+  }
   close(world(copy, combined), world())
   combined[copiedHost.id] = { ...copiedHost, position: [10, 0, 2] } as AnyNode
   expect(world(copy, combined)[0]!.distanceTo(world()[0]!)).toBeCloseTo(4)
   close(world(light, combined), world())
   const upper = LevelNode.parse({ level: 2 })
-  const isolated = cloneNodesInto(
-    [light as unknown as AnyNode],
-    { rootId: light.id as never, parentId: upper.id },
-    before,
-  ).nodes.find(isStringLight)!
+  const isolated = lightsIn(
+    cloneNodesInto(
+      [light as unknown as AnyNode],
+      { rootId: light.id as never, parentId: upper.id },
+      before,
+    ).nodes,
+  )[0]!
   expect(isolated.scatterAttachment).toBeNull()
   expect(isolated.scatterFrame).toEqual(resolved().scatterFrame)
   expect(isolated.surfaceTargets).toEqual([])
@@ -254,7 +262,7 @@ test('the actual renderer follows preview frames, cancels cleanly, and agrees wi
     .makeBasis(...(parent.axes.map((p) => new Vector3(...p)) as [Vector3, Vector3, Vector3]))
     .setPosition(new Vector3(...parent.position))
   function Probe() {
-    const node = useScene((s) => s.nodes[light.id]) as unknown as StringLightNode
+    const node = useScene((s) => sceneNode(s.nodes, light.id)) as unknown as StringLightNode
     return createElement(
       'group',
       { matrixAutoUpdate: false, matrix },
@@ -332,7 +340,9 @@ test('the actual renderer follows preview frames, cancels cleanly, and agrees wi
     await renderer.unmount()
     globals.IS_REACT_ACT_ENVIRONMENT = savedAct
     sceneRegistry.nodes.clear()
-    objects.forEach((object, id) => sceneRegistry.nodes.set(id, object))
+    objects.forEach((object, id) => {
+      sceneRegistry.nodes.set(id, object)
+    })
   }
 })
 

@@ -5,6 +5,7 @@ import {
   resolveAutoZonePolygon,
   type ZoneNode,
 } from '@pascal-app/core'
+import { localizedRoomName, type Locale } from '@pascal-app/editor/i18n'
 import { floorplanGeometryMetadata, readFloorplanContext } from '@pascal-app/editor'
 import {
   type ConstructionLengthProfile,
@@ -33,8 +34,8 @@ export function buildZoneFloorplan(node: ZoneNode, ctx: GeometryContext): Floorp
 
   const points: FloorplanPoint[] = ring.map(([x, z]) => [x, z] as FloorplanPoint)
   const unit = owningUnitForZone(node, ctx.resolve)
-  const tintColor = unit?.color ?? node.color
-  const stroke = node.color
+  const stroke = node.color ?? '#3b82f6'
+  const tintColor = unit?.color ?? stroke
   const focusOpacity =
     view?.focusedUnitId && !view.focusedUnitMemberIds?.includes(node.id) ? 0.35 : 1
   const isRoom = node.spaceRole === 'room'
@@ -102,7 +103,8 @@ export function buildZoneFloorplan(node: ZoneNode, ctx: GeometryContext): Floorp
   // consistent. Centered on the polygon's area-weighted centroid; the
   // bbox-center fallback handles degenerate rings without throwing.
   const [cx, cy] = polygonCentroid(ring)
-  const name = node.name?.trim()
+  const locale = floorplanContext.locale ?? 'en'
+  const name = localizedRoomName(locale, node.name?.trim() ?? '')
   if (isRoom) {
     children.push(
       ...buildRoomLabels(
@@ -113,6 +115,7 @@ export function buildZoneFloorplan(node: ZoneNode, ctx: GeometryContext): Floorp
         floorplanContext.purpose === 'document' ? 'document' : 'editor',
         floorplanContext.metricNotation,
         stroke,
+        locale,
         unit?.name,
       ),
     )
@@ -138,7 +141,7 @@ export function buildZoneFloorplan(node: ZoneNode, ctx: GeometryContext): Floorp
         // (0.2 plan metres ≈ readable at typical building zooms).
         fontSize: line.fontSize,
         fill: '#ffffff',
-        stroke: node.color,
+        stroke,
         strokeWidth: line.fontSize * 0.35,
         paintOrder: 'stroke',
         fontFamily: 'system-ui, -apple-system, sans-serif',
@@ -169,10 +172,11 @@ function buildRoomLabels(
   profile: ConstructionLengthProfile,
   metricNotation: 'meters' | 'millimeters',
   color: string,
+  locale: Locale,
   unitName?: string,
 ): FloorplanGeometry[] {
   const lines: Array<{ text: string; fontSize: number; fontWeight: number }> = []
-  const name = node.name.trim()
+  const name = localizedRoomName(locale, node.name?.trim() ?? '')
   if (name) lines.push({ text: name, fontSize: ROOM_NAME_FONT_SIZE, fontWeight: 700 })
   if (unitName?.trim()) {
     lines.push({ text: unitName.trim(), fontSize: ROOM_NUMBER_FONT_SIZE, fontWeight: 600 })
@@ -182,16 +186,16 @@ function buildRoomLabels(
   }
 
   const finishes = [
-    node.floorFinish ? `FL: ${node.floorFinish}` : '',
-    node.wallFinish ? `WL: ${node.wallFinish}` : '',
-    node.ceilingFinish ? `CL: ${node.ceilingFinish}` : '',
+    node.floorFinish ? `${locale === 'zh-CN' ? '地面饰面：' : 'FL: '}${node.floorFinish}` : '',
+    node.wallFinish ? `${locale === 'zh-CN' ? '墙面饰面：' : 'WL: '}${node.wallFinish}` : '',
+    node.ceilingFinish ? `${locale === 'zh-CN' ? '顶棚饰面：' : 'CL: '}${node.ceilingFinish}` : '',
   ].filter(Boolean)
   if (finishes.length > 0) {
     lines.push({ text: finishes.join(' · '), fontSize: ROOM_DETAIL_FONT_SIZE, fontWeight: 500 })
   }
 
   const roomDetails = [
-    `CH: ${formatConstructionLength(node.ceilingHeight, unit, profile, { metricNotation })}`,
+    `${locale === 'zh-CN' ? '净高：' : 'CH: '}${formatConstructionLength(node.ceilingHeight ?? 2.7, unit, profile, { metricNotation })}`,
   ]
   if (node.occupancy) roomDetails.push(node.occupancy)
   lines.push({ text: roomDetails.join(' · '), fontSize: ROOM_DETAIL_FONT_SIZE, fontWeight: 500 })

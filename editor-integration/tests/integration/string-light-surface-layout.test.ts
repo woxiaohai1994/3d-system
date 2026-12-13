@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   ItemNode,
@@ -81,7 +82,9 @@ afterEach(() => {
   useScene.temporal.getState().clear()
   useScene.setState(saved)
   sceneRegistry.nodes.clear()
-  registered.forEach((value, id) => sceneRegistry.nodes.set(id, value))
+  registered.forEach((value, id) => {
+    sceneRegistry.nodes.set(id, value)
+  })
   restore()
   globalThis.requestAnimationFrame = raf
   globalThis.cancelAnimationFrame = cancelRaf
@@ -98,7 +101,7 @@ test('surface wrap previews read-only, commits once and preserves product facts 
   expect(result.collisions).toBe(0)
   expect(result.patch.anchors).toHaveLength(result.samples.length)
   useLiveNodeOverrides.getState().set(light.id, result.patch)
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   useLiveNodeOverrides.getState().clear(light.id)
   const next = updateLight(light.id, result.patch)
@@ -118,9 +121,9 @@ test('surface wrap previews read-only, commits once and preserves product facts 
     ).toBeLessThan(1e-6)
   })
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useScene.temporal.getState().redo()
-  expect(useScene.getState().nodes[light.id]).toEqual(next as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(next as never)
 })
 
 test('wrapped supports follow host translation, rotation and scaling inside a transformed parent', () => {
@@ -218,7 +221,7 @@ test('quick surface following attaches every support, preserves product facts an
   expect(action.disabled).toBe(false)
   action.run({ node: light } as never)
   expect(useLightDraft.getState().error).toBe('')
-  const followed = useScene.getState().nodes[light.id] as unknown as StringLightNode
+  const followed = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
   expect(followed.points.length).toBeGreaterThan(3)
   expect(followed.anchors).toHaveLength(followed.points.length)
   expect(followed.points.every((p) => p[1] > 1.04)).toBe(true)
@@ -236,7 +239,7 @@ test('quick surface following attaches every support, preserves product facts an
   ])
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   model.clear()
   const first = new Mesh(new BoxGeometry(0.2, 2, 0.2), new MeshBasicMaterial())
   first.position.set(-1, 0, -1)
@@ -246,7 +249,7 @@ test('quick surface following attaches every support, preserves product facts an
   action.run({ node: light } as never)
   expect(useLightDraft.getState().error).not.toBe('')
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useLightDraft.setState({ error: '' })
 })
 
@@ -271,7 +274,7 @@ test('quick styles wrap selected A-B supports, preserve product facts and undo i
     expect(action.history).toBe('single')
     action.run({ node } as never)
     expect(useLightDraft.getState().error).toBe('')
-    return useScene.getState().nodes[light.id] as unknown as StringLightNode
+    return sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
   }
   const wrapped = run(light, 'wrap')
   expect(wrapped.points.length).toBeGreaterThan(100)
@@ -284,7 +287,7 @@ test('quick styles wrap selected A-B supports, preserve product facts and undo i
   ])
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useScene.temporal.getState().redo()
   const straight = run(wrapped, 'straight')
   expect(straight.points).toHaveLength(2)
@@ -299,7 +302,7 @@ test('quick styles wrap selected A-B supports, preserve product facts and undo i
     .run({ node: sagged } as never)
   expect(useLightDraft.getState().error).not.toBe('')
   expect(useScene.temporal.getState().pastStates).toHaveLength(past)
-  expect(useScene.getState().nodes[light.id]).toEqual(sagged as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(sagged as never)
   useLightDraft.setState({ error: '' })
 })
 
@@ -332,7 +335,7 @@ test('free drawing reuses snapped support hosts for quick wrapping without a tar
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   wrap.run({ node: light } as never)
   expect(useLightDraft.getState().error).toBe('')
-  const wrapped = useScene.getState().nodes[light.id] as unknown as StringLightNode
+  const wrapped = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
   expect(wrapped.surfaceTargets).toEqual([host.id])
   expect(wrapped.points.length).toBeGreaterThan(100)
   expect(wrapped.anchors.every((anchor) => anchor.nodeId === host.id)).toBe(true)
@@ -343,7 +346,7 @@ test('free drawing reuses snapped support hosts for quick wrapping without a tar
   ])
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
 })
 
 test('automatic quick targets preserve explicit restrictions and do not guess a wrap host', () => {
@@ -397,7 +400,7 @@ test('unresolved bulb volume collisions reject quick application without changin
     .find((a) => a.id === 'string-light:follow')!
     .run({ node: light } as never)
   expect(useLightDraft.getState().error).toContain('灯泡')
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   useLightDraft.setState({ error: '' })
 })

@@ -4,22 +4,17 @@ import { stripTransient } from './placement-math'
 import { faceHostStrategy } from './placement-strategies'
 import type { CommitResult, PlacementContext } from './placement-types'
 
-export type FaceHostClickCommitOutcome = {
-  committedId: string | null
-  wasAdopted: boolean
-}
-
-export function commitFaceHostClick({
+export function commitFaceHostClick<T>({
   commitDraft,
   enterFaceHost,
   event,
   getContext,
 }: {
-  commitDraft: (nodeUpdate: Partial<ItemNode>) => FaceHostClickCommitOutcome
+  commitDraft: (nodeUpdate: Partial<ItemNode>) => T
   enterFaceHost: (event: NodeEvent) => boolean
   event: NodeEvent
   getContext: () => PlacementContext
-}): FaceHostClickCommitOutcome | null {
+}): T | null {
   let result = faceHostStrategy.click(getContext(), event)
   if (!result && enterFaceHost(event)) {
     result = faceHostStrategy.click(getContext(), event)

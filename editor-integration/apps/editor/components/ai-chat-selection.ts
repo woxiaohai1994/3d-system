@@ -6,10 +6,10 @@ import {
   type PublicAIProfile,
   thinkingSchema,
 } from '@pascal-app/editor/ai/profiles'
-import type { ChatSelection } from '../lib/integration-ai/preferences'
+import type { ChatSelection } from '../lib/ai-preferences-schema'
 import type { ModelCatalogCache } from './ai-model-cache'
 
-export type { ChatSelection } from '../lib/integration-ai/preferences'
+export type { ChatSelection } from '../lib/ai-preferences-schema'
 export function chatModelOptions(profiles: PublicAIProfile[], catalogs: ModelCatalogCache) {
   return profiles.flatMap((profile) => {
     const preset = AI_PRESETS.find(

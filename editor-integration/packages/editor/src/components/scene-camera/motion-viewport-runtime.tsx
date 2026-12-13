@@ -36,7 +36,9 @@ export function MotionViewportRuntime() {
   const restoreHelpers = useRef<(() => void) | null>(null)
   useFrame(() => {
     restoreHelpers.current?.()
-    restoreHelpers.current = enabled ? hideSceneCameraHelpers(get().scene) : null
+    restoreHelpers.current = enabled
+      ? hideSceneCameraHelpers(get().scene, { keepMotionReferences: true })
+      : null
   }, 8)
   useEffect(() => () => restoreHelpers.current?.(), [])
   const tick = useRef<(() => void) | null>(null)

@@ -1,6 +1,36 @@
 import { OPENAI_TOOLS } from './prompt/openai-tools'
+import { designPlanTool } from './design-plan'
 
 export const toolDefinitions = [
+  {
+    name: 'inspect_room',
+    description:
+      'Read current room inventory and saved goals. Omit roomId to list rooms; use room ID and offset to page through furniture, including uncategorized space. Call alone before continuing an unfinished room.',
+    parameters: {
+      type: 'object',
+      properties: {
+        roomId: { type: 'string' },
+        levelId: { type: 'string' },
+        offset: { type: 'integer' },
+      },
+    },
+  },
+  {
+    name: 'set_room_goal',
+    description:
+      'Remember a user-requested total furniture count or an abandoned goal for a room. Use the room ID from inspect_room and a catalog slug or furniture purpose. Quantity is the desired total, including existing equivalents. Call separately from scene changes.',
+    parameters: {
+      type: 'object',
+      required: ['roomId', 'purpose', 'quantity', 'status'],
+      properties: {
+        roomId: { type: 'string' },
+        levelId: { type: 'string' },
+        purpose: { type: 'string' },
+        quantity: { type: 'integer' },
+        status: { type: 'string', enum: ['planned', 'abandoned'] },
+      },
+    },
+  },
   ...OPENAI_TOOLS.map((entry) => entry.function),
   {
     name: 'plugin_action',
@@ -18,7 +48,19 @@ export const toolDefinitions = [
   },
 ]
 export const fullToolNames = toolDefinitions.map((entry) => entry.name)
-const schemas = new Map(toolDefinitions.map((entry) => [entry.name, entry.parameters]))
+export const harnessToolDefinitions = [
+  ...toolDefinitions.map((tool) =>
+    tool.name === 'add_wall'
+      ? {
+          ...tool,
+          description:
+            'Create a wall using the supplied endpoints in metres. Match the planned zone polygon exactly. Pass curveOffset to bend it into an arc.',
+        }
+      : tool,
+  ),
+  designPlanTool,
+]
+const schemas = new Map(harnessToolDefinitions.map((entry) => [entry.name, entry.parameters]))
 
 function matches(value: unknown, schema: Record<string, unknown>, depth = 0): boolean {
   if (depth > 12) return false
@@ -94,7 +136,12 @@ export function validateToolArguments(
       operations.length <= 50 &&
       operations.every((entry) => {
         if (!entry || typeof entry !== 'object') return false
-        const { type, ...args } = entry
+        const { type, groupId, ...args } = entry
+        if (
+          groupId !== undefined &&
+          (typeof groupId !== 'string' || !groupId || groupId.length > 100)
+        )
+          return false
         return (
           typeof type === 'string' &&
           allowedTypes.includes(type) &&

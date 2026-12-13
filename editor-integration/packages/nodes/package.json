@@ -11,6 +11,10 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./column-profile": {
+      "types": "./dist/column/shaft-profile.d.ts",
+      "default": "./dist/column/shaft-profile.js"
+    },
     "./procedural-item": {
       "types": "./dist/procedural-item/index.d.ts",
       "import": "./dist/procedural-item/index.js",

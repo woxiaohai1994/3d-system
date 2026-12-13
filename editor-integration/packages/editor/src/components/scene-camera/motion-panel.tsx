@@ -1,12 +1,15 @@
 'use client'
 
 import { type SceneCameraNode, useScene } from '@pascal-app/core'
+import { DEFAULT_MOTION_STEP_HEIGHT, groundMotionLevel } from '@pascal-app/viewer'
 import {
   Box,
   Camera,
   Eye,
   Pause,
+  PenTool,
   Play,
+  Circle,
   Repeat2,
   Route,
   SlidersHorizontal,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { useI18n } from '../../i18n'
+import useEditor from '../../store/use-editor'
 import {
   animationData,
   commitSceneAnimation,
@@ -71,6 +75,7 @@ export function CameraMotionPanel({ node }: { node?: SceneCameraNode }) {
     object = useObjectMotion()
   const nodes = useScene((s) => s.nodes),
     readOnly = useScene((s) => s.readOnly)
+  const viewMode = useEditor((s) => s.viewMode)
   const [tool, setTool] = useState<
     'properties' | 'easing' | 'trajectory' | 'output' | 'rig' | null
   >(null)
@@ -84,6 +89,14 @@ export function CameraMotionPanel({ node }: { node?: SceneCameraNode }) {
     target = object.nodeId ? nodes[object.nodeId as keyof typeof nodes] : node
   const blocked =
     state.playing || state.exporting || readOnly || state.lockedIds.includes(target?.id ?? '')
+  const groundEligible = !!groundMotionLevel(target, nodes)
+  const planPenLabel = zh
+    ? (groundEligible ? '地面移动' : '二维钢笔')
+    : (groundEligible ? 'Ground move' : '2D pen')
+  const startDrawing = (view: '2d' | '3d') => {
+    startPathDrawing(drawing.duration, view)
+    setTool(usePathDrawing.getState().nodeId ? null : 'trajectory')
+  }
   const range = motionPlaybackRange()
   const patchSegment = (patch: Partial<NonNullable<typeof segment>>) => {
     if (segment)
@@ -128,10 +141,7 @@ export function CameraMotionPanel({ node }: { node?: SceneCameraNode }) {
                 collapsed={false}
                 onEditProperties={() => setTool('properties')}
                 onEditPath={(mode) => setTool(mode)}
-                onCreateTrajectory={() => {
-                  startPathDrawing(drawing.duration)
-                  setTool(usePathDrawing.getState().nodeId ? null : 'trajectory')
-                }}
+                onCreateTrajectory={() => startDrawing(viewMode === '2d' ? '2d' : '3d')}
                 onEditOutput={() => setTool('output')}
                 onSelect={() => setTool((current) => (current === 'rig' ? 'rig' : null))}
                 creationControls={
@@ -175,14 +185,43 @@ export function CameraMotionPanel({ node }: { node?: SceneCameraNode }) {
                             : 'Select an object or camera track first'
                           : undefined
                       }
-                      onClick={() => {
-                        startPathDrawing(drawing.duration)
-                        setTool(usePathDrawing.getState().nodeId ? null : 'trajectory')
-                      }}
+                      onClick={() => startDrawing(viewMode === '2d' ? '2d' : '3d')}
                     >
-                      <Route size={15} />
-                      {zh ? '运动轨迹' : 'Motion path'}
+                      {viewMode === '2d' ? <PenTool size={15} /> : <Route size={15} />}
+                      {viewMode === '2d' ? planPenLabel : (zh ? '运动轨迹' : 'Motion path')}
                     </button>
+                    {viewMode === 'split' && target && (
+                      <button
+                        type="button"
+                        className={button}
+                        disabled={blocked || !!drawing.nodeId || hasMotionEdits()}
+                        onClick={() => startDrawing('2d')}
+                      >
+                        <PenTool size={15} />
+                        {planPenLabel}
+                      </button>
+                    )}
+                    {groundEligible && segment && (
+                      <label className="inline-flex min-h-8 items-center gap-1.5 rounded px-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={segment.followGround ?? false}
+                          disabled={blocked || state.previewing || hasMotionEdits()}
+                          onChange={(event) => patchSegment({ followGround: event.currentTarget.checked })}
+                        />
+                        {zh ? '贴地跟随' : 'Follow ground'}
+                      </label>
+                    )}
+                    {groundEligible && segment?.followGround && (
+                      <CameraNumber
+                        label={zh ? '最大台阶高度 · 米' : 'Max step height · m'}
+                        value={segment.maxStepHeight ?? DEFAULT_MOTION_STEP_HEIGHT}
+                        min={0}
+                        step={0.01}
+                        disabled={blocked || state.previewing || hasMotionEdits()}
+                        onChange={(maxStepHeight) => patchSegment({ maxStepHeight })}
+                      />
+                    )}
                   </>
                 }
                 transport={
@@ -194,6 +233,19 @@ export function CameraMotionPanel({ node }: { node?: SceneCameraNode }) {
                       onClick={toggleMotionPlayback}
                     >
                       {state.playing ? <Pause size={15} /> : <Play size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${button} aria-pressed:bg-destructive/15 aria-pressed:text-red-400`}
+                      aria-label={zh ? '录制二维移动' : 'Record 2D movement'}
+                      aria-pressed={state.recordingMoves}
+                      title={zh ? '录制二维拖动，松开后添加到轨迹' : 'Add 2D drags to the path on release'}
+                      disabled={(viewMode === '3d' && !state.recordingMoves) || blocked ||
+                        state.previewing || !!drawing.nodeId}
+                      onClick={() => useSceneAnimation.setState({ recordingMoves: !state.recordingMoves })}
+                    >
+                      <Circle size={13} fill={state.recordingMoves ? 'currentColor' : 'none'} />
+                      {zh ? '录制移动' : 'Record move'}
                     </button>
                     <button
                       className={button}

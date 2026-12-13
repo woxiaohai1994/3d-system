@@ -28,9 +28,14 @@ import { getLevelHeightContext, getWallsForLevel, resolveEffectiveLevelId } from
  * Allows architectural micro-walls (column wraps, infill, transition pieces). */
 const MIN_WALL_LENGTH = 0.01
 
+function wallEndpoint(point: [number, number], snap: boolean): [number, number] {
+  return snap ? [Math.round(point[0] * 2) / 2, Math.round(point[1] * 2) / 2] : point
+}
+
 export function validateAddWall(
   call: AddWallToolCall,
   wallCache?: Map<string, WallNode[]>,
+  snap = true,
 ): ValidatedAddWall {
   const start = [...call.start] as [number, number]
   const end = [...call.end] as [number, number]
@@ -82,15 +87,8 @@ export function validateAddWall(
     }
   }
 
-  // Snap to grid (0.5m)
-  const snappedStart: [number, number] = [
-    Math.round(start[0] / 0.5) * 0.5,
-    Math.round(start[1] / 0.5) * 0.5,
-  ]
-  const snappedEnd: [number, number] = [
-    Math.round(end[0] / 0.5) * 0.5,
-    Math.round(end[1] / 0.5) * 0.5,
-  ]
+  const snappedStart = wallEndpoint(start, snap)
+  const snappedEnd = wallEndpoint(end, snap)
 
   // Check minimum length
   const dx = snappedEnd[0] - snappedStart[0]
@@ -222,6 +220,7 @@ export function validateAddWall(
 export function validateUpdateWall(
   call: UpdateWallToolCall,
   _wallCache?: Map<string, WallNode[]>,
+  snap = true,
 ): ValidatedUpdateWall {
   const { nodes } = useScene.getState()
   const node = nodes[call.nodeId as AnyNodeId]
@@ -266,14 +265,14 @@ export function validateUpdateWall(
   let adjustmentReason: string | undefined
 
   if (call.start) {
-    start = [Math.round(call.start[0] / 0.5) * 0.5, Math.round(call.start[1] / 0.5) * 0.5]
+    start = wallEndpoint(call.start, snap)
     if (start[0] !== call.start[0] || start[1] !== call.start[1]) {
       adjustmentReason = 'Start point snapped to 0.5m grid.'
     }
   }
 
   if (call.end) {
-    end = [Math.round(call.end[0] / 0.5) * 0.5, Math.round(call.end[1] / 0.5) * 0.5]
+    end = wallEndpoint(call.end, snap)
     if (end[0] !== call.end[0] || end[1] !== call.end[1]) {
       adjustmentReason = adjustmentReason
         ? `${adjustmentReason} End point snapped to 0.5m grid.`

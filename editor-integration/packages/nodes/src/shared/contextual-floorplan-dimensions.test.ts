@@ -1,15 +1,19 @@
 import { describe, expect, test } from 'bun:test'
 import {
   DoorNode,
+  type FloorplanGeometry,
   type GeometryContext,
   ItemNode,
+  useLiveNodeOverrides,
   WallNode,
   WindowNode,
   ZoneNode,
 } from '@pascal-app/core'
 import { createFloorplanContextExtensions } from '@pascal-app/editor'
 import { buildDoorContextualDimensions } from '../door/contextual-dimensions'
-import { buildItemContextualDimensions } from '../item/floorplan'
+import { itemDefinition } from '../item/definition'
+import { buildItemFloorplan } from '../item/floorplan'
+import type { ItemResizePayload } from '../item/floorplan-resize'
 import { buildWallContextualDimensions } from '../wall/contextual-dimensions'
 import { buildWindowContextualDimensions } from '../window/contextual-dimensions'
 import { buildZoneContextualDimensions } from '../zone/contextual-dimensions'
@@ -285,10 +289,11 @@ describe('contextual floor-plan dimensions', () => {
     })
   })
 
-  test('shows item width and depth without placement chains', () => {
+  test('one corner scales all three axes of a rotated item proportionally', () => {
     const item = ItemNode.parse({
       id: 'item_primary',
       position: [2, 0, 3],
+      rotation: [0, Math.PI / 2, 0],
       scale: [2, 1, 1],
       asset: {
         id: 'table',
@@ -299,13 +304,38 @@ describe('contextual floor-plan dimensions', () => {
         dimensions: [1.2, 0.8, 0.6],
       },
     })
-    const geometry = buildItemContextualDimensions(item, context())
-
-    expect(geometry?.kind).toBe('group')
-    expect(
-      geometry?.kind === 'group'
-        ? geometry.children.map((child) => ('text' in child ? child.text : null))
-        : [],
-    ).toEqual(['2.4m', '0.6m'])
+    const ctx = context(null, [], true)
+    const handles = () => {
+      const g = buildItemFloorplan(item, ctx)
+      return g?.kind === 'group'
+        ? g.children.filter(
+            (c): c is Extract<FloorplanGeometry, { kind: 'move-arrow' }> => c.kind === 'move-arrow',
+          )
+        : []
+    }
+    expect(handles()).toHaveLength(0)
+    ctx.viewState = { ...ctx.viewState!, selected: false, moving: false }
+    expect(handles()).toHaveLength(0)
+    ctx.viewState = { ...ctx.viewState!, selected: true }
+    expect(handles()).toHaveLength(1)
+    const arrow = handles()[0]!
+    expect(arrow.affordance).toBe('item-resize')
+    const { axis, reach } = arrow.payload as ItemResizePayload
+    const session = itemDefinition.floorplanAffordances![arrow.affordance!]!.start({
+      node: item,
+      payload: arrow.payload,
+      nodes: { [item.id]: item },
+      initialPlanPoint: arrow.point,
+      gridSnapStep: 0.1,
+    })
+    try {
+      session.apply({
+        planPoint: [arrow.point[0] + axis[0] * reach, arrow.point[1] + axis[1] * reach],
+        modifiers: { altKey: false, shiftKey: false, ctrlKey: false, metaKey: false },
+      })
+      expect(useLiveNodeOverrides.getState().get(item.id)?.scale).toEqual([4, 2, 2])
+    } finally {
+      useLiveNodeOverrides.getState().clear(item.id)
+    }
   })
 })

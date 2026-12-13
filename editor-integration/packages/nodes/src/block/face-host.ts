@@ -154,7 +154,9 @@ function resolveBlockFaceTargetForFace(
   const worldQuaternion = new Quaternion()
   worldFrame.decompose(new Vector3(), worldQuaternion, new Vector3())
   const rotation: [number, number, number] = !attachTo
-    ? [BLOCK_FLOOR_ROTATION_X, 0, 0]
+    ? args.draftItem?.parentId === args.host.id && args.draftItem.blockFaceId === faceId
+      ? [...args.draftItem.rotation]
+      : [BLOCK_FLOOR_ROTATION_X, 0, 0]
     : attachTo === 'ceiling'
       ? [BLOCK_CEILING_ROTATION_X, 0, 0]
       : [0, 0, 0]

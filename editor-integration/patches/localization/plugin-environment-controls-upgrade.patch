@@ -1,0 +1,70 @@
+--- a/src/atmosphere/controls.tsx
++++ b/src/atmosphere/controls.tsx
+@@ -110,7 +110,7 @@
+   icon: LucideIcon
+ }[]
+
+-function WeatherChoices({
++export function WeatherChoices({
+   label,
+   value,
+   choices,
+@@ -200,7 +200,12 @@
+   )
+ }
+
+-export default function AtmosphereControls() {
++export type AtmosphereControlSlots = {
++  sky?: ReactNode
++  weather?: ReactNode
++}
++
++export default function AtmosphereControls({ sky, weather: weatherControls }: AtmosphereControlSlots) {
+   const { t: uiText, label: uiLabel } = useI18n()
+
+   const settings = useEnvironmentStore((state) => state.skySettings)
+@@ -383,6 +388,7 @@
+                 : uiText("Pascal’s scene theme currently supplies the background.")}
+             </p>
+           ) : null}
++          {sky}
+         </section>
+
+         <fieldset
+@@ -536,6 +542,7 @@
+             onChange={(wind) => setWeather({ wind })}
+             value={weather.wind}
+           />
++          {weatherControls}
+
+           {weather.storm ? (
+             <div className="flex min-w-0 flex-col gap-1">
+--- a/src/panel.tsx
++++ b/src/panel.tsx
+@@ -29,7 +29,7 @@
+   Route,
+ } from 'lucide-react'
+ import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+-import AtmosphereControls from './atmosphere/controls'
++import AtmosphereControls, { type AtmosphereControlSlots } from './atmosphere/controls'
+ import { BrushColorPicker } from './brush-color-picker'
+ import { ParameterRange } from './parameter-range'
+ import EnvironmentSelector, {
+@@ -144,7 +144,7 @@
+   'smooth-height': 'Drag to smooth local grass height. Press Esc to stop.',
+ }
+
+-export default function EnvironmentPanel() {
++export default function EnvironmentPanel({ atmosphere }: { atmosphere?: AtmosphereControlSlots }) {
+   const { t: uiText, label: uiLabel } = useI18n()
+
+   const environmentEnabled = useEnvironmentStore((state) => state.environmentEnabled)
+@@ -325,7 +325,7 @@
+         title={uiText("Sky & atmosphere")}
+         onBack={() => setActiveSection(undefined)}
+       >
+-        <AtmosphereControls />
++        <AtmosphereControls {...atmosphere} />
+       </DetailPanel>
+     )
+   }

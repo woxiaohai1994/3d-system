@@ -8,10 +8,10 @@ import { animationData } from '../scene-animation/document'
 import { useSceneAnimation } from '../scene-animation/store'
 import { sceneCameraAspect } from './camera-math'
 import { useObjectMotion } from './motion-object-store'
+import { useReferenceCameraId } from './motion-references'
 import { RigAimControls } from './rig-aim-controls'
 import { RigFrame } from './rig-frame'
 import { rigPose, useRigEditor } from './rig-state'
-import { RigViewfinderOverlay } from './rig-viewfinder-overlay'
 import { useCameraStudio } from './store'
 import { useFloatingCameraPanel } from './use-floating-camera-panel'
 import { ViewfinderHelpDisclosure } from './viewfinder-help'
@@ -25,19 +25,22 @@ import { viewportFrameRect } from './viewport-frame'
 
 export function CameraViewfinder() {
   const animation = useSceneAnimation()
-  const id = animation.cameraId
+  const referenceId = useReferenceCameraId()
+  const id = referenceId ?? animation.cameraId
   const node = useScene((s) => (id ? s.nodes[id as AnyNodeId] : null))
   if (!animation.open) return null
-  return <Viewfinder node={node?.type === 'scene-camera' ? node : null} />
+  return <Viewfinder node={node?.type === 'scene-camera' ? node : null} reference={!!referenceId} />
 }
 
 export function Viewfinder({
   node,
   embedded = false,
+  reference = false,
   onExpandedChange,
 }: {
   node: SceneCameraNode | null
   embedded?: boolean
+  reference?: boolean
   onExpandedChange?: (expanded: boolean) => void
 }) {
   const zh = useI18n().locale === 'zh-CN'
@@ -60,13 +63,12 @@ export function Viewfinder({
     : zh
       ? '自由相机'
       : 'Free camera'
-  const navigationEnabled = !!node && !readOnly && canNavigateViewfinder(node)
+  const navigationEnabled = !!node && !reference && !readOnly && canNavigateViewfinder(node)
   const visible =
     !!node &&
     (!state.open || state.workspace === 'shot') &&
     !state.previewing &&
-    !state.cameraView &&
-    !objectId
+    (reference || (!state.cameraView && !objectId))
   const floating = useFloatingCameraPanel(visible && !embedded)
   const id = node?.id ?? null
   useEffect(
@@ -90,12 +92,27 @@ export function Viewfinder({
     }
   }, [])
   useLayoutEffect(() => {
-    useCameraStudio.setState({ viewfinderId: id, viewfinderCollapsed: false, ready: false })
-    return () => useCameraStudio.setState({ viewfinderId: null })
-  }, [id])
+    useCameraStudio.setState({
+      viewfinderId: id,
+      viewfinderReference: reference,
+      viewfinderCollapsed: false,
+      ready: false,
+    })
+    return () => {
+      if (useCameraStudio.getState().viewfinderId === id)
+        useCameraStudio.setState({ viewfinderId: null, viewfinderReference: false })
+    }
+  }, [id, reference])
   useLayoutEffect(() => {
     const parent = floating.ref.current?.offsetParent
-    if (!visible || embedded || poseCameraId !== id || !(parent instanceof HTMLElement)) return
+    if (
+      !visible ||
+      embedded ||
+      reference ||
+      poseCameraId !== id ||
+      !(parent instanceof HTMLElement)
+    )
+      return
     let compact = false
     const fit = () => {
       const narrow = parent.clientWidth < 880
@@ -106,7 +123,7 @@ export function Viewfinder({
     const observer = new ResizeObserver(fit)
     observer.observe(parent)
     return () => observer.disconnect()
-  }, [embedded, floating.ref, id, poseCameraId, visible])
+  }, [embedded, floating.ref, id, poseCameraId, reference, visible])
   const button =
     'flex min-h-8 min-w-8 items-center justify-center rounded px-2 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-sky-400'
   return (
@@ -144,7 +161,8 @@ export function Viewfinder({
           >
             <Camera size={14} className="shrink-0" />
             <span className="truncate">
-              {zh ? '实时取景' : 'Live view'} · {node?.name}
+              {reference ? (zh ? '固定取景' : 'Pinned view') : zh ? '实时取景' : 'Live view'} ·{' '}
+              {node?.name}
             </span>
           </button>
         )}
@@ -198,7 +216,7 @@ export function Viewfinder({
             key={attempt}
             ref={setCanvas}
             aria-label={zh ? '当前相机拍摄画面' : 'Current camera image'}
-            className={`absolute inset-0 h-full w-full touch-none object-contain ${studio.pickingFocus ? 'cursor-crosshair' : navigationEnabled ? 'cursor-grab active:cursor-grabbing' : ''}`}
+            className={`absolute inset-0 h-full w-full touch-none object-contain ${!reference && studio.pickingFocus ? 'cursor-crosshair' : navigationEnabled ? 'cursor-grab active:cursor-grabbing' : ''}`}
             onContextMenu={(event) => {
               event.preventDefault()
               event.stopPropagation()
@@ -215,7 +233,7 @@ export function Viewfinder({
               )
             }}
             onClick={(event) => {
-              if (!studio.pickingFocus) return
+              if (reference || !studio.pickingFocus) return
               const rect = event.currentTarget.getBoundingClientRect()
               const frame = viewportFrameRect(
                 event.currentTarget.width,
@@ -228,12 +246,7 @@ export function Viewfinder({
               if (x >= 0 && x <= 1 && y >= 0 && y <= 1) studio.runtime?.pickFocus(x, y)
             }}
           />
-          {node && rig && (
-            <>
-              <RigViewfinderOverlay node={node} />
-              <RigFrame node={node} aspect={aspect} />
-            </>
-          )}
+          {node && rig && !reference && <RigFrame node={node} aspect={aspect} />}
           {(!studio.ready || studio.error) && (
             <div
               role="status"
@@ -256,15 +269,17 @@ export function Viewfinder({
             </div>
           )}
         </div>
-        <div className="space-y-1 px-3 py-2 text-xs text-muted-foreground">
-          {node && !embedded && <RigAimControls key={node.id} node={node} />}
-          <p className="text-sky-300">{rigLabel}</p>
-          {studio.pickingFocus ? (
-            <p role="status">{zh ? '点击画面选择对焦位置' : 'Click the image to focus'}</p>
-          ) : (
-            <ViewfinderHelpDisclosure node={node} />
-          )}
-        </div>
+        {!reference && (
+          <div className="space-y-1 px-3 py-2 text-xs text-muted-foreground">
+            {node && !embedded && <RigAimControls key={node.id} node={node} />}
+            <p className="text-sky-300">{rigLabel}</p>
+            {studio.pickingFocus ? (
+              <p role="status">{zh ? '点击画面选择对焦位置' : 'Click the image to focus'}</p>
+            ) : (
+              <ViewfinderHelpDisclosure node={node} />
+            )}
+          </div>
+        )}
       </div>
     </section>
   )

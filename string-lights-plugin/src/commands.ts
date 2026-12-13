@@ -1,7 +1,7 @@
 import { type AnyNode, type AnyNodeId, useScene } from '@pascal-app/core'
-import { LightSettings, StringLightNode, isStringLight, parseLightSettings } from './schema'
-import { liveLightContext, resolveLightNode, validateBlendRelations } from './resolved-light'
 import { captureLightAttachments } from './attachment'
+import { liveLightContext, resolveLightNode, validateBlendRelations } from './resolved-light'
+import { isStringLight, LightSettings, parseLightSettings, StringLightNode } from './schema'
 
 export function createLightNode(input: unknown, parentId: string, name = '灯串'): StringLightNode {
   const settings = parseLightSettings(input)
@@ -58,14 +58,29 @@ export function commitLight(input: unknown, parentId: string, name?: string) {
   scene.createNode(node as unknown as AnyNode, parentId as AnyNodeId)
   return node
 }
-export function updateLight(id: string, input: unknown) {
+export function updateLights(
+  ids: string[],
+  input: unknown,
+  visible?: boolean | ((light: StringLightNode) => boolean),
+) {
   const scene = useScene.getState()
-  const current: unknown = scene.nodes[id as AnyNodeId]
   if (scene.readOnly) throw new Error('当前场景为只读。')
-  if (!isStringLight(current)) throw new Error('找不到这条灯串。')
-  const resolved = current.blend ? resolveLightNode(current, liveLightContext()).node : current
-  const node = captureLightAttachments(changeLightNode(resolved, input), scene.nodes)
-  validateBlendRelations(node, scene.nodes)
-  scene.updateNode(id as AnyNodeId, node as unknown as Partial<AnyNode>)
+  const changes = [...new Set(ids)].map((id) => {
+    const current: unknown = scene.nodes[id as AnyNodeId]
+    if (!isStringLight(current)) throw new Error('找不到这条灯串。')
+    const resolved = current.blend ? resolveLightNode(current, liveLightContext()).node : current
+    const node = captureLightAttachments(changeLightNode(resolved, input), scene.nodes)
+    validateBlendRelations(node, scene.nodes)
+    if (visible !== undefined) {
+      node.visible = typeof visible === 'function' ? visible(current) : visible
+      const group = node.metadata.lighting as object | undefined
+      node.metadata = { ...node.metadata, lighting: { ...group, switchedOff: !node.visible } }
+    }
+    return { id: id as AnyNodeId, data: node as unknown as Partial<AnyNode> }
+  })
+  if (changes.length) scene.updateNodes(changes)
+}
+export function updateLight(id: string, input: unknown) {
+  updateLights([id], input)
   return useScene.getState().nodes[id as AnyNodeId] as unknown as StringLightNode
 }

@@ -2,6 +2,7 @@ import type {
   AnyNode,
   AnyNodeId,
   AssetInput,
+  FloorAsset,
   CeilingNode,
   ItemNode,
   LevelNode,
@@ -129,6 +130,7 @@ export interface SpatialValidators {
     dimensions: [number, number, number],
     rotation: [number, number, number],
     ignoreIds?: string[],
+    candidate?:FloorAsset,
   ) => { valid: boolean }
   canPlaceOnWall: (
     levelId: LevelNode['id'],

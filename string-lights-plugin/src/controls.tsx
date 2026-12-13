@@ -2,16 +2,16 @@
 
 import { PanelSection, SegmentedControl, SliderControl, ToggleControl } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
-import { Slider } from '@pascal-app/editor/ui/slider'
 import { useMemo } from 'react'
-import { useLightAssets } from './assets'
-import { BulbModelPicker } from './model-picker'
-import { arrangement, arrangementPatch, naturalnessPatch } from './appearance'
+import { arrangement, arrangementPatch, bulbHead, naturalnessPatch } from './appearance'
 import { ArrangementPicker } from './arrangement-picker'
+import { useLightAssets } from './assets'
 import { makeLayout } from './layout'
-import { effectPresets } from './presets'
+import { BulbModelPicker } from './model-picker'
 import { ColorPresetPicker, EffectPresetPicker } from './preset-picker'
-import { parseLightSettings, type LightSettings, type Vec3 } from './schema'
+import { effectPresets } from './presets'
+import { bulbReach, reachScale } from './photometry'
+import { type LightSettings, parseLightSettings, type Vec3 } from './schema'
 
 const rowClass = 'flex items-center justify-between gap-2 text-xs text-muted-foreground'
 const inputClass =
@@ -33,14 +33,85 @@ export function Choices({
   onChange: (v: string) => void
 }) {
   return (
-    <div className="flex flex-col gap-1.5" role="group" aria-label={label}>
+    <fieldset className="flex min-w-0 flex-col gap-1.5 border-0 p-0" aria-label={label}>
       <span className="text-xs text-muted-foreground">{label}</span>
       <SegmentedControl
         value={value}
         onChange={onChange}
         options={options.map(([value, label]) => ({ value, label }))}
       />
-    </div>
+    </fieldset>
+  )
+}
+export function LightingPresets({
+  values,
+  onChange,
+}: {
+  values: LightSettings[]
+  onChange: (patch: Partial<LightSettings>) => void
+}) {
+  const first = values[0]!
+  const scale = first.reachScale ?? reachScale.default
+  const mixedScale = values.some((v) => (v.reachScale ?? reachScale.default) !== scale)
+  const ranges = values.map((v) => bulbReach(bulbHead(v), v.reachScale))
+  const min = Math.min(...ranges),
+    max = Math.max(...ranges)
+  const range = min === max ? min.toFixed(2) : min.toFixed(2) + '–' + max.toFixed(2)
+  const mixed = (keys: (keyof LightSettings)[]) =>
+    values.some((v) => keys.some((k) => JSON.stringify(v[k]) !== JSON.stringify(first[k])))
+  const t = useText()
+  return (
+    <>
+      <ToggleControl
+        label={
+          t('随昼夜开关', 'Follow daylight') +
+          (mixed(['followSun']) ? ' · ' + t('混合值', 'Mixed') : '')
+        }
+        checked={values.every((v) => v.followSun !== false)}
+        onChange={(followSun) => onChange({ followSun })}
+      />
+      <label className="flex items-center justify-between gap-2 text-xs">
+        {t('照射范围', 'Light reach')} ×
+        <input
+          key={mixedScale ? 'mixed' : scale}
+          aria-label={t('照射范围', 'Light reach')}
+          type="number"
+          className="w-24 rounded bg-secondary px-2 py-1"
+          min={reachScale.min}
+          max={reachScale.max}
+          step={0.1}
+          placeholder={t('混合值', 'Mixed')}
+          defaultValue={mixedScale ? '' : scale}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          onBlur={(e) => {
+            const input = e.currentTarget
+            if (!input.value || !input.validity.valid) {
+              input.value = mixedScale ? '' : String(scale)
+              return
+            }
+            if (mixedScale || input.valueAsNumber !== scale)
+              onChange({ reachScale: input.valueAsNumber })
+          }}
+        />
+      </label>
+      <p className="text-xs text-muted-foreground">
+        {t('可调 0.5–2.5 倍，', '0.5–2.5× · ')}
+        {min === max ? t('最远约 ', 'Up to ') : t('各灯型最远约 ', 'By bulb type, up to ')}
+        {range} m
+      </p>
+      <ColorPresetPicker
+        value={{ ...first, smart: values.every((v) => v.smart) }}
+        mixed={mixed(['colors', 'colorRule', 'blockSize'])}
+        onChange={onChange}
+      />
+      <EffectPresetPicker
+        value={first}
+        mixed={mixed(['brightness', 'effect', 'effectSpeed'])}
+        onChange={onChange}
+      />
+    </>
   )
 }
 export function LightControls({
@@ -108,27 +179,13 @@ export function LightControls({
     />
   )
   const check = (key: keyof LightSettings, label: string) => (
-    <div
-      role="checkbox"
-      aria-label={label}
-      aria-checked={!!s[key]}
-      tabIndex={0}
-      className="rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      onKeyDown={(e) => {
-        if (e.key === ' ' || e.key === 'Enter') {
-          e.preventDefault()
-          onChange({ [key]: !s[key] })
-        }
-      }}
-    >
-      <ToggleControl label={label} checked={!!s[key]} onChange={(v) => onChange({ [key]: v })} />
-    </div>
+    <ToggleControl label={label} checked={!!s[key]} onChange={(v) => onChange({ [key]: v })} />
   )
   const vector = (key: 'region' | 'position' | 'rotation', label: string) => (
     <div>
       {s[key].map((v, i) => (
         <SliderControl
-          key={i}
+          key={['X', 'Y', 'Z'][i]}
           label={`${label} ${['X', 'Y', 'Z'][i]}`}
           value={v}
           min={key === 'region' ? 0.02 : -1000}
@@ -282,7 +339,7 @@ export function LightControls({
             </label>
             {s.asset.connection.map((v, i) => (
               <SliderControl
-                key={i}
+                key={['X', 'Y', 'Z'][i]}
                 label={`${t('接线点', 'Connection')} ${['X', 'Y', 'Z'][i]}`}
                 value={v}
                 precision={3}
@@ -340,7 +397,7 @@ export function LightControls({
             </div>
             {s.asset.rotation.map((v, i) => (
               <SliderControl
-                key={i}
+                key={['X', 'Y', 'Z'][i]}
                 label={`${t('模型校准旋转', 'Model rotation')} ${['X', 'Y', 'Z'][i]}`}
                 value={(v * 180) / Math.PI}
                 min={-180}
@@ -422,27 +479,11 @@ export function LightControls({
                   onCommit({ arrangement: arrangement(s), branchAngle: (v * Math.PI) / 180 })
                 }
               />
-              <div
-                role="checkbox"
-                aria-label={t('同一点成对排列', 'Pair at each station')}
-                aria-checked={arrangement(s) === 'paired'}
-                tabIndex={0}
-                className="rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault()
-                    onChange(
-                      arrangementPatch(arrangement(s) === 'paired' ? 'alternating' : 'paired'),
-                    )
-                  }
-                }}
-              >
-                <ToggleControl
-                  label={t('同一点成对排列', 'Pair at each station')}
-                  checked={arrangement(s) === 'paired'}
-                  onChange={(v) => onChange(arrangementPatch(v ? 'paired' : 'alternating'))}
-                />
-              </div>
+              <ToggleControl
+                label={t('同一点成对排列', 'Pair at each station')}
+                checked={arrangement(s) === 'paired'}
+                onChange={(v) => onChange(arrangementPatch(v ? 'paired' : 'alternating'))}
+              />
             </>
           )}
       </PanelSection>
@@ -476,60 +517,23 @@ export function LightControls({
         ))}
       </PanelSection>
       <PanelSection title={t('颜色与发光', 'Color & glow')} defaultExpanded={false}>
-        <div
-          role="checkbox"
-          aria-label={t('智能款', 'Smart lights')}
-          aria-checked={s.smart}
-          tabIndex={0}
-          className="rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          onKeyDown={(e) => {
-            if (e.key === ' ' || e.key === 'Enter') {
-              e.preventDefault()
-              onChange({
-                smart: !s.smart,
-                ...(s.smart && s.colorRule === 'random' ? { colorRule: 'sequence' } : {}),
-              })
-            }
-          }}
-        >
-          <ToggleControl
-            label={t('智能款', 'Smart lights')}
-            checked={s.smart}
-            onChange={(smart) =>
-              onChange({
-                smart,
-                ...(!smart && s.colorRule === 'random' ? { colorRule: 'sequence' } : {}),
-              })
-            }
-          />
-        </div>
-        <ColorPresetPicker value={s} onChange={onChange} />
-        <EffectPresetPicker value={s} onChange={onChange} />
+        <ToggleControl
+          label={t('智能款', 'Smart lights')}
+          checked={s.smart}
+          onChange={(smart) =>
+            onChange({
+              smart,
+              ...(!smart && s.colorRule === 'random' ? { colorRule: 'sequence' } : {}),
+            })
+          }
+        />
+        {number('brightness', t('发光亮度', 'Brightness'), 0, 10, 0.1)}
+        <LightingPresets values={[s]} onChange={onChange} />
         {number('playbackRate', t('播放速度', 'Playback speed'), 0.1, 4, 0.1, '×')}
-        <div className="px-2" onKeyDown={(e) => e.stopPropagation()}>
-          <Slider
-            aria-label={t('播放速度', 'Playback speed')}
-            className="h-6"
-            min={0.1}
-            max={4}
-            step={0.1}
-            value={[s.playbackRate]}
-            onValueChange={([v]) => {
-              if (v !== undefined) onPreview({ playbackRate: v })
-            }}
-            onValueCommit={([v]) => {
-              if (v !== undefined) onCommit({ playbackRate: v })
-            }}
-          />
-          <div className="flex justify-between text-[10px] text-muted-foreground">
-            <span>0.1×</span>
-            <span>4×</span>
-          </div>
-        </div>
 
         <PanelSection title={t('详细颜色与发光', 'Color & glow details')} defaultExpanded={false}>
           <div className="flex flex-wrap items-center gap-1.5">
-            {s.colors.map((c, i) => (
+            {Array.from(s.colors.entries(), ([i, c]) => (
               <div key={i} className="flex items-center gap-0.5">
                 <input
                   aria-label={`${t('灯泡颜色', 'Bulb color')} ${i + 1}`}
@@ -573,7 +577,15 @@ export function LightControls({
             ...(s.smart ? [['random', t('随机', 'Random')] as [string, string]] : []),
           ])}
           {s.colorRule === 'blocks' && number('blockSize', t('每组灯数', 'Block size'), 1, 100, 1)}
-          {number('brightness', t('发光亮度', 'Glow'), 0, 10, 0.1)}
+          <SliderControl
+            label={t('闪动占比', 'Blink share')}
+            value={s.blinkShare ?? 1}
+            min={0}
+            max={1}
+            step={0.05}
+            precision={2}
+            onChange={(blinkShare) => onChange({ blinkShare })}
+          />
           {choose(
             'effect',
             t('灯光效果', 'Effect'),
@@ -596,26 +608,7 @@ export function LightControls({
           onChange={(v) => onPreview(naturalnessPatch(v / 100))}
           onCommit={(v) => onCommit(naturalnessPatch(v / 100))}
         />
-        <div className="px-2" onKeyDown={(e) => e.stopPropagation()}>
-          <Slider
-            aria-label={t('自然程度', 'Naturalness')}
-            className="h-6"
-            min={0}
-            max={100}
-            step={1}
-            value={[s.naturalness * 100]}
-            onValueChange={([v]) => {
-              if (v !== undefined) onPreview(naturalnessPatch(v / 100))
-            }}
-            onValueCommit={([v]) => {
-              if (v !== undefined) onCommit(naturalnessPatch(v / 100))
-            }}
-          />
-          <div className="flex justify-between text-[10px] text-muted-foreground">
-            <span>{t('整齐', 'Orderly')}</span>
-            <span>{t('自然松散', 'Natural')}</span>
-          </div>
-        </div>
+
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t(
             '调整总滑块会覆盖详细自然设置。',

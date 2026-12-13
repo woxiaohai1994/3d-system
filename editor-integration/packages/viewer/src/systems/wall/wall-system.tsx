@@ -55,6 +55,8 @@ import {
   pendingAdjacentByLevel,
   publishWallDrainStats,
 } from './wall-build-lifecycle'
+import { getUncutWallGeometry } from './wall-cutaway-sections'
+import { reapplyWallSectionsAfterRebuild } from './wall-cutaway-visibility'
 import { sweepUnbuiltWalls, WALL_PLACEHOLDER_SWEEP_INTERVAL } from './wall-placeholder-sweep'
 import { notifyWallRebuilt } from './wall-rebuild-notifications'
 
@@ -1031,11 +1033,12 @@ function updateWallGeometry(wallId: string, miterData: WallMiterData) {
   )
   const newGeo = applyWorldPlanarWallUVs(builtGeo, wallWorldMatrix)
 
-  mesh.geometry.dispose()
+  getUncutWallGeometry(mesh).dispose()
   // A degenerate rebuild (zero-length or fully cut wall) yields as few vertices
   // as the mount-time placeholder; the stamp keeps the sweep from re-marking it.
   newGeo.userData.built = true
   mesh.geometry = newGeo
+  reapplyWallSectionsAfterRebuild(mesh)
   // Update collision mesh
   const collisionMesh = mesh.getObjectByName('collision-mesh') as THREE.Mesh
   if (collisionMesh) {

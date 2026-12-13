@@ -148,6 +148,11 @@ import {
 import { FloorplanStairLayer } from '../editor-2d/renderers/floorplan-stair-layer'
 import { FloorplanVoronoiLayer } from '../editor-2d/renderers/floorplan-voronoi-layer'
 import { buildSvgPolylinePath, formatPolygonPath, getArcPlanPoint } from '../editor-2d/svg-paths'
+import { FloorplanMotionDrawing } from '../scene-camera/floorplan-motion-drawing'
+import {
+  FloorplanMotionReferenceLayer,
+  FloorplanMoveRecordingPath,
+} from '../scene-camera/motion-reference-layer'
 import { snapFenceDraftPoint } from '../tools/fence/fence-drafting'
 import { snapToHalf } from '../tools/item/placement-math'
 import {
@@ -11166,12 +11171,12 @@ export function FloorplanPanel({
       : null
   const referenceScaleInputError =
     referenceScaleValue.trim() === ''
-      ? 'Enter the real length of the line.'
+      ? uiText("Enter the real length of the line.")
       : Number.isNaN(pendingReferenceDisplayLength)
-        ? `Enter a length like 3.5, 180cm or 5'11".`
+        ? uiText("Enter a length like 3.5, 180cm or 5'11\".")
         : pendingReferenceDisplayLength > 0
           ? null
-          : 'Length must be greater than 0.'
+          : uiText("Length must be greater than 0.")
   const referenceScaleHint = referenceScaleInputError
     ? null
     : referenceScaleLengthHint(referenceScaleValue, referenceScaleUnit)
@@ -11298,7 +11303,7 @@ export function FloorplanPanel({
                     referenceScaleInputError ? 'border-destructive/60' : 'border-border',
                   )}
                   onChange={(event) => setReferenceScaleValue(event.target.value)}
-                  placeholder={`e.g. 3.5, 180cm or 5'11"`}
+                  placeholder={uiText("e.g. 3.5, 180cm or 5'11\"")}
                   type="text"
                   value={referenceScaleValue}
                 />
@@ -11433,6 +11438,7 @@ export function FloorplanPanel({
 
             <g
               data-floorplan-scene=""
+              data-motion-path-level={levelId}
               ref={floorplanSceneRef}
               transform={
                 floorplanSceneRotationDeg !== 0 ? `rotate(${floorplanSceneRotationDeg})` : undefined
@@ -11541,6 +11547,17 @@ export function FloorplanPanel({
                       `floorplan-wall-move-ghost-layer.tsx`. */}
                   <FloorplanWallMoveGhostLayer />
                 </g>
+                {isFloorplanOpen && (
+                  <>
+                    <FloorplanMotionReferenceLayer
+                      buildingPosition={buildingPosition}
+                      buildingRotationY={buildingRotationY}
+                      unitsPerPixel={floorplanUnitsPerPixel}
+                    />
+                    <FloorplanMoveRecordingPath levelId={levelId} />
+                    <FloorplanMotionDrawing levelId={levelId} unitsPerPixel={floorplanUnitsPerPixel} />
+                  </>
+                )}
                 <FloorplanMeasurementToolLayer />
                 <FloorplanRegisteredToolLayer />
                 {floorplanSceneSlot}

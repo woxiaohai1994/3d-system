@@ -1,0 +1,33 @@
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: llm-deepseek
+  disabled: true
+- insert:
+    - id: commands
+      name: '@deepseek-ai/dsh-commands'
+    - id: user-questions
+      name: '@deepseek-ai/dsh-user-questions'
+    - id: plan-mode
+      name: '@deepseek-ai/dsh-plan-mode'
+      config:
+        section: 'Discuss the design and inspect the current house. Record its room and tool permissions with set_edit_scope, then submit the complete user-visible plan through exit_plan_mode for approval. Only the host can grant edit permission.'
+    - id: goal
+      name: '@deepseek-ai/dsh-goal'
+    - id: tool-goal
+      name: '@deepseek-ai/dsh-tool-goal'
+    - id: goal-round-driver
+      name: '@deepseek-ai/dsh-goal-round-driver'
+    - id: command-goal
+      name: '@deepseek-ai/dsh-command-goal'
+    - id: tool-todo
+      name: '@deepseek-ai/dsh-tool-todo'
+    - id: llm-pi-ai
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers: !!js JSON.parse(process.env.PASCAL_ROUTES)
+    - id: pascal-editor
+      name: !!js process.env.PASCAL_PLUGIN

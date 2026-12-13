@@ -33,18 +33,11 @@ import type {
 
 class SceneContextCache {
   private context: SceneContext | null = null
-  private nodesHash = ''
-
-  /** Compute a content hash from node IDs to detect additions/deletions/swaps */
-  private computeHash(nodes: Record<string, unknown>): string {
-    const ids = Object.keys(nodes).sort()
-    return `${ids.length}:${ids.join(',')}`
-  }
+  private nodes: Record<string, unknown> | null = null
 
   /** Get cached context if the scene hasn't changed */
   get(nodes: Record<string, unknown>, levelId: string): SceneContext | null {
-    const hash = this.computeHash(nodes)
-    if (this.context && this.nodesHash === hash && this.context.levelId === levelId) {
+    if (this.context && this.nodes === nodes && this.context.levelId === levelId) {
       return this.context
     }
     return null
@@ -53,13 +46,13 @@ class SceneContextCache {
   /** Update cached context */
   set(context: SceneContext, nodes: Record<string, unknown>): void {
     this.context = context
-    this.nodesHash = this.computeHash(nodes)
+    this.nodes = nodes
   }
 
   /** Invalidate the cache */
   invalidate(): void {
     this.context = null
-    this.nodesHash = ''
+    this.nodes = null
   }
 }
 
@@ -371,10 +364,10 @@ export function invalidateSceneCache(): void {
  * Uses a version-based cache to skip re-serialization when the scene hasn't
  * changed between agentic loop iterations.
  */
-export function serializeSceneContext(): SceneContext {
+export function serializeSceneContext(requestedLevel?: string): SceneContext {
   const { nodes } = useScene.getState()
   const { selection } = useViewer.getState()
-  const levelId = selection.levelId
+  const levelId = (requestedLevel as AnyNodeId | undefined) ?? selection.levelId
 
   // Cache hit: use explicit invalidation via invalidateSceneCache()
   // The agent loop calls invalidateSceneCache() after ghost preview confirm.

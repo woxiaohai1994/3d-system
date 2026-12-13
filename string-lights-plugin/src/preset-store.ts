@@ -44,30 +44,70 @@ export function mergePresets<P extends { id: string }>(builtins: P[], saved: P[]
 }
 export const usePresetLibrary = create<PresetLibrary>(() => ({ colors: [], effects: [] }))
 let loaded = false
+let endpoint: string | undefined
+let revision = ''
+let reading: Promise<void> | undefined
+export function setSharedPresetStorage(url: string) {
+  endpoint = url
+}
+async function readShared() {
+  if (!endpoint) return
+  const response = await fetch(endpoint, { cache: 'no-store' })
+  if (!response.ok) throw Error('Preset library unavailable')
+  const library = parsePresetLibrary(await response.json())
+  revision = response.headers.get('etag') ?? ''
+  usePresetLibrary.setState(library)
+  const legacy = window.localStorage.getItem(PRESET_STORAGE_KEY)
+  const marker = PRESET_STORAGE_KEY + ':shared'
+  if (legacy && !window.localStorage.getItem(marker)) {
+    const old = parsePresetLibrary(JSON.parse(legacy))
+    await persist({
+      colors: mergePresets(old.colors, library.colors),
+      effects: mergePresets(old.effects, library.effects),
+    })
+    window.localStorage.setItem(marker, '1')
+  }
+  loaded = true
+}
+export async function refreshPresetLibrary() {
+  if (!endpoint) { loadPresetLibrary(); return }
+  reading ??= readShared().finally(() => { reading = undefined })
+  return reading
+}
 export function loadPresetLibrary() {
   if (loaded || typeof window === 'undefined') return
+  if (endpoint) { void refreshPresetLibrary().catch(() => {}); return }
   const raw = window.localStorage.getItem(PRESET_STORAGE_KEY)
   if (raw) usePresetLibrary.setState(parsePresetLibrary(JSON.parse(raw)))
   loaded = true
 }
-export function savePreset(kind: 'colors', preset: ColorPreset): void
-export function savePreset(kind: 'effects', preset: EffectPreset): void
-export function savePreset(kind: keyof PresetLibrary, preset: ColorPreset | EffectPreset) {
-  loadPresetLibrary()
+async function persist(next: PresetLibrary) {
+  if (endpoint) {
+    const response = await fetch(endpoint, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': revision },
+      body: JSON.stringify(next),
+    })
+    if (!response.ok) throw Error(response.status === 409 ? 'PRESET_CONFLICT' : 'Preset save failed')
+    revision = response.headers.get('etag') ?? ''
+  } else window.localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(next))
+  usePresetLibrary.setState(next)
+}
+export function savePreset(kind: 'colors', preset: ColorPreset): Promise<void>
+export function savePreset(kind: 'effects', preset: EffectPreset): Promise<void>
+export async function savePreset(kind: keyof PresetLibrary, preset: ColorPreset | EffectPreset) {
+  if (!loaded) await refreshPresetLibrary()
   const state = usePresetLibrary.getState()
   const next = parsePresetLibrary({
     ...state,
     [kind]: [...state[kind].filter((p) => p.id !== preset.id), preset],
   })
-  window.localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(next))
-  usePresetLibrary.setState(next)
+  await persist(next)
 }
-export function resetPreset(kind: keyof PresetLibrary, id: string) {
-  loadPresetLibrary()
+export async function resetPreset(kind: keyof PresetLibrary, id: string) {
+  if (!loaded) await refreshPresetLibrary()
   const state = usePresetLibrary.getState()
   const next = { ...state, [kind]: state[kind].filter((p) => p.id !== id) }
-  window.localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(next))
-  usePresetLibrary.setState(next)
+  await persist(next)
 }
 export function currentPresets() {
   try {

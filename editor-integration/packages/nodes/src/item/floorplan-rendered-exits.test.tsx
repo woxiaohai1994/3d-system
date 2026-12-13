@@ -3,6 +3,7 @@ import {
   type AnyNode,
   type AnyNodeId,
   createSceneApi,
+  emitter,
   getEffectiveNode,
   getSurfaceProvider,
   ItemNode,
@@ -40,14 +41,23 @@ import {
   Mesh,
   MeshBasicMaterial,
   Path,
+  PerspectiveCamera,
   Quaternion,
   Vector3,
 } from 'three'
 import { FloorplanRegistryMoveOverlay } from '../../../editor/src/components/editor-2d/floorplan-registry-move-overlay'
 import { FloorplanRegistryLayer } from '../../../editor/src/components/editor-2d/renderers/floorplan-registry-layer'
+import { ITEM_DOUBLE_CLICK_MS } from '../../../editor/src/components/tools/item/item-drop-clicks'
+import { useKeyboard } from '../../../editor/src/hooks/use-keyboard'
+import { SelectionManager } from '../../../editor/src/components/editor/selection-manager'
+import { clearBoxSelectHandled } from '../../../editor/src/components/tools/select/box-select-state'
+import { NodeArrowHandles } from '../../../editor/src/components/editor/node-arrow-handles'
+import { isCanvasReleaseClaimed } from '../../../editor/src/lib/canvas-click'
+import { FloorplanRenderProvider } from '../../../editor/src/components/editor-2d/floorplan-render-context'
+import { resolveFloorplanExportViewState } from '../../../editor/src/lib/floorplan/floorplan-export'
 import { sfxEmitter } from '../../../editor/src/lib/sfx-bus'
 import useEditor from '../../../editor/src/store/use-editor'
-import useInteractionScope from '../../../editor/src/store/use-interaction-scope'
+import useInteractionScope, { useMovingNode } from '../../../editor/src/store/use-interaction-scope'
 import { FloorElevationSystem } from '../../../viewer/src/systems/floor-elevation/floor-elevation-system'
 import { GeometrySystem } from '../../../viewer/src/systems/geometry/geometry-system'
 import { ItemSystem } from '../../../viewer/src/systems/item/item-system'
@@ -63,6 +73,7 @@ import { MoveItemTool } from './move-tool'
 class SvgNode extends Group {
   // Keep R3F from interpreting this SVG attribute as a pierced Three.js property.
   'data-node-id': string | undefined = undefined
+  'aria-label': string | undefined = undefined
   setAttribute(name: string, value: unknown) {
     ;(this as unknown as Record<string, unknown>)[name] = value
   }
@@ -146,6 +157,9 @@ beforeEach(() => {
       'requestAnimationFrame',
       'cancelAnimationFrame',
       'PointerEvent',
+      'Element',
+      'HTMLElement',
+      'HTMLSelectElement',
       'HTMLInputElement',
       'HTMLTextAreaElement',
     ].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
@@ -166,6 +180,9 @@ beforeEach(() => {
       cancelAnimationFrame: () => {},
     }),
     HTMLInputElement: class {},
+    Element: class {},
+    HTMLElement: class {},
+    HTMLSelectElement: class {},
     HTMLTextAreaElement: class {},
     PointerEvent: class extends Event {
       constructor(type: string, props: object) {
@@ -174,6 +191,7 @@ beforeEach(() => {
       }
     },
     document: {
+      documentElement: { lang: '' },
       body: { style: {} },
       activeElement: null,
       querySelector: () => ({
@@ -210,6 +228,8 @@ beforeEach(() => {
   useScene.temporal.getState().clear()
 })
 afterEach(() => {
+  // A grip release suppresses clicks for 50 ms. Each test mounts a fresh canvas.
+  clearBoxSelectHandled()
   extend({ Line, Path })
   loader.mockRestore()
   sceneRegistry.nodes.clear()
@@ -373,7 +393,7 @@ function fixture(
     baseline: structuredClone(nodes),
   }
 }
-async function pointer(type: string, p: readonly number[]) {
+async function pointer(type: string, p: readonly number[], shiftKey = false) {
   await act(async () => {
     window.dispatchEvent(
       Object.assign(new Event(type), {
@@ -382,7 +402,7 @@ async function pointer(type: string, p: readonly number[]) {
         button: 0,
         pointerId: 1,
         altKey: false,
-        shiftKey: false,
+        shiftKey,
         ctrlKey: false,
         metaKey: false,
       }),
@@ -462,6 +482,124 @@ async function moving(child: AnyNode) {
     useEditor.getState().setMovingNodeOrigin('2d')
   })
 }
+function renderInteractivePlan(levelId: AnyNodeId) {
+  const palette = resolveFloorplanExportViewState('metric', 'meters').palette
+  return create(
+    <FloorplanRenderProvider
+      palette={palette}
+      sceneRotationDeg={0}
+      getSceneRotationDeg={() => 0}
+      unitsPerPixel={0.01}
+      hatchPatternId="selection"
+    >
+      <RenderedScene levelId={levelId} />
+    </FloorplanRenderProvider>,
+  )
+}
+
+test('floorplan rotate arrow uses the hosted item pivot and supports cancel and undo', async () => {
+  const { child, level } = fixture('shelf', 'item', true)
+  const renderer = await renderInteractivePlan(level.id)
+  try {
+    await settle(renderer)
+    const frame = nodeLevelFrame(child.id, useScene.getState().nodes)
+    const center = frame.position
+    const initialHeading = Math.atan2(frame.axes[2][0], frame.axes[2][2])
+    const radians = Math.PI / 180
+    const pointForHeading = (degrees: number) => [
+      center[0] + Math.cos(initialHeading - degrees * radians),
+      center[2] + Math.sin(initialHeading - degrees * radians),
+    ]
+    const end = pointForHeading(4)
+    const initial = child.rotation[1]
+    const parentHeading = initialHeading - initial
+    for (const finish of ['pointercancel', 'pointerup']) {
+      const arc = renderer.scene.findAll(
+        (n) => n.props.pointerEvents === 'stroke' && n.props.style?.cursor === 'grab',
+      )[0]!
+      await act(async () => arc.props.onPointerDown({
+        button: 0, pointerId: 1, clientX: center[0] + 1, clientY: center[2],
+        currentTarget: {}, preventDefault() {}, stopPropagation() {},
+      }))
+      await pointer('pointermove', end)
+      await settle(renderer)
+      expect(sceneRegistry.nodes.get(child.id)!.rotation.y).toBeCloseTo(4 * radians - parentHeading)
+      await act(async () => window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Shift', shiftKey: true })))
+      for (const [target, snapped] of [[4, 0], [19, 15], [28, 30], [-13, -15], [-2, 0]] as const) {
+        if (target !== 4) await pointer('pointermove', pointForHeading(target), true)
+        const preview = useLiveNodeOverrides.getState().get(child.id)?.rotation as ItemNode['rotation']
+        expect(preview[1] + parentHeading).toBeCloseTo(snapped * radians)
+        const chip = renderer.scene.findByProps({ className: 'floorplan-rotation-readout' })
+        expect(chip.props['aria-label']).toBe(`${(snapped + 360) % 360}°`)
+      }
+      if (finish === 'pointercancel') {
+        await act(async () => window.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Shift', shiftKey: false })))
+        expect(sceneRegistry.nodes.get(child.id)!.rotation.y).toBeCloseTo(-2 * radians - parentHeading)
+      }
+      expect(useScene.getState().nodes[child.id]).toMatchObject({ rotation: child.rotation })
+      await pointer(finish, pointForHeading(-2), finish === 'pointerup')
+    }
+    const committed = useScene.getState().nodes[child.id] as ItemNode
+    const committedFrame = nodeLevelFrame(child.id, useScene.getState().nodes)
+    expect(Math.atan2(committedFrame.axes[2][0], committedFrame.axes[2][2])).toBeCloseTo(0)
+    expect(committed.position).toEqual(child.position)
+    expect(committed.parentId).toBe(child.parentId)
+    await act(async () => useScene.temporal.getState().undo())
+    expect(useScene.getState().nodes[child.id]).toMatchObject({ rotation: child.rotation })
+  } finally {
+    await renderer.unmount()
+  }
+})
+
+test('floorplan corner drag previews the hosted model, commits once, and can be undone', async () => {
+  const { child, level } = fixture('shelf', 'item', false)
+  const renderer = await renderInteractivePlan(level.id)
+  try {
+    await settle(renderer)
+    const arrows = renderer.scene.findAll(
+      (n) => n.props.pointerEvents === 'fill' && n.props.style?.cursor === 'ew-resize',
+    )
+    expect(arrows).toHaveLength(1)
+    const item = child as ItemNode
+    const g = buildItemFloorplan(item, {
+      resolve: (id) => useScene.getState().nodes[id],
+      viewState: { selected: true },
+    } as never)
+    const corner =
+      g?.kind === 'group' &&
+      g.children.find((p) => p.kind === 'move-arrow')
+    if (!corner || corner.kind !== 'move-arrow') throw new Error('Missing corner handle')
+    const { axis, reach } = corner.payload as { axis: number[]; reach: number }
+    const end = [corner.point[0] + axis[0]! * reach, corner.point[1] + axis[1]! * reach]
+    await act(async () =>
+      arrows[0]!.props.onPointerDown({
+        button: 0,
+        pointerId: 1,
+        clientX: corner.point[0],
+        clientY: corner.point[1],
+        currentTarget: {},
+        preventDefault() {},
+        stopPropagation() {},
+      }),
+    )
+    await pointer('pointermove', end)
+    await settle(renderer)
+    expect(useLiveNodeOverrides.getState().get(item.id)?.scale).toEqual([2, 2, 2])
+    expect(sceneRegistry.nodes.get(item.id)!.children.some((object) => object.scale.x === 2)).toBe(
+      true,
+    )
+    expect(useScene.getState().nodes[item.id]).toMatchObject({ scale: [1, 1, 1] })
+    await pointer('pointerup', end)
+    expect(useScene.getState().nodes[item.id]).toMatchObject({
+      scale: [2, 2, 2],
+      position: item.position,
+    })
+    await act(async () => useScene.temporal.getState().undo())
+    expect(useScene.getState().nodes[item.id]).toMatchObject({ scale: [1, 1, 1] })
+  } finally {
+    await renderer.unmount()
+  }
+})
 for (const kind of hostKinds)
   for (const childKind of ['item', 'procedural-item'] as const)
     for (const nested of [false, true]) {
@@ -866,6 +1004,232 @@ function CatalogMover({ source }: { source: ItemNode }) {
   const node = useMemo(() => structuredClone(source), [source])
   return withoutLabels(MoveItemTool({ node }))
 }
+
+async function renderItemPickup() {
+  const { child, host, level } = fixture('item', 'item', false)
+  const source = {
+    ...child, parentId: level.id, position: [0, 0, 0],
+    name: 'Bedroom lamp', scale: [1.2, 1.2, 1.2], slots: { shade: 'library:linen' },
+    metadata: { isNew: true, label: 'keep' },
+  } as ItemNode
+  useScene.setState({ nodes: {
+    ...useScene.getState().nodes,
+    [source.id]: source,
+    [host.id]: { ...host, children: [] } as AnyNode,
+    [level.id]: { ...level, children: [host.id, source.id] },
+  } })
+  useViewer.getState().setSelection({ selectedIds: [] })
+  useEditor.setState({ viewMode: '3d', phase: 'furnish', mode: 'select', tool: null, movingNodeOrigin: null })
+  function ActiveMover() {
+    useKeyboard()
+    const moving = useMovingNode()
+    return moving?.type === 'item' ? <CatalogMover source={moving} /> : null
+  }
+  const renderer = await create(<><SelectionManager /><ActiveMover /><RenderedScene levelId={level.id} /></>)
+  const ids = Object.keys(useScene.getState().nodes).sort()
+  const clickItem = async () => {
+    const release = new PointerEvent('pointerup', { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 30, clientY: 40 })
+    const event = {
+      node: useScene.getState().nodes[source.id], object: sceneRegistry.nodes.get(source.id),
+      position: [0, 0, 0], localPosition: [0, 0, 0], nativeEvent: { nativeEvent: release },
+      stopPropagation() {},
+    }
+    await act(async () => emitter.emit('item:click', event as never))
+    await act(async () => emitter.emit('node:click', event as never))
+    return release
+  }
+  return { renderer, ids, source, clickItem }
+}
+
+async function confirmSingleDrop() {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, ITEM_DOUBLE_CLICK_MS + 15)) })
+}
+
+test('3D selection scales a nested item from its left grip, with cancel and one-step undo', async () => {
+  const { child, level } = fixture('named', 'item', true)
+  if (child.type !== 'item') throw new Error('Expected a catalog item')
+  useEditor.setState({ viewMode: '3d', isFloorplanHovered: false })
+  const camera = new PerspectiveCamera(45, 800 / 600, 0.1, 100)
+  const renderer = await create(<RenderedScene levelId={level.id} />, {
+    camera,
+    width: 800,
+    height: 600,
+    beforeReturn(canvas) {
+      canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect
+    },
+  })
+  try {
+    await settle(renderer)
+    await renderer.update(
+      <>
+        <RenderedScene levelId={level.id} />
+        <NodeArrowHandles />
+      </>,
+    )
+    await settle(renderer)
+    const grips = renderer.scene.findAll(
+      (entry) => entry.props.geometry?.type === 'CylinderGeometry' && !!entry.props.onPointerDown,
+    )
+    expect(grips).toHaveLength(1)
+    const hit = grips[0]!
+    const grip = hit.instance.getWorldPosition(new Vector3())
+    const pose = worldMatrix(child.id)
+    const expectedGrip = new Vector3(-0.4, 0.08, 0).applyMatrix4(pose)
+    expect(grip.distanceTo(expectedGrip)).toBeLessThan(0.00001)
+    camera.position.copy(grip).add(new Vector3(4, 5, 8))
+    camera.lookAt(grip)
+    camera.updateMatrixWorld()
+    const outward = new Vector3(-child.asset.dimensions[0] / 2, 0, 0)
+      .applyMatrix4(pose)
+      .sub(new Vector3().setFromMatrixPosition(pose))
+    function atPoint(type: string, point: Vector3) {
+      const ndc = point.clone().project(camera)
+      return new PointerEvent(type, {
+        button: 0,
+        pointerId: 1,
+        clientX: (ndc.x + 1) * 400,
+        clientY: (1 - ndc.y) * 300,
+      })
+    }
+    const nodeIds = Object.keys(useScene.getState().nodes)
+    for (const cancel of [true, false]) {
+      await act(async () => {
+        let claimed = false
+        hit.props.onPointerDown({
+          button: 0,
+          nativeEvent: atPoint('pointerdown', grip),
+          stopPropagation() {
+            claimed = true
+          },
+        })
+        expect(claimed).toBe(true)
+        expect(useViewer.getState().inputDragging).toBe(true)
+        window.dispatchEvent(atPoint('pointermove', grip.clone().add(outward)))
+        expect(useLiveNodeOverrides.getState().overrides.get(child.id)?.scale).toEqual([2, 2, 2])
+        expect(useScene.getState().nodes[child.id]).toEqual(child)
+        if (cancel) window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }))
+        window.dispatchEvent(atPoint('pointerup', grip.clone().add(outward)))
+      })
+      expect(useLiveNodeOverrides.getState().overrides.has(child.id)).toBe(false)
+      expect(useViewer.getState().inputDragging).toBe(false)
+      const expected = cancel ? child : { ...child, scale: [2, 2, 2] }
+      expect(useScene.getState().nodes[child.id]).toEqual(expected)
+      expect(Object.keys(useScene.getState().nodes)).toEqual(nodeIds)
+      expect(useScene.temporal.getState().pastStates).toHaveLength(cancel ? 0 : 1)
+    }
+    await act(async () => useScene.temporal.getState().undo())
+    expect(useScene.getState().nodes[child.id]).toEqual(child)
+  } finally {
+    await renderer.unmount()
+  }
+})
+
+test('3D body click picks up the selected item and each drop moves the same node exactly once', async () => {
+  const { renderer, ids, source, clickItem } = await renderItemPickup()
+  try {
+    await settle(renderer)
+    await clickItem()
+    expect(useViewer.getState().selection.selectedIds).toEqual([source.id])
+    for (const x of [4, 8]) {
+      const before = (useScene.getState().nodes[source.id] as ItemNode).position
+      expect(isCanvasReleaseClaimed(await clickItem())).toBe(true)
+      expect(useInteractionScope.getState().scope.kind).toBe('moving')
+      for (const offset of [0, x]) {
+        const position = [before[0] + offset, 0, before[2]]
+        await act(async () => {
+          emitter.emit('grid:move', { nativeEvent: {}, position, localPosition: position } as never)
+          await new Promise(resolve => setTimeout(resolve, 5))
+        })
+      }
+      expect(isCanvasReleaseClaimed(await clickItem())).toBe(true)
+      await confirmSingleDrop()
+      const placed = useScene.getState().nodes[source.id] as ItemNode
+      expect(placed.position[0]).toBeCloseTo(before[0] + x)
+      expect(placed.metadata).toEqual({ label: 'keep' })
+      expect(useViewer.getState().selection.selectedIds).toEqual([source.id])
+      expect(Object.keys(useScene.getState().nodes).sort()).toEqual(ids)
+      expect(useInteractionScope.getState().scope.kind).not.toBe('moving')
+    }
+    await act(async () => useScene.temporal.getState().undo())
+    expect((useScene.getState().nodes[source.id] as ItemNode).position[0]).toBeCloseTo(4)
+    await act(async () => useScene.temporal.getState().undo())
+    expect(useScene.getState().nodes[source.id]).toMatchObject({
+      position: source.position, metadata: { label: 'keep' },
+    })
+    const copy = ItemNode.parse({ ...source, id: undefined })
+    await act(async () => useEditor.getState().setMovingNode(copy))
+    expect(useInteractionScope.getState().scope.kind).toBe('placing')
+    const destination = [11, 0, 5]
+    await act(async () => {
+      emitter.emit('grid:move', { nativeEvent: {}, position: source.position, localPosition: source.position } as never)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      emitter.emit('grid:move', { nativeEvent: {}, position: destination, localPosition: destination } as never)
+    })
+    await act(async () => {
+      emitter.emit('grid:click', { nativeEvent: {}, position: destination, localPosition: destination } as never)
+    })
+    expect(Object.keys(useScene.getState().nodes)).toHaveLength(ids.length + 1)
+    const [copyId] = useViewer.getState().selection.selectedIds
+    expect(copyId).toBeDefined()
+    expect(ids).not.toContain(copyId!)
+    expect(useScene.getState().nodes[copyId!]).toMatchObject({ type: 'item', position: destination })
+  } finally {
+    await renderer.unmount()
+  }
+})
+for (const exit of ['cancel', 'tool switch'] as const) {
+  test(`double-click stamps one copy, continues placing copies and exits on ${exit}`, async () => {
+    const { renderer, ids, source, clickItem } = await renderItemPickup()
+    const moveTo = async (x: number) => {
+      const position = [x, 0, 0]
+      await act(async () => {
+        emitter.emit('grid:move', { nativeEvent: {}, position, localPosition: position } as never)
+        await new Promise(resolve => setTimeout(resolve, 5))
+      })
+    }
+    const newItems = () => Object.values(useScene.getState().nodes).filter(
+      (n): n is ItemNode => n.type === 'item' && !ids.includes(n.id),
+    )
+    try {
+      await settle(renderer)
+      await clickItem()
+      await clickItem()
+      await moveTo(0)
+      await moveTo(4)
+      await clickItem()
+      await clickItem()
+      expect(useInteractionScope.getState().scope).toMatchObject({ kind: 'moving', copying: true })
+      expect(useScene.getState().nodes[source.id]).toMatchObject({ position: source.position })
+      expect(newItems().filter(n => !n.metadata?.isTransient).map(n => n.position)).toEqual([[4, 0, 0]])
+      expect(newItems().filter(n => n.metadata?.isTransient)).toHaveLength(1)
+      await moveTo(8)
+      await clickItem()
+      expect(newItems().filter(n => !n.metadata?.isTransient).map(n => n.position)).toEqual([[4, 0, 0], [8, 0, 0]])
+      await moveTo(12)
+      await act(async () => {
+        if (exit === 'cancel') window.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape', code: 'Escape' }))
+        else useEditor.getState().setTool('wall')
+      })
+      await confirmSingleDrop()
+      expect(newItems()).toHaveLength(2)
+      for (const item of newItems()) {
+        expect(item).toMatchObject({
+          name: source.name, scale: source.scale, rotation: source.rotation, slots: source.slots,
+          metadata: { label: 'keep' },
+        })
+        expect(item.metadata?.isTransient).not.toBe(true)
+      }
+      if (exit === 'tool switch') expect(useEditor.getState().tool).toBe('wall')
+      await act(async () => useScene.temporal.getState().undo())
+      expect(newItems().map(n => n.position)).toEqual([[4, 0, 0]])
+      await act(async () => useScene.temporal.getState().undo())
+      expect(newItems()).toHaveLength(0)
+      expect(useScene.getState().nodes[source.id]).toMatchObject({ position: source.position })
+    } finally {
+      await renderer.unmount()
+    }
+  })
+}
 for (const phase of ['retained', 'exited', 'floor'])
   for (const key of ['r', 't'])
     test(`2D drag does not commit ${key} rotation ${phase}`, async () => {
@@ -1134,7 +1498,7 @@ test('audit: block top exit clears face storage and lands upright at the floor d
     ...child,
     parentId: block.id,
     position: [0, 0, 0] as [number, number, number],
-    rotation: [Math.PI / 2, 0, 0] as [number, number, number],
+    rotation: [Math.PI / 2, 0.35, 0] as [number, number, number],
     blockFaceId: face.id,
   }
   useScene.setState({
@@ -1148,11 +1512,26 @@ test('audit: block top exit clears face storage and lands upright at the floor d
   const renderer = await create(<RenderedScene levelId={level.id} />)
   try {
     await settle(renderer)
+    const initialForward = new Vector3(0, 0, 1).transformDirection(worldMatrix(child.id))
+    const facePlacement = blockDefinition.capabilities?.faceHost?.resolvePlacement({
+      host: block,
+      asset: (source as ItemNode).asset,
+      draftItem: source as ItemNode,
+      currentFaceId: face.id,
+      localPosition: getBlockFaceFrame(block.topology, face.id)!.origin,
+      object: sceneRegistry.nodes.get(block.id)!,
+      rawDimensions: [0.2, 0.2, 0.2],
+      dimensions: [0.2, 0.2, 0.2],
+      snapScalar: (value) => value,
+    })
+    expect(facePlacement?.rotation).toEqual(source.rotation)
     await moving(source)
     await pointer('pointermove', [0, 0])
     await pointer('pointermove', [8, 8])
     await settle(renderer)
     const before = worldMatrix(child.id)
+    const previewForward = new Vector3(0, 0, 1).transformDirection(before)
+    expect(previewForward.distanceTo(initialForward)).toBeLessThan(1e-6)
     await pointer('pointerup', [8, 8])
     await settle(renderer)
     const result = useScene.getState().nodes[child.id] as ItemNode

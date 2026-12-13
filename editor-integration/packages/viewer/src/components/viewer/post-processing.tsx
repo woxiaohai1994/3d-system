@@ -227,7 +227,9 @@ const PostProcessingPasses = ({
 
   // Background color uniform — updated every frame via lerp, read by the TSL pipeline.
   // Initialised from the current scene theme so there's no flash on first render.
-  const initTheme = getSceneTheme(useViewer.getState().sceneTheme)
+  const initTheme = getSceneTheme(
+    useViewer.getState().lightingTheme ?? useViewer.getState().sceneTheme,
+  )
   const initBg = initTheme.background
   const bgUniform = useRef(uniform(new Color(initBg)))
   const bgCurrent = useRef(new Color(initBg))
@@ -504,7 +506,7 @@ const PostProcessingPasses = ({
       // Extract normal from color-encoded texture (SSGI consumes the node form).
       const normalNode = scenePassNormal
       const sceneNormal = normalNode
-        ? sample((uv) => unpackRGBToNormal(normalNode.sample(uv)))
+        ? sample((uv) => unpackRGBToNormal(normalNode.sample(uv).rgb))
         : null
 
       if (ssgiEnabled && scenePassDepth && sceneNormal) {
@@ -587,7 +589,7 @@ const PostProcessingPasses = ({
       // horizon disc) matches it exactly.
       const gradeRgb = (rgb: any) =>
         saturation(
-          rgb.div(0.18).pow(vec3(GRADE_PARAMS.contrast)).mul(0.18),
+          rgb.max(0).div(0.18).pow(vec3(GRADE_PARAMS.contrast)).mul(0.18),
           GRADE_PARAMS.saturation,
         )
       if (shading === 'rendered') {
@@ -664,15 +666,14 @@ const PostProcessingPasses = ({
       if (shading === 'rendered') {
         bgGradient = gradeRgb(bgGradient)
       }
-      const sceneComposite = compositeWithOutlines.rgb
-      const composited = mix(bgGradient, sceneComposite, contentAlpha)
+      const composited = mix(bgGradient, compositeWithOutlines.rgb, contentAlpha)
       // Transparent-black overlay targets already contain premultiplied RGB.
       let finalOutput: ReturnType<typeof premultiplyAlpha> | ReturnType<typeof vec4> =
         compositePremultiplied(overlays, vec4(composited, tslFloat(1)))
       if (transparentBackground) {
         const composed = compositePremultiplied(
           overlays,
-          vec4(sceneComposite.mul(visualAlpha), visualAlpha),
+          vec4(compositeWithOutlines.rgb.mul(visualAlpha), visualAlpha),
         )
         const alpha = composed.a
         const straightRgb = composed.rgb.div(alpha.max(tslFloat(0.00001)))
@@ -769,21 +770,29 @@ const PostProcessingPasses = ({
     }
 
     // Animate background colour toward the current scene theme target (same lerp as AnimatedBackground)
-    const bgTheme = getSceneTheme(useViewer.getState().sceneTheme)
+    const bgTheme = getSceneTheme(
+      useViewer.getState().lightingTheme ?? useViewer.getState().sceneTheme,
+    )
+    const skyMix = useViewer.getState().lightingTheme
+      ? 1 - Math.exp(-Math.min(delta, 0.07) * 2.65)
+      : Math.min(delta, 0.1) * 4
     bgTarget.current.set(bgTheme.background)
-    bgCurrent.current.lerp(bgTarget.current, Math.min(delta, 0.1) * 4)
+    bgCurrent.current.lerp(bgTarget.current, skyMix)
     bgUniform.current.value.copy(bgCurrent.current)
     bgSkyTarget.current.set(bgTheme.backgroundSky ?? bgTheme.background)
-    bgSkyCurrent.current.lerp(bgSkyTarget.current, Math.min(delta, 0.1) * 4)
+    bgSkyCurrent.current.lerp(bgSkyTarget.current, skyMix)
     bgSkyUniform.current.value.copy(bgSkyCurrent.current)
     bgHazeTarget.current.set(
       horizonHazeColor(bgTheme.backgroundSky ?? bgTheme.background, bgTheme.appearance),
     )
-    bgHazeCurrent.current.lerp(bgHazeTarget.current, Math.min(delta, 0.1) * 4)
+    bgHazeCurrent.current.lerp(bgHazeTarget.current, skyMix)
     bgHazeUniform.current.value.copy(bgHazeCurrent.current)
     bgSkyDeepTarget.current.set(deepSkyColor(bgTheme.backgroundSky ?? bgTheme.background))
-    bgSkyDeepCurrent.current.lerp(bgSkyDeepTarget.current, Math.min(delta, 0.1) * 4)
+    bgSkyDeepCurrent.current.lerp(bgSkyDeepTarget.current, skyMix)
     bgSkyDeepUniform.current.value.copy(bgSkyDeepCurrent.current)
+    // The renderer updates the camera later, inside render(). World-space
+    // reprojection must see the same pose when a drag starts between frames.
+    camera.updateMatrixWorld()
     camProjInvUniform.current.value.copy(camera.projectionMatrixInverse)
     camWorldUniform.current.value.copy(camera.matrixWorld)
     // Ink colour follows the (lerping) background luminance — snaps dark↔light.

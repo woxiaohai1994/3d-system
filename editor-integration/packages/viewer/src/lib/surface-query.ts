@@ -69,7 +69,7 @@ export function proximityTree(geometry: BufferGeometry) {
   return tree
 }
 
-function triangleVisible(mesh: Mesh, triangleIndex: number) {
+export function triangleVisible(mesh: Mesh, triangleIndex: number) {
   const start = triangleIndex * 3
   const range = mesh.geometry.drawRange
   if (start < range.start || start + 3 > range.start + range.count) return false
@@ -208,7 +208,7 @@ export function registerSurfaceSource(owner: Object3D, source: () => Object3D) {
   }
 }
 
-function queryTargets(targets: readonly SurfaceQueryTarget[], options: SurfaceQueryOptions) {
+export function queryTargets(targets: readonly SurfaceQueryTarget[], options: SurfaceQueryOptions) {
   return targets.flatMap((target) => {
     const factory = sources.get(target.object)
     if (!factory) return [target]

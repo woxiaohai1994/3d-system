@@ -20,6 +20,7 @@ import {
 } from '@pascal-app/core'
 import {
   getPascalTextureRef,
+  getUncutWallGeometry,
   isViewerPresentationTextureBorrowed,
   poseDoorMovingParts,
   poseWindowMovingParts,
@@ -784,14 +785,16 @@ function cloneSceneForExport(
   if (excludedObjects.has(source)) return new THREE.Group()
 
   const clone = source.clone(false)
+  if (source.userData.wallCutawayContent) clone.visible = true
   clone.userData = cloneExportUserData(source.userData)
   const renderable = source as THREE.Mesh
   const renderableClone = clone as THREE.Mesh
   if (renderable.geometry) {
-    let geometry = cache.geometries.get(renderable.geometry)
+    const authored = getUncutWallGeometry(renderable)
+    let geometry = cache.geometries.get(authored)
     if (!geometry) {
-      geometry = renderable.geometry.clone()
-      cache.geometries.set(renderable.geometry, geometry)
+      geometry = authored.clone()
+      cache.geometries.set(authored, geometry)
     }
     renderableClone.geometry = geometry
   }

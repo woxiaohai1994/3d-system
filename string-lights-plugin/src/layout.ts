@@ -1,6 +1,8 @@
-import { CatmullRomCurve3, Color, Vector3 } from 'three'
+import { CatmullRomCurve3, Vector3 } from 'three'
 import { MAX_BULBS, parseLightSettings, type LightSettings, type Vec3 } from './schema'
 import { arrangement } from './appearance'
+import { bulbColor, seededRandom } from './bulb-colors'
+export { bulbColor, seededRandom } from './bulb-colors'
 
 export type Lamp = {
   position: Vec3
@@ -25,33 +27,6 @@ export type LightLayout = {
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const pointLerp = (a: Vec3, b: Vec3, t: number): Vec3 => a.map((v, i) => lerp(v, b[i]!, t)) as Vec3
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]!))
-export function seededRandom(seed: number) {
-  let value = seed >>> 0
-  return () => {
-    value += 0x6d2b79f5
-    let n = Math.imul(value ^ (value >>> 15), value | 1)
-    n ^= n + Math.imul(n ^ (n >>> 7), n | 61)
-    return ((n ^ (n >>> 14)) >>> 0) / 4294967296
-  }
-}
-export function bulbColor(
-  settings: Pick<LightSettings, 'colors' | 'colorRule' | 'blockSize' | 'smart' | 'seed'>,
-  index: number,
-  total: number,
-): string {
-  const colors = settings.colors
-  if (settings.colorRule === 'uniform') return colors[0]!
-  if (settings.colorRule === 'sequence') return colors[index % colors.length]!
-  if (settings.colorRule === 'blocks')
-    return colors[Math.floor(index / settings.blockSize) % colors.length]!
-  if (settings.colorRule === 'random')
-    return settings.smart
-      ? colors[Math.floor(seededRandom(settings.seed + index * 7919)() * colors.length)]!
-      : colors[index % colors.length]!
-  const p = (index / Math.max(1, total - 1)) * (colors.length - 1)
-  const a = Math.floor(p)
-  return `#${new Color(colors[a]).lerp(new Color(colors[Math.min(a + 1, colors.length - 1)]), p - a).getHexString()}`
-}
 export function buildCable(n: LightSettings): Vec3[] {
   if (n.mode === 'scatter') return []
   if (n.mode === 'wrap') {
@@ -184,8 +159,10 @@ export function makeLayout(n: LightSettings): LightLayout {
     const stations = pair ? Math.ceil(requested / 2) : requested
     const step =
       n.distribution === 'count' ? length / Math.max(1, stations - (n.closed ? 0 : 1)) : n.spacing
+    const useMounts = n.mountsAtPoints && n.mode === 'path' && !n.closed && n.curve === 'straight' &&
+      n.distribution === 'count' && stations === cable.length
     for (let i = 0; i < stations; i++) {
-      const nominal = stations === 1 ? length / 2 : i * step
+      const nominal = useMounts ? lengths[i]! : stations === 1 ? length / 2 : i * step
       const d = Math.min(length, Math.max(0, nominal))
       let low = 1,
         high = lengths.length - 1

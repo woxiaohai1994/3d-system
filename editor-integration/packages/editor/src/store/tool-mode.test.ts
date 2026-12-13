@@ -15,11 +15,19 @@ beforeEach(resetToolMode)
 afterEach(resetToolMode)
 
 describe('ToolMode transition', () => {
-  test('entering navigation cancels the active tool without changing the scene or selection', () => {
+  test('entering pan cancels the active tool and clears selection while keeping the current floor', () => {
     useEditor.getState().armToolMode({ mode: 'build', tool: 'wall' })
     useInteractionScope.getState().begin({ kind: 'drafting', tool: 'wall' })
     const nodes = useScene.getState().nodes
-    const selection = useViewer.getState().selection
+    const viewer = useViewer.getState()
+    const previousSelection = viewer.selection
+    viewer.setSelection({
+      buildingId: 'building_test',
+      levelId: 'level_test',
+      zoneId: 'zone_test',
+      selectedIds: ['wall_test', 'item_test'],
+    })
+    viewer.setPreviewSelectedIds(['wall_preview'])
     let cancelled = false
     const cancel = () => {
       cancelled = true
@@ -31,11 +39,33 @@ describe('ToolMode transition', () => {
       expect(useInteractionScope.getState().scope.kind).toBe('idle')
       expect(useEditor.getState().tool).toBeNull()
       expect(useScene.getState().nodes).toBe(nodes)
-      expect(useViewer.getState().selection).toBe(selection)
+      const cleared = useViewer.getState().selection
+      expect(cleared).toEqual({
+        buildingId: 'building_test',
+        levelId: 'level_test',
+        zoneId: null,
+        selectedIds: [],
+      })
+      expect(useViewer.getState().previewSelectedIds).toEqual([])
       useEditor.getState().armToolMode({ mode: 'select' })
-      expect(useViewer.getState().selection).toBe(selection)
+      expect(useViewer.getState().selection).toBe(cleared)
     } finally {
       emitter.off('tool:cancel', cancel)
+      viewer.setSelection(previousSelection)
+      viewer.setPreviewSelectedIds(viewer.previewSelectedIds)
+    }
+  })
+
+  test('entering pan in the site phase deselects the building', () => {
+    const viewer = useViewer.getState()
+    try {
+      useEditor.getState().setPhase('site')
+      viewer.setSelection({ buildingId: 'building_test' })
+      useEditor.getState().setMode('pan')
+      expect(useViewer.getState().selection.buildingId).toBeNull()
+    } finally {
+      viewer.setSelection(viewer.selection)
+      viewer.setPreviewSelectedIds(viewer.previewSelectedIds)
     }
   })
 

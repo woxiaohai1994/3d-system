@@ -1,0 +1,361 @@
+import { expect, test } from 'bun:test'
+import {
+  type AnyNode,
+  ColumnNode,
+  DoorNode,
+  FenceNode,
+  LevelNode,
+  nodeRegistry,
+  registerNode,
+  SlabNode,
+  useScene,
+  WallNode,
+  WindowNode,
+} from '@pascal-app/core'
+import { Group, InstancedBufferAttribute, Scene, Vector3 } from 'three'
+import { changeLightNode, createLightNode } from '../../../string-lights-plugin/src/commands'
+import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
+import {
+  createEmitterSync,
+  registerEmitters,
+} from '../../packages/viewer/src/systems/item-light/emitters'
+import { buildLightGrid, stride } from '../../packages/viewer/src/systems/item-light/light-grid'
+import { itemIntensity } from '../../packages/viewer/src/systems/item-light/item-light-system'
+import { buildLightGeometry, geometryKey } from '../../../string-lights-plugin/src/geometry'
+import { bulbEmitters } from '../../../string-lights-plugin/src/emitters'
+import { bulbReach, candela, profiles } from '../../../string-lights-plugin/src/photometry'
+import { installOnHost } from '../../../string-lights-plugin/src/quick-install'
+import {
+  bulbLook,
+  layoutOnHost,
+  mountKind,
+  quickRope,
+  ropeSag,
+} from '../../../string-lights-plugin/src/quick-layout'
+import { washSettings } from '../../../string-lights-plugin/src/wash-settings'
+import { washEmitters } from '../../../string-lights-plugin/src/wash'
+import { washRows } from '../../apps/editor/lib/backlot/wash'
+
+const level = LevelNode.parse({ level: 0 })
+const nodes = (...list: AnyNode[]) => Object.fromEntries([level, ...list].map((n) => [n.id, n]))
+
+test('two clicks give a hanging Edison strand, with limited sag near the ground and an explicit taut option', () => {
+  const path = quickRope('sag', 's14')
+  expect(path.arrangement).toBe('pendant')
+  expect(ropeSag(path.points, 'straight')).toBe(0)
+  expect(ropeSag(path.points, 'sag')).toBeCloseTo(0.475)
+  expect(
+    ropeSag(
+      [
+        [0, 0.3, 0],
+        [10, 0.5, 0],
+      ],
+      'auto',
+    ),
+  ).toBeLessThan(0.1)
+  const first = createLightNode(path, level.id)
+  const c9 = changeLightNode(first, bulbLook('c9', true))
+  expect(c9.points).toEqual(first.points)
+  expect(c9.bulbHead).toBe('c9')
+  expect(c9.orientation).toBe('up')
+  expect(c9.colors).toEqual(first.colors)
+})
+
+test('a rotated wall has an open doorway and a closed window perimeter on its exterior', () => {
+  const wall = WallNode.parse({
+    parentId: level.id,
+    start: [3, 2],
+    end: [3, 8],
+    frontSide: 'exterior',
+    thickness: 0.18,
+  })
+  const door = DoorNode.parse({
+    parentId: wall.id,
+    wallId: wall.id,
+    width: 1,
+    height: 2,
+    position: [2, 1, 0],
+  })
+  const win = WindowNode.parse({
+    parentId: wall.id,
+    wallId: wall.id,
+    width: 1,
+    height: 1,
+    position: [4, 1.5, 0],
+  })
+  const graph = nodes(wall, door, win)
+  const fitted = layoutOnHost(graph, door.id)
+  expect(fitted.closed).toBe(false)
+  expect(fitted.points).toHaveLength(4)
+  expect(fitted.points.every(([x]) => x < 3)).toBe(true)
+  expect(fitted.points[0]![1]).toBeCloseTo(0.09)
+  expect(fitted.points[1]![1]).toBeGreaterThan(2)
+  expect(fitted.anchors.every((a) => a.nodeId === door.id)).toBe(true)
+  expect(layoutOnHost(graph, win.id).closed).toBe(true)
+})
+test('default posts use the rendered shaft, not the dimensions of the base', () => {
+  const post = ColumnNode.parse({ crossSection: 'round', radius: 0.125 })
+  const { anchors } = layoutOnHost({ [post.id]: post }, post.id)
+  for (const {
+    localPosition: [x, , z],
+  } of anchors) {
+    const gap = Math.hypot(x, z) - post.radius * 0.72
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThan(0.014)
+  }
+})
+
+test('round and rectangular columns keep the cord outside the shaft, with trims clear', () => {
+  for (const crossSection of ['round', 'square', 'rectangular'] as const) {
+    const post = ColumnNode.parse({
+      parentId: level.id,
+      crossSection,
+      radius: 0.26,
+      shaftCornerRadius: 0,
+      shaftStartScale: 1,
+      shaftEndScale: 1,
+      width: 0.2,
+      depth: 0.44,
+      position: [3, 0, 2],
+      rotation: 0.7,
+    })
+    const { points, anchors } = layoutOnHost(nodes(post), post.id)
+    expect(points.length).toBe(anchors.length)
+    expect(points.length).toBeLessThanOrEqual(512)
+    for (let i = 1; i < anchors.length; i++) {
+      const a = anchors[i - 1]!.localPosition,
+        b = anchors[i]!.localPosition
+      const x = Math.abs((a[0] + b[0]) / 2),
+        z = Math.abs((a[2] + b[2]) / 2)
+      expect(a[1]).toBeLessThan(b[1])
+      if (crossSection === 'round') expect(Math.hypot(x, z)).toBeGreaterThan(post.radius)
+      else expect(x > 0.1 || z > (crossSection === 'square' ? 0.1 : 0.22)).toBe(true)
+    }
+  }
+})
+test('fence follows the deck, preserves each post, and supports a straight or sagging curved run', () => {
+  const slab = SlabNode.parse({
+    parentId: level.id,
+    polygon: [
+      [0, 0],
+      [7, 0],
+      [7, 4],
+      [0, 4],
+    ],
+    elevation: 1.2,
+  })
+  const rail = FenceNode.parse({
+    parentId: level.id,
+    start: [0, 0],
+    end: [6, 0],
+    postSpacing: 2,
+    height: 1.3,
+    supportSlabId: slab.id,
+    supportOffset: 0.1,
+  })
+  const graph = nodes(slab, rail)
+  const drape = layoutOnHost(graph, rail.id)
+  expect(drape.points).toHaveLength(4)
+  expect(drape.points[0]![1]).toBeCloseTo(2.555)
+  expect(drape.curve).toBe('sag')
+  expect(layoutOnHost(graph, rail.id, true).curve).toBe('straight')
+  const curve = nodes(slab, { ...rail, curveOffset: 0.7 })
+  const dipped = layoutOnHost(curve, rail.id),
+    taut = layoutOnHost(curve, rail.id, true)
+  expect(dipped.points[4]![1]).toBeLessThan(taut.points[4]![1])
+  expect(dipped.points[8]).toEqual(taut.points[8])
+})
+test('shrub rules are explicit and do not infer separate plants inside merged imports', () => {
+  const shrub = {
+    type: 'trees:tree',
+    id: 'tree_1',
+    preset: 'bush',
+    position: [2, 0, 3],
+    height: 0.8,
+  } as unknown as AnyNode
+  expect(mountKind({ type: 'item', name: 'bush' })).toBeUndefined()
+  const lights = layoutOnHost(nodes(shrub), shrub.id)
+  expect(lights.mode).toBe('scatter')
+  expect(lights.cableVisible).toBe(false)
+  expect(lights.count).toBeGreaterThan(20)
+})
+test('repeating auto install reuses the same string and preserves styling', () => {
+  const saved = useScene.getState(),
+    restore = nodeRegistry._snapshot()
+  const { requestAnimationFrame: raf, cancelAnimationFrame: caf } = globalThis
+  globalThis.requestAnimationFrame = () => 0
+  globalThis.cancelAnimationFrame = () => {}
+  try {
+    if (!nodeRegistry.has(stringLightDefinition.kind)) registerNode(stringLightDefinition as never)
+    const rail = FenceNode.parse({ parentId: level.id, start: [0, 0], end: [6, 0] })
+    useScene.setState({ nodes: nodes(rail), readOnly: false, rootNodeIds: [level.id] })
+    const first = installOnHost(rail.id)
+    useScene.getState().updateNode(first.id as never, { colors: ['#ca1122'] } as never)
+    const second = installOnHost(rail.id, true)
+    expect(second.id).toBe(first.id)
+    expect(second.curve).toBe('straight')
+    expect(second.colors).toEqual(['#ca1122'])
+    useScene.setState({ readOnly: true })
+    expect(() => installOnHost(rail.id)).toThrow()
+  } finally {
+    globalThis.requestAnimationFrame = raf
+    globalThis.cancelAnimationFrame = caf
+    useScene.temporal.getState().clear()
+    useScene.setState(saved)
+    restore()
+  }
+})
+
+test('reach changes the range of each bulb without changing emission, color or attachments', () => {
+  const original = createLightNode(quickRope('sag', 's14'), level.id)
+  expect(original.reachScale).toBe(2)
+  for (const head of Object.keys(profiles) as (keyof typeof profiles)[]) {
+    expect(bulbReach(head)).toBeCloseTo(2 * bulbReach(head, 1))
+  }
+  const short = changeLightNode(original, { reachScale: 1 })
+  expect(geometryKey(short)).toBe(geometryKey(original))
+  expect(short.anchors).toEqual(original.anchors)
+  expect(changeLightNode(short, { brightness: 3 }).reachScale).toBe(1)
+  expect(changeLightNode(JSON.parse(JSON.stringify(short)), {}).reachScale).toBe(1)
+  expect(() => changeLightNode(original, { reachScale: 0 })).toThrow()
+  expect(() => changeLightNode(original, { reachScale: 2.6 })).toThrow()
+  const built = buildLightGeometry(original)
+  try {
+    const a = bulbEmitters(built, 's14', original.bulbSize, short.reachScale)!
+    const b = bulbEmitters(built, 's14', original.bulbSize)!
+    expect(a.reach).toBeCloseTo(3.7)
+    expect(b.reach).toBeCloseTo(7.4)
+    expect(a.power).toBe(b.power)
+    expect(a.intensity).toBe(b.intensity)
+    expect(a.centers.array).toEqual(b.centers.array)
+    built.animate(0, 0, true, 0)
+    expect(b.power.array.every((x) => x === 0)).toBe(true)
+  } finally {
+    built.dispose()
+  }
+})
+
+test('world-space light grid includes all nearby bulbs and offscreen sources without quotas', () => {
+  expect(candela(4 * Math.PI)).toBeCloseTo(1)
+  const count = 1500,
+    data = new Float32Array(count * stride)
+  for (let i = 0; i < count; i++) data.set([i % 2 ? -0.2 : 0.2, 0, 0, 0.82], i * stride)
+  data[3] = 0 // native unbounded light
+  const grid = buildLightGrid(data, count)
+  const { min, size, step, entries, globalCount } = grid
+  const cell = new Vector3(0, 0, 0).sub(min).divideScalar(step).floor()
+  const k = globalCount + cell.x + size.x * (cell.y + size.y * cell.z)
+  expect(globalCount).toBe(1)
+  expect(entries[0]).toBe(0)
+  expect(new Set(entries.slice(entries[k], entries[k + 1])).size).toBe(count - 1)
+})
+test('world emitters follow transforms and color, respect visibility, and unregister completely', () => {
+  const pool = createEmitterSync(),
+    scene = new Scene(),
+    mesh = new Group()
+  const centers = new InstancedBufferAttribute(new Float32Array([2, 1, 3]), 3)
+  const power = new InstancedBufferAttribute(new Float32Array([1, 0, 0]), 3)
+  const release = registerEmitters(scene, {
+    mesh,
+    centers,
+    power,
+    reach: 1,
+    intensity: 2,
+    radius: 0.01,
+  })
+  scene.add(mesh)
+  const light = pool.sync(scene)!
+  expect(light.count).toBe(1)
+  expect(pool.sync(scene)).toBeNull()
+  const indexVersion = light.index.node.value.version
+  power.setY(0, 0.6)
+  power.needsUpdate = true
+  expect(
+    (pool.sync(scene)!.sources.node.value.image as { data: Float32Array }).data[5],
+  ).toBeCloseTo(1.2)
+  expect(light.index.node.value.version).toBe(indexVersion)
+  mesh.position.x = 4
+  expect(
+    (pool.sync(scene)!.sources.node.value.image as { data: Float32Array }).data[0],
+  ).toBeCloseTo(6)
+  mesh.visible = false
+  expect(pool.sync(scene)!.visible).toBe(false)
+  mesh.visible = true
+  expect(pool.sync(scene)!.count).toBe(1)
+  release()
+  expect(pool.sync(scene)!.count).toBe(0)
+  pool.dispose()
+  expect(scene.children).toEqual([mesh])
+})
+test('wall washers use full physical rows with beam positions outside the surface', () => {
+  const rows = washRows('oak', 0, true)
+  expect(rows.some((r) => r.a[0] === 3.06)).toBe(true)
+  expect(washRows('oak', 0, false).some((r) => r.a[0] === 3.06)).toBe(false)
+  const original = washSettings.parse({ rows })
+  expect(original.distance).toBe(3.6)
+  const adjusted = washSettings.parse({ ...original, angle: 38, distance: 5.4 })
+  expect(adjusted.angle).toBe(38)
+  const run = washEmitters(new Group(), rows, adjusted.distance)
+  expect(run.reach).toBe(5.4)
+  expect(run.centers.count).toBe(rows.reduce((n, r) => n + r.count, 0))
+  expect(run.centers.getZ(0)).toBeCloseTo(rows[0]!.a[2]! + rows[0]!.offset * rows[0]!.normal[2]!)
+  expect(run.beam!.cosine).toBeGreaterThan(0)
+})
+test('a wall override replaces its own template lamps without blanking other floors or walls', () => {
+  const row = { a: [0, 2.71, 0.09], b: [4, 2.71, 0.09], normal: [0, 0, 1], offset: 0.17, count: 5 }
+  const wall = { ...row, a: [0, 2.98, 0.09], b: [2, 2.98, 0.09] }
+  const group = new Group()
+  const partial = washEmitters(group, [row], 3.6, [{ row: wall, baseY: 0 }])
+  expect(partial.centers.count).toBe(2)
+  expect(partial.centers.getX(0)).toBe(3)
+  expect(partial.power.count).toBe(2)
+  expect(washEmitters(group, [row], 3.6, [{ row: wall, baseY: 3.1 }]).centers.count).toBe(5)
+  expect(
+    washEmitters(group, [row], 3.6, [{ row: { ...wall, normal: [0, 0, -1] }, baseY: 0 }]).centers
+      .count,
+  ).toBe(5)
+})
+test('native item toggles and sliders use the full range and zero when off', () => {
+  const reg = {
+    nodeId: level.id,
+    toggleIndex: 0,
+    sliderIndex: 1,
+    sliderMin: 0,
+    sliderMax: 100,
+    hasSlider: true,
+    effect: { kind: 'light', color: '#ffeeaa', offset: [0, 1, 0], intensityRange: [1, 9] },
+  } satisfies Parameters<typeof itemIntensity>[0]
+  expect(itemIntensity(reg, [false, 100])).toBe(0)
+  expect(itemIntensity(reg, [true, 50])).toBe(5)
+  expect(itemIntensity(reg, [true, 100])).toBe(9)
+})
+test('the actual tube passes through every post support, including short rounded corners', () => {
+  const post = ColumnNode.parse({
+    crossSection: 'rectangular',
+    width: 0.24,
+    depth: 0.52,
+    shaftCornerRadius: 0.02,
+  })
+  const settings = layoutOnHost(nodes(post), post.id)
+  const built = buildLightGeometry(settings)
+  try {
+    const tube = built.group.children[0] as import('three').Mesh
+    const vertex = tube.geometry.getAttribute('position')
+    expect(vertex.count).toBe(settings.points.length * 6)
+    let maxError = 0
+    for (const [i, p] of settings.points.entries()) {
+      const avg = new Vector3()
+      for (let j = 0; j < 5; j++) avg.add(new Vector3().fromBufferAttribute(vertex, i * 6 + j))
+      maxError = Math.max(maxError, avg.divideScalar(5).distanceTo(new Vector3(...p)))
+    }
+    expect(maxError).toBeLessThan(0.00001)
+    const run = bulbEmitters(built, 'mini', settings.bulbSize)!
+    expect(run.centers.count).toBe(built.layout.bulbs.length)
+    built.animate(0, 0, true, 0)
+    expect(run.power.getX(0)).toBe(0)
+    built.animate(0, 0, true, 2)
+    expect(run.power.getX(0)).toBeGreaterThan(0)
+  } finally {
+    built.dispose()
+  }
+})

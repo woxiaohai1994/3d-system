@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { expect, test } from 'bun:test'
 import { act, create } from '@react-three/test-renderer'
 import { createElement } from 'react'
@@ -75,7 +76,7 @@ test('mounted group preview matches commit for host plus attached string, repeat
   useScene.temporal.getState().resume()
   useScene.temporal.getState().clear()
   function Probe() {
-    const node = useScene((s) => s.nodes[light.id]) as unknown as StringLightNode
+    const node = useScene((s) => sceneNode(s.nodes, light.id)) as unknown as StringLightNode
     return createElement(LightRenderer, { node })
   }
   const renderer = await create(createElement(Probe))
@@ -96,7 +97,9 @@ test('mounted group preview matches commit for host plus attached string, repeat
   }
   const close = (a: Vector3[], b: Vector3[]) => {
     expect(a.length).toBe(b.length)
-    a.forEach((p, i) => expect(p.distanceTo(b[i]!)).toBeLessThan(1e-5))
+    a.forEach((p, i) => {
+      expect(p.distanceTo(b[i]!)).toBeLessThan(1e-5)
+    })
   }
   try {
     await act(async () => {
@@ -123,15 +126,15 @@ test('mounted group preview matches commit for host plus attached string, repeat
       )
       const next = { ...baseline }
       for (const [id, patch] of finalEntries) next[id] = { ...next[id], ...patch } as never
-      const lightNext = next[light.id] as unknown as StringLightNode
+      const lightNext = sceneNode(next, light.id) as unknown as StringLightNode
       const plan = planLightContext(lightNext, (id) => next[id as keyof typeof next]).points!(
         lightNext,
       )
-      plan.forEach((p, i) =>
+      plan.forEach((p, i) => {
         expect(new Vector3(...p).distanceTo(new Vector3(...lightNext.points[i]!))).toBeLessThan(
           1e-7,
-        ),
-      )
+        )
+      })
       expect(useScene.getState().nodes).toBe(baseline)
       expect(useScene.temporal.getState().pastStates).toHaveLength(0)
     }
@@ -196,7 +199,9 @@ test('mounted group preview matches commit for host plus attached string, repeat
     useLiveNodeOverrides.setState({ overrides })
     restore()
     sceneRegistry.nodes.clear()
-    registry.forEach((v, k) => sceneRegistry.nodes.set(k, v))
+    registry.forEach((v, k) => {
+      sceneRegistry.nodes.set(k, v)
+    })
     globalThis.requestAnimationFrame = raf
     globalThis.cancelAnimationFrame = caf
     actGlobal.IS_REACT_ACT_ENVIRONMENT = savedAct

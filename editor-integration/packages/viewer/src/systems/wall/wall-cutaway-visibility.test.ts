@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { DoorNode, emitter, sceneRegistry, useScene, WallNode, WindowNode } from '@pascal-app/core'
-import { BoxGeometry, Group, Mesh, PerspectiveCamera, Vector3 } from 'three'
+import { BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 import { useNodeEvents } from '../../hooks/use-node-events'
 import useViewer from '../../store/use-viewer'
+import { getUncutWallGeometry } from './wall-cutaway-sections'
 import {
   isNodeHiddenByWallCutaway,
   isObjectHiddenByWallCutaway,
+  isWallPointCutAway,
   subscribeWallCutawayChanges,
 } from './wall-cutaway-visibility'
 import { WallCutoutCache } from './wall-cutout-cache'
@@ -120,6 +122,94 @@ test('mode changes restore hosted content while keeping down and translucent beh
     expect(f.root.userData.wallCutawayHidden).toBe(mode === 'cutaway')
     expect(f.root.userData.wallHidden).toBe(mode === 'cutaway' || mode === 'down')
   }
+})
+
+test('a single mixed wall keeps its shared half, openings and hit targets through cutaway and restore', () => {
+  const f = fixture()
+  const source = f.root.geometry
+  const nodes = { ...useScene.getState().nodes }
+  for (const [a, b] of [
+    [
+      [0, 0],
+      [0, 3],
+    ],
+    [
+      [0, 3],
+      [2, 3],
+    ],
+    [
+      [2, 3],
+      [2, 0],
+    ],
+  ] as const) {
+    const node = WallNode.parse({ start: a, end: b })
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+    const mesh = new Mesh(new BoxGeometry(length, 2.8, 0.2).translate(length / 2, 1.4, 0))
+    mesh.position.set(a[0], 0, a[1])
+    mesh.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0])
+    nodes[node.id] = node
+    sceneRegistry.nodes.set(node.id, mesh)
+    sceneRegistry.byType.wall.add(node.id)
+  }
+  nodes[f.door.id] = { ...f.door, position: [1, 0, 0], width: 0.8 }
+  nodes[f.window.id] = { ...f.window, position: [3, 1, 0], width: 0.8 }
+  useScene.setState({ nodes })
+  const attach = (id: string, object: Mesh) => {
+    const group = new Group()
+    group.userData = { wallCutawayContent: true, wallCutawayChildId: id }
+    f.root.add(group)
+    group.add(object)
+    return group
+  }
+  const door = attach(f.door.id, f.doorRoot)
+  const window = attach(f.window.id, f.windowRoot)
+  const focus = new Vector3(2, 1.2, -2)
+  camera.lookAt(focus)
+  cache.update(camera, 1, focus)
+  expect(f.root.userData.wallHidden).toBe(false)
+  expect(f.root.userData.wallCutawayPartial).toBe(true)
+  const clipped = f.root.geometry
+  clipped.computeBoundingBox()
+  expect(clipped.boundingBox!.min.x).toBeCloseTo(0)
+  expect(clipped.boundingBox!.max.x).toBeCloseTo(2)
+  expect(getUncutWallGeometry(f.root)).toBe(source)
+  expect(door.visible).toBe(true)
+  expect(window.visible).toBe(false)
+  expect(isNodeHiddenByWallCutaway(f.window.id)).toBe(true)
+  expect(isNodeHiddenByWallCutaway(f.door.id)).toBe(false)
+  for (const [x, hidden] of [
+    [1, false],
+    [3, true],
+  ] as const) {
+    const point = new Vector3(x, 1, 0)
+    expect(isWallPointCutAway(f.root, point)).toBe(hidden)
+    const ray = new Raycaster(new Vector3(x, 1, 4), new Vector3(0, 0, -1))
+    expect(ray.intersectObject(f.root, false).length > 0).toBe(!hidden)
+  }
+  camera.position.x += 0.02
+  cache.update(camera, 2, focus)
+  expect(f.root.geometry).toBe(clipped)
+  // Keep an opening intact if its frame straddles the junction.
+  const crossing = {
+    ...nodes,
+    [f.window.id]: { ...f.window, position: [2.2, 1, 0] as [number, number, number], width: 1 },
+  }
+  useScene.setState({ nodes: crossing })
+  cache.update(camera, 2.1, focus)
+  expect(window.visible).toBe(true)
+  expect(isNodeHiddenByWallCutaway(f.window.id)).toBe(false)
+  source.dispose()
+  const rebuilt = new BoxGeometry(4, 3.2, 0.2).translate(2, 1.6, 0)
+  f.root.geometry = rebuilt
+  cache.rebuilt.add(f.wall.id)
+  cache.update(camera, 2.2, focus)
+  expect(getUncutWallGeometry(f.root)).toBe(rebuilt)
+  expect(f.root.geometry).not.toBe(rebuilt)
+  useViewer.setState({ wallMode: 'up' })
+  cache.update(camera, 3, focus)
+  expect(f.root.geometry).toBe(rebuilt)
+  expect(window.visible).toBe(true)
+  expect(isNodeHiddenByWallCutaway(f.window.id)).toBe(false)
 })
 
 test('replacing or disposing a wall releases the old presentation without changing scene data', () => {

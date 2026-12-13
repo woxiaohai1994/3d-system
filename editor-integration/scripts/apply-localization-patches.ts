@@ -8,6 +8,7 @@ type Patch = {
   package: string
   source: string
   patch: string
+  upgrade?: { patch: string; from: Record<string, string> }
   files: { path: string; before: string; after: string }[]
 }
 
@@ -27,31 +28,48 @@ export function applyLocalizationPatches(root: string, checkOnly = false) {
       const hash = createHash('sha256')
         .update(readFileSync(join(root, 'node_modules', patch.package, file.path)))
         .digest('hex')
-      if (hash === file.after) return 'patched'
-      if (hash === file.before) return 'original'
-      throw new Error(`Localization source mismatch: ${patch.package}/${file.path}`)
+      return { hash, file }
     })
-    if (states.every((state) => state === 'patched')) continue
-    if (!states.every((state) => state === 'original')) {
+    if (states.every(({ hash, file }) => hash === file.after)) continue
+    const fresh = states.every(({ hash, file }) => hash === file.before)
+    const upgrade = patch.upgrade
+    const previous =
+      upgrade && states.every(({ hash, file }) => hash === (upgrade.from[file.path] ?? file.after))
+    if (!fresh && !previous) {
+      const unknown = states.find(
+        ({ hash, file }) =>
+          hash !== file.before && hash !== file.after && hash !== upgrade?.from[file.path],
+      )
+      if (unknown)
+        throw new Error(`Localization source mismatch: ${patch.package}/${unknown.file.path}`)
       throw new Error(`Partially applied localization patch: ${patch.package}`)
     }
     if (checkOnly) throw new Error(`Localization patch not installed: ${patch.package}`)
+    const selected = previous ? { ...patch, patch: upgrade.patch } : patch
     execFileSync(
       'git',
       [
+        '-c',
+        'core.autocrlf=false',
         'apply',
         '--check',
         `--directory=node_modules/${patch.package}`,
-        join(directory, patch.patch),
+        join(directory, selected.patch),
       ],
       { cwd: root },
     )
-    pending.push(patch)
+    pending.push(selected)
   }
   for (const patch of pending) {
     execFileSync(
       'git',
-      ['apply', `--directory=node_modules/${patch.package}`, join(directory, patch.patch)],
+      [
+        '-c',
+        'core.autocrlf=false',
+        'apply',
+        `--directory=node_modules/${patch.package}`,
+        join(directory, patch.patch),
+      ],
       { cwd: root },
     )
   }

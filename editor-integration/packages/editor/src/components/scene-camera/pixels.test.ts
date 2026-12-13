@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { cameraOverlayPixels, cameraPixels } from './pixels'
+import { cameraPixels } from './pixels'
 
 test('GPU padded rows are stripped without flipping; WebGL rows are flipped', () => {
   const gpu = new Uint8Array(512)
@@ -27,12 +27,4 @@ test('arbitrary viewport widths decode WebGPU buffers without last-row padding',
       output.slice(row * rowBytes, (row + 1) * rowBytes).every((value) => value === row + 1),
     ).toBe(true)
   }
-})
-
-test('transparent widget edges retain their color when composited by the browser', () => {
-  const pixels = new Uint8Array([32, 64, 128, 128, 0, 0, 0, 0, 64, 128, 255, 255])
-  expect([...cameraOverlayPixels(pixels, 3, 1, true)]).toEqual([
-    64, 128, 255, 128, 0, 0, 0, 0, 64, 128, 255, 255,
-  ])
-  expect([...cameraPixels(pixels, 3, 1, true)]).toEqual([...pixels])
 })

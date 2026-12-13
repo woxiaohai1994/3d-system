@@ -3,6 +3,9 @@ import { SceneCameraNode, useScene } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { create } from '@react-three/test-renderer'
 import { act } from 'react'
+import { initialSceneAnimationState, useSceneAnimation } from '../components/scene-animation/store'
+import { useRigEditor } from '../components/scene-camera/rig-state'
+import { useCameraStudio } from '../components/scene-camera/store'
 import useEditor from '../store/use-editor'
 import useInteractionScope from '../store/use-interaction-scope'
 import { useKeyboard } from './use-keyboard'
@@ -26,12 +29,15 @@ async function fixture() {
     scene: useScene.getState(),
     temporal: useScene.temporal.getState(),
     viewer: useViewer.getState(),
+    animation: useSceneAnimation.getState(),
+    rig: useRigEditor.getState(),
+    studio: useCameraStudio.getState(),
     editor: useEditor.getState(),
     scope: useInteractionScope.getState(),
   }
   class ElementTarget extends EventTarget {}
   Object.assign(globalThis, {
-    window: new EventTarget(),
+    window: Object.assign(new EventTarget(), { confirm: () => true }),
     Element: ElementTarget,
     HTMLElement: ElementTarget,
     HTMLInputElement: class extends ElementTarget {},
@@ -43,6 +49,7 @@ async function fixture() {
   })
   Reflect.deleteProperty(globalThis, 'document')
   const node = SceneCameraNode.parse({})
+  useSceneAnimation.setState(initialSceneAnimationState)
   useScene.setState({ nodes: { [node.id]: node }, rootNodeIds: [node.id], readOnly: false })
   useScene.temporal.getState().resume()
   useScene.temporal.getState().clear()
@@ -79,6 +86,9 @@ async function fixture() {
       useScene.setState(saved.scene, true)
       useScene.temporal.setState(saved.temporal, true)
       useViewer.setState(saved.viewer, true)
+      useSceneAnimation.setState(saved.animation, true)
+      useRigEditor.setState(saved.rig, true)
+      useCameraStudio.setState(saved.studio, true)
       useEditor.setState(saved.editor, true)
       useInteractionScope.setState(saved.scope, true)
       for (const [key, descriptor] of Object.entries(originals)) {
@@ -111,6 +121,29 @@ test('a consumed undo shortcut does not jump scene history', async () => {
     await f.key('z', false, true)
     expect(useScene.getState().nodes[f.node.id]?.name).toBe(f.node.name)
     expect(useScene.temporal.getState().pastStates).toHaveLength(0)
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('Delete removes a pose-mode camera selected through its animation workspace', async () => {
+  const f = await fixture()
+  try {
+    useViewer.getState().setSelection({ selectedIds: [] })
+    useSceneAnimation.setState({ open: true, workspace: 'shot', cameraId: f.node.id })
+    useRigEditor.setState({
+      poseCameraId: f.node.id,
+      selectionCameraId: f.node.id,
+      selectedControls: ['Root'],
+    })
+    await f.key('Delete', true)
+    expect(useScene.getState().nodes[f.node.id]).toBeDefined()
+    await f.key('Delete', false)
+    expect(useScene.getState().nodes[f.node.id]).toBeUndefined()
+    expect(useRigEditor.getState().poseCameraId).toBeNull()
+    expect(useRigEditor.getState().selectedControls).toBeNull()
+    useScene.temporal.getState().undo()
+    expect(useScene.getState().nodes[f.node.id]).toBeDefined()
   } finally {
     await f.dispose()
   }

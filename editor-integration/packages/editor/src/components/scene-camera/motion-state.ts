@@ -71,7 +71,7 @@ export function openMotionPreview() {
     useSceneAnimation.setState({ message: 'camera-track-invalid' })
     return
   }
-  useSceneAnimation.setState({ previewing: true, navigating: false })
+  useSceneAnimation.setState({ previewing: true, navigating: false, recordingMoves: false })
 }
 export function closeMotionPreview() {
   useSceneAnimation.setState({ previewing: false, playing: false })
@@ -87,7 +87,7 @@ export function toggleMotionPlayback() {
   const [start, end] = motionPlaybackRange()
   if (!canPreviewMotion() || end <= start) return
   seekMotion(state.time >= end || state.time < start ? start : state.time)
-  useSceneAnimation.setState({ playing: true })
+  useSceneAnimation.setState({ playing: true, recordingMoves: false })
 }
 
 export function motionCamera() {
@@ -377,7 +377,7 @@ export function motionCameraParentMatrix(node: SceneCameraNode, time: number) {
   return parent ? motionWorldMatrixAt(parent, time) : undefined
 }
 
-function motionWorldMatrixAt(object: Object3D, time: number) {
+export function motionWorldMatrixAt(object: Object3D, time: number) {
   const tracks = new Map(
     objectTracks(animationData())
       .filter(
@@ -508,6 +508,7 @@ export function hideSceneTimeline() {
   state.finishCameraEdit?.(true)
   useSceneAnimation.setState({
     timelineVisible: false,
+    recordingMoves: false,
     pickingAnchor: null,
     pickingRigAim: false,
   })

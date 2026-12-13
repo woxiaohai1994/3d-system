@@ -11,6 +11,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   ModelAppearanceMenu,
+  MotionReferencesButton,
   SceneTimelineButton,
   useEditor,
   useFloorplanAnnotationVisibility,
@@ -731,6 +732,7 @@ export function CommunityViewerToolbarLeft() {
       </div>
       <ViewModeControl />
       <SceneTimelineButton />
+      <MotionReferencesButton />
     </>
   )
 }

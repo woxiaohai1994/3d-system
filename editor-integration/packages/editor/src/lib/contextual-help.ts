@@ -14,6 +14,7 @@ export type ContextualShortcutHint = {
 // contextual HUD can surface the Shift = free-rotation toggle for the duration
 // (mirrors how wall drafting advertises Shift). Distinct from resize handles,
 // which route their own measurement label here.
+export const PLAN_ITEM_ROTATE_HANDLE = 'item-rotate'
 export const ROTATE_HANDLE_DRAG_LABEL = 'rotate-handle'
 
 // `activeHandleDrag.label` a plain resize / radial-resize arrow sets while

@@ -1,8 +1,13 @@
 'use client'
-import { PanelToggle } from './panel-toggle'
 import { MAX_SUPPORTS } from './schema'
 import { useLiveNodeOverrides } from '@pascal-app/core'
-import { ActionButton, ActionGroup, PanelSection, SliderControl } from '@pascal-app/editor'
+import {
+  ToggleControl,
+  ActionButton,
+  ActionGroup,
+  PanelSection,
+  SliderControl,
+} from '@pascal-app/editor'
 import {
   Dialog,
   DialogContent,
@@ -38,7 +43,7 @@ export function SupportEditor({
   const selected = selection.nodeId === node.id ? selection.index : 0
   const [detailsOpen, setDetailsOpen] = useState(false)
   useEffect(() => {
-    if (selection.nodeId === node.id) setDetailsOpen(true)
+    if (selection.nodeId === node.id && selection.index >= 0) setDetailsOpen(true)
   }, [selection.nodeId, selection.index, node.id])
   const [error, setError] = useState('')
   const result = useMemo(() => {
@@ -111,7 +116,7 @@ export function SupportEditor({
             onChange={(e) => useSupportSelection.getState().select(node.id, Number(e.target.value))}
             className="h-9 min-w-0 rounded-lg border border-border/50 bg-secondary px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            {current.points.map((_, i) => (
+            {Array.from(current.points.keys(), (i) => (
               <option value={i} key={i}>
                 {t('挂点', 'Support')} {i + 1}
               </option>
@@ -120,7 +125,7 @@ export function SupportEditor({
         </label>
         {point.map((v, axis) => (
           <SliderControl
-            key={axis}
+            key={['X', 'Y', 'Z'][axis]}
             label={`${t('挂点', 'Support')} ${index + 1} ${['X', 'Y', 'Z'][axis]}`}
             value={v}
             step={0.05}
@@ -242,7 +247,7 @@ export function SupportEditor({
                 'New spans inherit the original sag depth. Support spacing is separate from bulb spacing; the final span ends at the original endpoint.',
               )}
             </p>
-            <PanelToggle
+            <ToggleControl
               label={t('吸附新增挂点', 'Attach new supports')}
               checked={snap}
               onChange={setSnap}

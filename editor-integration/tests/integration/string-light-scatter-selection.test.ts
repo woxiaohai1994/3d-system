@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import {
   ItemNode,
@@ -78,7 +79,9 @@ afterEach(() => {
   useScene.setState(saved)
   useScene.temporal.getState().clear()
   sceneRegistry.nodes.clear()
-  objects.forEach((object, id) => sceneRegistry.nodes.set(id, object))
+  objects.forEach((object, id) => {
+    sceneRegistry.nodes.set(id, object)
+  })
   globalThis.requestAnimationFrame = raf
   globalThis.cancelAnimationFrame = caf
 })
@@ -131,7 +134,7 @@ test('scatter uses the shared surface source for batched models in a rotated ele
   useScene.temporal.getState().undo()
   expect(useScene.getState().nodes).toEqual(before)
   useScene.temporal.getState().redo()
-  expect(JSON.parse(JSON.stringify(useScene.getState().nodes[light.id]))).toEqual(light)
+  expect(JSON.parse(JSON.stringify(sceneNode(useScene.getState().nodes, light.id)))).toEqual(light)
 })
 
 test('missing, hidden or out-of-level targets do not fit another model or write history', () => {

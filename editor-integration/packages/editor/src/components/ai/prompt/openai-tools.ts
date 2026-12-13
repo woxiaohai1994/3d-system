@@ -1281,6 +1281,10 @@ export const OPENAI_TOOLS: ChatCompletionTool[] = [
             items: {
               type: 'object',
               properties: {
+                groupId: {
+                  type: 'string',
+                  description: 'Optional atomic dependency group within this batch.',
+                },
                 type: {
                   type: 'string',
                   enum: [

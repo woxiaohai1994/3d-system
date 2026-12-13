@@ -19,17 +19,14 @@ import { create } from '@react-three/test-renderer'
 import { act } from 'react'
 import {
   type BufferGeometry,
-  Color,
   Euler,
   Matrix3,
   Matrix4,
   type Mesh,
   Object3D,
   PerspectiveCamera,
-  Scene,
   Vector3,
 } from 'three'
-import type { WebGPURenderer } from 'three/webgpu'
 import useInteractionScope from '../../store/use-interaction-scope'
 import { useSceneAnimation } from '../scene-animation/store'
 import { useObjectMotion } from './motion-object-store'
@@ -41,11 +38,9 @@ import {
   RigGpuSelectionPass,
 } from './rig-gpu-selection'
 import { rigPose, rigSnapshot, snapRigCursorToSelected, useRigEditor } from './rig-state'
-import { RigViewfinderPass } from './rig-viewfinder-pass'
 import { rigViewfinderSurface } from './rig-viewfinder-surface'
-import { registerRigViewfinderOverlay } from './rig-viewfinder-target'
-import { beginRigWidgetDrag } from './rig-widget-drag'
 import { useCameraStudio } from './store'
+import { startViewfinderNavigation } from './viewfinder-navigation'
 
 type Point = { x: number; y: number; z: number }
 type Viewport = { width: number; height: number }
@@ -599,9 +594,8 @@ for (const type of ['dolly', 'crane'] as const)
         to = { x: from.x + 42, y: from.y - 24 }
       await f.move(to)
       expect(useRigEditor.getState().gesture?.mode).toBe('rotate')
-      expect(f.rig().native!.bones.Camera_Offset!.rotation).not.toEqual(
-        baseline.native!.bones.Camera_Offset!.rotation,
-      )
+      expect(f.rig().native!.cameraOffsetMatrix).not.toEqual(baseline.native!.cameraOffsetMatrix)
+      expect(f.rig().native!.bones).toEqual(baseline.native!.bones)
       expect(f.displayHead('Camera_Offset').distanceTo(head)).toBeLessThan(1e-4)
       expect(new Vector3().setFromMatrixPosition(f.body()).distanceTo(center)).toBeLessThan(1e-4)
       expect(f.body().equals(initialBody)).toBe(false)
@@ -636,72 +630,13 @@ for (const type of ['dolly', 'crane'] as const)
     }
   })
 
-function previewRenderer() {
-  const state = {
-    target: {},
-    mrt: {},
-    color: new Color(),
-    alpha: 0,
-    object: () => {},
-    ratio: 1,
-    scissor: false,
-  }
-  return {
-    backend: { isWebGPUBackend: false },
-    autoClear: true,
-    toneMapping: 0,
-    toneMappingExposure: 1,
-    outputColorSpace: 'srgb',
-    getRenderTarget: () => state.target,
-    setRenderTarget: (target: object) => {
-      state.target = target
-    },
-    getMRT: () => state.mrt,
-    setMRT: (mrt: object) => {
-      state.mrt = mrt
-    },
-    getClearColor: (color: Color) => color.copy(state.color),
-    getClearAlpha: () => state.alpha,
-    setClearColor: (color: Color, alpha: number) => {
-      state.color.copy(color)
-      state.alpha = alpha
-    },
-    getRenderObjectFunction: () => state.object,
-    setRenderObjectFunction: (callback: () => void) => {
-      state.object = callback
-    },
-    getPixelRatio: () => state.ratio,
-    setPixelRatio: (ratio: number) => {
-      state.ratio = ratio
-    },
-    getScissorTest: () => state.scissor,
-    setScissorTest: (scissor: boolean) => {
-      state.scissor = scissor
-    },
-    getActiveCubeFace: () => 0,
-    getActiveMipmapLevel: () => 0,
-    clear: () => {},
-    render: () => {},
-    readRenderTargetPixelsAsync: async (
-      _target: unknown,
-      _x: number,
-      _y: number,
-      width: number,
-      height: number,
-    ) => new Uint8Array(width * height * 4),
-  } as unknown as WebGPURenderer
-}
-
 for (const type of ['dolly', 'crane', '2d'] as const)
-  test(`mounted ${type} picked camera control continues on the actual optical viewfinder surface and its overlay, with cancellation and one Undo`, async () => {
+  test(`mounted ${type} picked camera control continues on the clean optical viewfinder surface, with cancellation and one Undo`, async () => {
     const f = await fixture(type, true, true),
-      pass = new RigViewfinderPass(),
-      overlay = { nodeId: f.node.id, canvas: f.viewfinder },
-      unregister = registerRigViewfinderOverlay(f.viewfinder, overlay),
-      gpu = previewRenderer(),
       control = type === '2d' ? 'Camera' : 'Camera_Offset',
       mode = type === '2d' ? 'translate' : 'rotate'
-    let cancel: (() => void) | undefined, release: ReturnType<typeof sampleRelease> | undefined
+    let cancel: (() => void) | null = null,
+      release: ReturnType<typeof sampleRelease> | undefined
     try {
       await f.objectEdit()
       await f.pose('Aim', mode)
@@ -720,22 +655,14 @@ for (const type of ['dolly', 'crane', '2d'] as const)
           .getWorldDirection(new Vector3())
           .dot(f.camera.getWorldDirection(new Vector3())),
       ).toBeLessThan(0.99)
-      expect(pass.prepare(f.current(), f.viewfinder, 1000, 1000)).toBe(overlay)
-      pass.render(gpu, new Scene(), surface.camera)
-      for (const name of type === '2d' ? ['Camera'] : ['Camera', 'Camera_Offset']) {
-        expectMatrix(f.wire(name, pass.scene).matrixWorld, f.expectedWire(name))
-        expect(
-          f.wire(name, pass.scene).geometry.getAttribute('sourceRigClip').count,
-        ).toBeGreaterThan(0)
-      }
-      await pass.present(gpu, f.viewfinder, f.node.id, surface.camera)
       const from = { x: 720, y: 280 },
         to = { x: 780, y: 330 }
-      cancel = beginRigWidgetDrag(
+      cancel = startViewfinderNavigation(
+        f.current(),
         f.viewfinder,
-        control,
         f.pointer('pointerdown', from, f.viewfinder),
       )
+      expect(cancel).not.toBeNull()
       await f.move(to, f.viewfinder)
       expect(useRigEditor.getState().gesture?.mode).toBe(mode)
       if (type === '2d') {
@@ -745,9 +672,8 @@ for (const type of ['dolly', 'crane', '2d'] as const)
         ).toBeLessThan(1e-4)
       } else {
         expect(useRigEditor.getState().gesture?.axis).toBe('E')
-        expect(f.rig().native!.bones.Camera_Offset!.rotation).not.toEqual(
-          baseline.native!.bones.Camera_Offset!.rotation,
-        )
+        expect(f.rig().native!.cameraOffsetMatrix).not.toEqual(baseline.native!.cameraOffsetMatrix)
+        expect(f.rig().native!.bones).toEqual(baseline.native!.bones)
         expect(f.displayHead(control).distanceTo(head)).toBeLessThan(1e-4)
         expect(
           new Vector3()
@@ -760,11 +686,6 @@ for (const type of ['dolly', 'crane', '2d'] as const)
       const endBody = f.body(),
         endCamera = f.expectedWire('Camera'),
         endOffset = type !== '2d' ? f.expectedWire('Camera_Offset') : null
-      const updatedSurface = rigViewfinderSurface(f.current(), f.viewfinder)!
-      pass.prepare(f.current(), f.viewfinder, 1000, 1000)
-      pass.render(gpu, new Scene(), updatedSurface.camera)
-      expectMatrix(f.wire('Camera', pass.scene).matrixWorld, endCamera)
-      if (endOffset) expectMatrix(f.wire('Camera_Offset', pass.scene).matrixWorld, endOffset)
       release = sampleRelease(f)
       await f.up(to, f.viewfinder)
       release.stop()
@@ -779,11 +700,12 @@ for (const type of ['dolly', 'crane', '2d'] as const)
       await f.step()
       expect(f.rig()).toEqual(baseline)
       expectMatrix(f.body(), initialBody)
-      cancel = beginRigWidgetDrag(
+      cancel = startViewfinderNavigation(
+        f.current(),
         f.viewfinder,
-        control,
         f.pointer('pointerdown', from, f.viewfinder),
       )
+      expect(cancel).not.toBeNull()
       await f.move(to, f.viewfinder)
       if (type === '2d') await f.key('x', '1')
       expect(f.rig()).not.toEqual(baseline)
@@ -797,8 +719,6 @@ for (const type of ['dolly', 'crane', '2d'] as const)
     } finally {
       release?.stop()
       cancel?.()
-      unregister()
-      pass.dispose()
       await f.dispose()
     }
   })

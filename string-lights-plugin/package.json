@@ -7,7 +7,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./commands": "./src/commands.ts",
+    "./layout": "./src/quick-layout.ts",
+    "./groups": "./src/groups.ts",
+    "./eaves": "./src/eaves.ts",
+    "./wash-settings": "./src/wash-settings.ts",
     "./schema": "./src/schema.ts",
+    "./preset-store": "./src/preset-store.ts",
     "./assets": "./src/assets.ts",
     "./ai": "./src/ai.ts"
   },
@@ -21,6 +26,7 @@
   },
   "peerDependencies": {
     "@pascal-app/core": "^1.0.1",
+    "@pascal-app/nodes": "^1.0.1",
     "@pascal-app/editor": "^1.0.1",
     "@pascal-app/viewer": "^1.0.1",
     "@react-three/fiber": "^9",

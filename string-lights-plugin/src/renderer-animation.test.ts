@@ -57,7 +57,9 @@ test('mounted lamps keep looping for multiple cycles without selection, panels o
               const expected = new Color(lamp.color)
                 .multiplyScalar(previewBulbEmission(node, lamp, i, frame.time))
                 .toArray()
-              expected.forEach((v, channel) => expect(actual[i * 3 + channel]!).toBeCloseTo(v, 5))
+              expected.forEach((v, channel) => {
+                expect(actual[i * 3 + channel]!).toBeCloseTo(v, 5)
+              })
             })
           }
           comparePreview()
@@ -66,7 +68,9 @@ test('mounted lamps keep looping for multiple cycles without selection, panels o
             if (effect !== 'steady') expect(values()).not.toEqual(original)
             comparePreview()
             await renderer.advanceFrames(24, quarter / 8)
-            values().forEach((v, i) => expect(v).toBeCloseTo(original[i]!, 5))
+            values().forEach((v, i) => {
+              expect(v).toBeCloseTo(original[i]!, 5)
+            })
             comparePreview()
           }
           expect(Array.from(bulb!.instanceColor!.array)).toEqual(originalColors)

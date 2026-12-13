@@ -144,6 +144,7 @@ export function buildMutationCommands(
 ) {
   const draft = createMutationDraft(source)
   const nodes = draft.nodes
+  const targets = new Map<ValidatedOperation,AnyNodeId[]>()
   const affectedNodeIds: AnyNodeId[] = []
   const createdNodeIds: AnyNodeId[] = []
   let selectedLevelId = levelId
@@ -153,6 +154,7 @@ export function buildMutationCommands(
   for (const op of operations) {
     if (op.status === 'invalid') continue
 
+    const startIndex=affectedNodeIds.length
     switch (op.type) {
       case 'plugin_action': {
         for (const command of op.commands) {
@@ -1312,11 +1314,13 @@ export function buildMutationCommands(
       }
       // enter_walkthrough is handled in ai-agent-loop.ts before reaching confirm path
     }
+    targets.set(op,affectedNodeIds.slice(startIndex))
   }
 
   draft.createNodes(batchCreates)
   return {
     commands: draft.commands,
+    targets,
     resources: { materials: { set: draft.materials } },
     selectedLevelId,
   }

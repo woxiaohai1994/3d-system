@@ -87,8 +87,6 @@ export function rigObjectShortcutInPose(
   event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey'> & Partial<Pick<KeyboardEvent, 'code'>>,
 ) {
   return (
-    event.key === 'Delete' ||
-    event.key === 'Backspace' ||
     event.key.toLowerCase() === 'x' ||
     event.code === 'KeyX' ||
     ((event.ctrlKey || event.metaKey) &&

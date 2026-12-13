@@ -41,8 +41,9 @@ import useEditor, {
   isGridSnapActive,
   isMagneticSnapActive,
 } from '../../store/use-editor'
-import { useMovingNode } from '../../store/use-interaction-scope'
+import useInteractionScope, { useMovingNode } from '../../store/use-interaction-scope'
 import { useWallMoveGhosts } from '../../store/use-wall-move-ghosts'
+import { beginFloorplanMoveRecording } from '../scene-camera/motion-move-recording'
 
 // Figma-style alignment snap threshold. Meters in world space; 8cm gives
 // a comfortable "magnetic" pull at default zoom without fighting the
@@ -84,6 +85,9 @@ export function FloorplanRegistryMoveOverlay() {
 
     const scene = document.querySelector('[data-floorplan-scene]') as SVGGElement | null
     if (!scene) return
+    const recording = isFreshPlacementMetadata(movingNode.metadata)
+      ? null
+      : beginFloorplanMoveRecording(movingNode)
 
     const toMeters = (clientX: number, clientY: number): [number, number] | null => {
       const svg = scene.ownerSVGElement
@@ -169,11 +173,16 @@ export function FloorplanRegistryMoveOverlay() {
       // than the sticky `hasMovedSinceStart`. Without this, once the user touched
       // the 2D pane the overlay claimed R forever and the 3D flip went dead.
       let pointerOverFloorplan = false
+      const copyingIn3D = () => {
+        const scope = useInteractionScope.getState().scope
+        return scope.kind === 'moving' && scope.copying
+      }
       const onPointerTrack = (event: PointerEvent) => {
         pointerOverFloorplan = isPointerOverFloorplanScene(event.clientX, event.clientY)
       }
 
       const onMove = (event: PointerEvent) => {
+        if (copyingIn3D()) return
         // Skip 3D-canvas / other-UI cursor moves so the overlay only
         // tracks pointer events that actually correspond to a floor-plan
         // location. The bounding-rect check (vs the legacy
@@ -200,6 +209,7 @@ export function FloorplanRegistryMoveOverlay() {
         const movedId = session.affectedIds[0]
         const moved = movedId ? useScene.getState().nodes[movedId] : undefined
         const effective = moved ? getEffectiveNode(moved) : undefined
+        if (effective?.id === movingNode.id) recording?.sample(effective)
         const pos =
           effective?.type === 'item' || effective?.type === 'procedural-item'
             ? nodeLevelFrame(effective.id, {
@@ -233,6 +243,16 @@ export function FloorplanRegistryMoveOverlay() {
         // `setMovingNode(null)`) so that by the time the 3D effect's
         // cleanup runs the origin is observable in the store.
         setMovingNodeOrigin('2d')
+
+        if (commitValid && recording?.pending()) {
+          restoreSnapshots(snapshots)
+          resumeSceneHistory(useScene)
+          historyPaused = false
+          clearLivePreviews()
+          if (recording.commit()) sfxEmitter.emit('sfx:item-place')
+          useViewer.getState().setSelection({ selectedIds: [movingNode.id] })
+          return
+        }
 
         // Sessions with a `commit` hook own their atomic write (e.g.
         // wall move emits creates + deletes + updates via the junction
@@ -337,6 +357,7 @@ export function FloorplanRegistryMoveOverlay() {
       }
 
       const onPointerUp = (event: PointerEvent) => {
+        if (copyingIn3D()) return
         if (event.button !== 0) return
         // Bounding-rect check (see `isPointerOverFloorplanScene`) — same
         // reason as `onMove`: commits should land for any pointer-up
@@ -382,6 +403,7 @@ export function FloorplanRegistryMoveOverlay() {
       }
 
       const onKey = (event: KeyboardEvent) => {
+        if (copyingIn3D()) return
         // R flips a directional kind's facing mid-placement (door / window:
         // front ↔ back). The session records the flip and re-runs its last
         // apply so the 2D symbol updates immediately; kinds without a facing
@@ -460,6 +482,7 @@ export function FloorplanRegistryMoveOverlay() {
       // then pre-empts it so only one handler flips.
       window.addEventListener('keydown', onKey, true)
       return () => {
+        recording?.dispose()
         window.removeEventListener('pointermove', onPointerTrack)
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onPointerUp)
@@ -511,7 +534,10 @@ export function FloorplanRegistryMoveOverlay() {
 
     // ── Path 2 — generic free-floating translate ────────────────────
     const entry = scene.querySelector(`[data-node-id="${movingNode.id}"]`) as SVGGElement | null
-    if (!entry) return
+    if (!entry) {
+      recording?.dispose()
+      return
+    }
     const sceneNodes = useScene.getState().nodes as Record<string, AnyNode>
     const relatedEntryIds = collectFloorplanMoveEntryIds(movingNode.id as AnyNodeId, sceneNodes)
     const relatedEntries = Array.from(relatedEntryIds)
@@ -752,6 +778,8 @@ export function FloorplanRegistryMoveOverlay() {
         : true
       boxEl.setAttribute('stroke', lastPositionValid || forcePlace ? '#22c55e' : '#ef4444')
       lastSnapped = { point: [finalX, finalZ], rotation: currentRotation }
+      if ('position' in movingNode)
+        recording?.sample({ ...movingNode, position: [finalX, oldY, finalZ] } as AnyNode)
     }
 
     const onPointerUp = (event: PointerEvent) => {
@@ -810,7 +838,9 @@ export function FloorplanRegistryMoveOverlay() {
         swallowNextClick()
         return
       }
-      if (isFreshPlacement) {
+      if (recording?.pending()) {
+        recording.commit()
+      } else if (isFreshPlacement) {
         selectedId =
           commitFreshPlacementSubtree(
             movingNode.id as AnyNodeId,
@@ -869,6 +899,7 @@ export function FloorplanRegistryMoveOverlay() {
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('keydown', onKey, true)
     return () => {
+      recording?.dispose()
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('keydown', onKey, true)

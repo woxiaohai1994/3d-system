@@ -11,31 +11,35 @@ import {
   DialogTrigger,
 } from '@pascal-app/editor/ui/dialog'
 import { useEffect, useMemo, useState } from 'react'
-import {
-  colorPresetPatch,
-  colorPresets,
-  effectPresetPatch,
-  effectPresets,
-  holidayNames,
-  matchesPreset,
-  type ColorPreset,
-  type EffectPreset,
-  type Holiday,
-} from './presets'
+import { EffectPreview } from './effect-preview'
+import { bulbColor } from './layout'
 import {
   ColorPresetSchema,
   EffectPresetSchema,
-  loadPresetLibrary,
   mergePresets,
+  refreshPresetLibrary,
   resetPreset,
   savePreset,
   usePresetLibrary,
 } from './preset-store'
+import {
+  type ColorPreset,
+  colorPresetPatch,
+  colorPresets,
+  type EffectPreset,
+  effectPresetPatch,
+  effectPresets,
+  type Holiday,
+  holidayNames,
+  matchesPreset,
+} from './presets'
 import type { LightSettings } from './schema'
-import { bulbColor } from './layout'
-import { EffectPreview } from './effect-preview'
 
-type Props = { value: LightSettings; onChange: (patch: Partial<LightSettings>) => void }
+type Props = {
+  mixed?: boolean
+  value: LightSettings
+  onChange: (patch: Partial<LightSettings>) => void
+}
 type Draft = ColorPreset | EffectPreset
 const buttonClass =
   'rounded-lg border border-border/50 bg-secondary px-3 py-2 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40'
@@ -56,7 +60,7 @@ function ColorStrip({ preset, seed }: { preset: ColorPreset; seed: number }) {
   }
   return (
     <span className="flex h-3 w-full overflow-hidden rounded-sm" aria-hidden="true">
-      {Array.from({ length: 12 }, (_, i) => (
+      {Array.from(Array(12).keys(), (i) => (
         <span
           key={i}
           className="h-full flex-1"
@@ -67,7 +71,7 @@ function ColorStrip({ preset, seed }: { preset: ColorPreset; seed: number }) {
   )
 }
 
-function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'effects' }) {
+function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors' | 'effects' }) {
   const { locale } = useI18n()
   const t = (zh: string, en: string) => (locale === 'zh-CN' ? zh : en)
   const saved = usePresetLibrary((s) => s[kind])
@@ -75,6 +79,7 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
   const presets = useMemo(() => mergePresets<Draft>(defaults, saved), [defaults, saved])
   const active = presets.find(
     (p) =>
+      !mixed &&
       matchesPreset(value, p.patch) &&
       (!isColor(p) || p.patch.colorRule !== 'random' || value.smart),
   )
@@ -83,11 +88,10 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState(false)
   useEffect(() => {
-    try {
-      loadPresetLibrary()
-    } catch {
-      setLoadError(true)
-    }
+    void refreshPresetLibrary().then(
+      () => setLoadError(false),
+      () => setLoadError(true),
+    )
   }, [])
   const locked = (p: Draft) => isColor(p) && p.patch.colorRule === 'random' && !value.smart
   const apply = (p: Draft) =>
@@ -101,31 +105,40 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
     kind === 'colors' ? t('颜色规律模板', 'Color presets') : t('发光效果模板', 'Glow presets')
   const patchDraft = (patch: Partial<LightSettings>) =>
     setDraft((d) => ({ ...d, patch: { ...d.patch, ...patch } }) as Draft)
-  const save = (applyNow: boolean) => {
+  const save = async (applyNow: boolean) => {
     try {
       if (isColor(draft)) {
         const next = ColorPresetSchema.parse(draft)
         if (applyNow && locked(next))
           throw new Error(t('请先开启智能款。', 'Enable smart lights first.'))
-        savePreset('colors', next)
+        await savePreset('colors', next)
         if (applyNow) apply(next)
       } else {
         const next = EffectPresetSchema.parse(draft)
-        savePreset('effects', next)
+        await savePreset('effects', next)
         if (applyNow) apply(next)
       }
       setOpen(false)
-    } catch {
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === 'PRESET_CONFLICT') {
+        setError(
+          t(
+            '预设库已更新。请关闭并重新打开后再编辑。',
+            'The library changed. Close and reopen it to edit the latest version.',
+          ),
+        )
+        return
+      }
       setError(
         t(
-          '无法保存。请检查名称、颜色和数值，并确认浏览器允许本地存储。',
-          'Could not save. Check the name, colors, values and browser storage permissions.',
+          '无法保存，请检查输入和存储连接。',
+          'Could not save. Check the values and storage connection.',
         ),
       )
     }
   }
   return (
-    <div className="space-y-2" role="group" aria-label={title}>
+    <fieldset className="min-w-0 space-y-2 border-0 p-0" aria-label={title}>
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>{title}</span>
         <span className="max-w-28 truncate" title={active ? name(active) : undefined}>
@@ -171,9 +184,20 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
       )}
       <Dialog
         open={open}
-        onOpenChange={(next) => {
-          if (next) select(active ?? presets[0]!)
-          setOpen(next)
+        onOpenChange={async (next) => {
+          if (!next) {
+            setOpen(false)
+            return
+          }
+          try {
+            await refreshPresetLibrary()
+            const latest = mergePresets<Draft>(defaults, usePresetLibrary.getState()[kind])
+            select(latest.find((p) => p.id === active?.id) ?? latest[0]!)
+            setLoadError(false)
+            setOpen(true)
+          } catch {
+            setLoadError(true)
+          }
         }}
       >
         <DialogTrigger asChild>
@@ -192,8 +216,8 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
               {t(
-                '系统预设也可修改；保存于当前浏览器。修改模板不会自动改动已布置的灯串。',
-                'Edit built-in presets or create your own. Saved in this browser; existing strings stay unchanged until you apply a preset.',
+                '可以修改系统预设，也可以新建预设。点“保存并应用”可更新选中的灯串。',
+                'Edit an existing preset or create one. Save & apply updates the selected string.',
               )}
             </DialogDescription>
           </DialogHeader>
@@ -285,7 +309,7 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
                     )}
                   </p>
                   <div className="space-y-1">
-                    {draft.patch.colors.map((color, i) => (
+                    {Array.from(draft.patch.colors.entries(), ([i, color]) => (
                       <div key={i} className="flex items-center gap-1">
                         <input
                           type="color"
@@ -446,15 +470,15 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
                   <button
                     type="button"
                     className={buttonClass}
-                    onClick={() => {
+                    onClick={async () => {
                       try {
-                        resetPreset(kind, draft.id)
+                        await resetPreset(kind, draft.id)
                         select(defaults[0]!)
                       } catch {
                         setError(
                           t(
-                            '删除未保存，请检查本地存储。',
-                            'Could not save deletion; check local storage.',
+                            '删除失败，请重新打开预设库后重试。',
+                            'Reopen the library and retry the deletion.',
                           ),
                         )
                       }
@@ -489,7 +513,7 @@ function PresetPicker({ value, onChange, kind }: Props & { kind: 'colors' | 'eff
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </fieldset>
   )
 }
 export function ColorPresetPicker(props: Props) {

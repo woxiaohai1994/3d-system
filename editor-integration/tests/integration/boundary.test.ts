@@ -84,7 +84,11 @@ describe('integration browser boundary', () => {
     expect(result.stderr).toBe('')
     expect(result.code).toBe(0)
     const { inputs } = await Bun.file(join(destination, 'build-report.json')).json()
-    expect(inputs.some((file: string) => file.includes('/integrations/ai/transport.ts'))).toBe(true)
+    expect(
+      inputs.some((file: string) =>
+        file.replaceAll('\\', '/').endsWith('/integrations/ai/transport.ts'),
+      ),
+    ).toBe(true)
     expect(inputs.some((file: string) => forbiddenBrowserPath(file))).toBe(false)
   })
 

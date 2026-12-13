@@ -49,9 +49,9 @@ test('pose clipboard uses the source copy/paste entries and macOS OSKey equivale
   expect(sourceRigClipboardAction({ ...event, key: '©', code: 'KeyC' })).toBe('copy')
 })
 
-test('pose mode owns ordinary object clipboard and deletion keys without swallowing Undo or G/R/S', () => {
+test('pose mode leaves Delete, Backspace, Undo and G/R/S to their editor handlers', () => {
   for (const key of ['Delete', 'Backspace'])
-    expect(rigObjectShortcutInPose({ key, ctrlKey: false, metaKey: false })).toBe(true)
+    expect(rigObjectShortcutInPose({ key, ctrlKey: false, metaKey: false })).toBe(false)
   for (const key of ['c', 'x', 'v', 'C', 'X', 'V']) {
     expect(rigObjectShortcutInPose({ key, ctrlKey: true, metaKey: false })).toBe(true)
     expect(rigObjectShortcutInPose({ key, ctrlKey: false, metaKey: true })).toBe(true)

@@ -24,7 +24,7 @@ export function DrawingFeedback({
   if (view === '2d' || typeof document === 'undefined') return null
   return (
     <>
-      {points.map((point, index) => (
+      {Array.from(points.entries(), ([index, point]) => (
         <Html
           key={index}
           position={new Vector3(...point).applyMatrix4(frame)}

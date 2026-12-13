@@ -133,7 +133,23 @@ export function bindObjectMotionSampler() {
       sample(getScenePlaybackTime())
     }
   })
+  let refreshPending = false
+  let disposed = false
+  const geometry = useViewer.subscribe((next, previous) => {
+    if (next.geometryRevision === previous.geometryRevision || refreshPending) return
+    refreshPending = true
+    queueMicrotask(() => {
+      refreshPending = false
+      const time = getScenePlaybackTime()
+      const state = useSceneAnimation.getState()
+      if (!disposed && time !== null && state.open && !state.playing && !state.exporting && !state.renderingFilm) {
+        sample(time)
+      }
+    })
+  })
   return () => {
+    disposed = true
+    geometry()
     release()
     properties.sample(null)
     changes()
@@ -149,8 +165,8 @@ export function objectPose(id: string) {
   const object = sceneRegistry.nodes.get(id)
   return object ? objectMotionPose(object) : null
 }
-export function selectMotionObject(id: string) {
-  if (!requestMotionTransition(() => selectMotionObject(id))) return
+export function selectMotionObject(id: string, fromViewport = false) {
+  if (!requestMotionTransition(() => selectMotionObject(id, fromViewport))) return
   useSceneAnimation.getState().finishCameraEdit?.(false)
   const state = useSceneAnimation.getState()
   if (state.draft || state.exporting || state.playing || useObjectMotion.getState().draft) return
@@ -158,7 +174,7 @@ export function selectMotionObject(id: string) {
   if (!canAnimateObject(node)) return
   useEditor.getState().setTool(null)
   useEditor.getState().setMode('select')
-  useObjectMotion.setState({ nodeId: id, draft: null })
+  useObjectMotion.setState({ nodeId: id, draft: null, fromViewport })
   useSceneAnimation.setState({
     navigating: false,
     pickingAnchor: null,

@@ -12,15 +12,23 @@ import { Matrix4 } from 'three'
 import useInteractionScope from '../../store/use-interaction-scope'
 import { animationData } from '../scene-animation/document'
 import { useSceneAnimation } from '../scene-animation/store'
+import { suppressBoxSelectForPointer } from '../tools/select/box-select-state'
 import { sceneCameraAspect } from './camera-math'
 import { startCameraPointerDrag } from './camera-pointer-drag'
 import { commitExistingKey } from './motion-edit-session'
 import { useObjectMotion } from './motion-object-store'
 import { changeMotionDraft, motionCameraParentMatrix } from './motion-state'
 import type { RigDirectAction } from './rig-direct-drag'
-import { rigIsPoseMode, rigPose, rigSnapshot, updateRig, useRigEditor } from './rig-state'
-import { getRigViewfinderOverlay } from './rig-viewfinder-target'
-import { createRigViewportPointer } from './rig-viewport-pointer'
+import { focusRigCanvas } from './rig-pointer'
+import {
+  rigIsPoseMode,
+  rigPose,
+  rigSelectedControls,
+  rigSnapshot,
+  updateRig,
+  useRigEditor,
+} from './rig-state'
+import { beginRigWidgetDrag } from './rig-widget-drag'
 import { useCameraStudio } from './store'
 import { createFreeViewfinderEdit, createObjectViewfinderEdit } from './viewfinder-navigation-math'
 import { viewportFrameRect } from './viewport-frame'
@@ -28,13 +36,6 @@ import { viewportFrameRect } from './viewport-frame'
 const nativePointers = new WeakMap<HTMLCanvasElement, () => void>()
 
 export function canNavigateViewfinder(
-  node: SceneCameraNode,
-  canvas = useCameraStudio.getState().canvas,
-) {
-  return canShowRigViewfinder(node, canvas)
-}
-
-export function canShowRigViewfinder(
   node: SceneCameraNode,
   canvas = useCameraStudio.getState().canvas,
 ) {
@@ -47,6 +48,7 @@ export function canShowRigViewfinder(
       ? studio.activeId === node.id && !studio.minimized
       : studio.viewfinderId === node.id &&
         canvas === studio.viewfinderCanvas &&
+        !studio.viewfinderReference &&
         !studio.viewfinderCollapsed)
   return (
     ownsCanvas &&
@@ -74,6 +76,9 @@ export function startViewfinderNavigation(
   if (rigPose(node).rig?.native && rigIsPoseMode(node.id)) {
     if (
       event.button !== 0 ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
       !canNavigateViewfinder(node, canvas) ||
       useInteractionScope.getState().scope.kind !== 'idle'
     )
@@ -84,49 +89,33 @@ export function startViewfinderNavigation(
       y = event.clientY - rect.top - frame.y
     if (frame.height <= 0 || x < 0 || y < 0 || x > frame.width || y > frame.height) return null
     nativePointers.get(canvas)?.()
-    const currentNode = () => {
-      const current = useScene.getState().nodes[node.id]
-      return current?.type === 'scene-camera' ? current : null
-    }
-    const poseMode = rigIsPoseMode(node.id)
-    const valid = () => {
-      const current = currentNode()
-      return (
-        !!current &&
-        !!rigPose(current)?.rig?.native &&
-        rigIsPoseMode(node.id) === poseMode &&
-        canNavigateViewfinder(current, canvas)
-      )
-    }
-    const pick = getRigViewfinderOverlay(canvas, node.id)?.pick
-    const pointer = createRigViewportPointer({
-      canvas,
-      cameraId: node.id,
-      getNames: () => {
-        const current = currentNode()
-        return current ? (rigSnapshot(current)?.widgets.map((widget) => widget.name) ?? []) : []
-      },
-      enabled: valid,
-      pixelRatio: () => canvas.height / frame.height,
-      pick: (signal, _from, _selected, nearest) =>
-        pick ? pick(x / frame.width, y / frame.height, nearest, signal) : Promise.resolve(null),
-    })
-    pointer.bind({ pointerDown: false })
-    const cancel = pointer.start(event)
-    if (!cancel) {
-      pointer.dispose()
-      return null
-    }
+    if (useViewer.getState().inputDragging) return null
+    focusRigCanvas(canvas)
+    const names = rigSnapshot(node)?.widgets.map((widget) => widget.name)
+    if (!names?.length) return null
+    const active = useRigEditor.getState().control
+    const control = names.includes(active) ? active : 'Camera'
+    if (!rigSelectedControls(node.id, control, names).length) return null
+
+    suppressBoxSelectForPointer(event)
+    const cancel = beginRigWidgetDrag(canvas, control, event)
     let closed = false
     const dispose = () => {
       if (closed) return
       closed = true
       for (const release of releases) release()
-      pointer.dispose()
+      cancel()
       if (nativePointers.get(canvas) === dispose) nativePointers.delete(canvas)
     }
     const stopIfInvalid = () => {
-      if (!valid()) dispose()
+      const current = useScene.getState().nodes[node.id]
+      if (
+        current?.type !== 'scene-camera' ||
+        !rigPose(current)?.rig?.native ||
+        !rigIsPoseMode(node.id) ||
+        !canNavigateViewfinder(current, canvas)
+      )
+        dispose()
     }
     const releases = [
       useSceneAnimation.subscribe(stopIfInvalid),

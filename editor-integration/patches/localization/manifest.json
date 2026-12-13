@@ -24,9 +24,15 @@
       {
         "path": "src/panel.tsx",
         "before": "aa1c6aa6bb6bb9aad58453b44495c81b325dab283ad95790818353c709f1fc4f",
-        "after": "a05935402286f5317303f3e2e748c1120139eb27fd74db7757fceb73c96882d3"
+        "after": "80d0f842fe33767ff0359dae4e976ade20313c84f72922bdaa20fec912339545"
       }
-    ]
+    ],
+    "upgrade": {
+      "patch": "plugin-bones-diagnostics-upgrade.patch",
+      "from": {
+        "src/panel.tsx": "a05935402286f5317303f3e2e748c1120139eb27fd74db7757fceb73c96882d3"
+      }
+    }
   },
   {
     "package": "@pascal-app/plugin-environment",
@@ -36,7 +42,7 @@
       {
         "path": "src/atmosphere/controls.tsx",
         "before": "6e554375d81db68afb3fedd9c11587c0343592f808a87c13d42a4a54fadb8d40",
-        "after": "c7af5cc081e69b53e6b0129f624ba0e600c1b498386771aa1764cd1943cd58c2"
+        "after": "11d4d6efb97eec34524a1ac6592586960ca28d57bb11d5fb371e6b68b362df96"
       },
       {
         "path": "src/atmosphere/time-orbit.tsx",
@@ -56,7 +62,7 @@
       {
         "path": "src/panel.tsx",
         "before": "577651edc7a2053df977f9eff1e7565f951545e22962e8aef124ce9d5969f23b",
-        "after": "5a009942febcb3f71a550bed66accae971ba4253e16f7c4152f53c1398da95e1"
+        "after": "e8978e9b35a4d44904e565da49a0067b3f33487e4892243a14e86a21253d2ea9"
       },
       {
         "path": "src/parameter-range.tsx",
@@ -83,7 +89,14 @@
         "before": "ef7184eb22621028cc798b2ee1454042ef06e1b3fe10d3a85a097fe96f952da6",
         "after": "7e899cee3d6f8ce03d055092f989a4a96fa356b9387e86754accd62a0c09a158"
       }
-    ]
+    ],
+    "upgrade": {
+      "patch": "plugin-environment-controls-upgrade.patch",
+      "from": {
+        "src/atmosphere/controls.tsx": "c7af5cc081e69b53e6b0129f624ba0e600c1b498386771aa1764cd1943cd58c2",
+        "src/panel.tsx": "5a009942febcb3f71a550bed66accae971ba4253e16f7c4152f53c1398da95e1"
+      }
+    }
   },
   {
     "package": "@pascal-app/plugin-pool",
@@ -130,7 +143,7 @@
       {
         "path": "src/presets-panel.tsx",
         "before": "da4cdb47e2fc10ae54ebb2d6af064c800c8a2f8be3c8c9c676dce980acdf527c",
-        "after": "149810777fd09a09dfeb044403edf9615b1505e76c81f40594c06b45a0d9b543"
+        "after": "ae5ce6a56bd9bc98108f9c981865038f9129643702985b6c0ff6b89b0f3ffeb8"
       },
       {
         "path": "src/road-network-cross-section-inspector.tsx",
@@ -182,7 +195,13 @@
         "before": "bcab87696a2101fca17d8371f48037c60f76dd56edca2f2e39b04d9ab192ac91",
         "after": "a3394835b3d41242ff13ee2149208d82f0057212b31fc2c40fd640b160017b93"
       }
-    ]
+    ],
+    "upgrade": {
+      "patch": "plugin-streetscape-diagnostics-upgrade.patch",
+      "from": {
+        "src/presets-panel.tsx": "149810777fd09a09dfeb044403edf9615b1505e76c81f40594c06b45a0d9b543"
+      }
+    }
   },
   {
     "package": "@pascal-app/plugin-trees",
@@ -208,6 +227,18 @@
         "path": "src/geometry.ts",
         "before": "00e959dcdc54bee72d5538955fcb642c8b7d34796d2a5837db17d7eb6eb6cc51",
         "after": "7874301d834071299b25978c76ff1a75881d85ddaf7ad9451aaafa2427b3dcd9"
+      }
+    ]
+  },
+  {
+    "package": "@pascal-app/plugin-environment",
+    "source": "github:AxiomeCG/environment#1aa0bc3cbed273dbf751e9af79e446f6de105c90",
+    "patch": "plugin-environment-sky-uniforms.patch",
+    "files": [
+      {
+        "path": "src/atmosphere/sky-provider.ts",
+        "before": "46b74036c02f9eb6a6ded7a7ea3410f2c396771b57ba10312b7ea68b4f7ba75e",
+        "after": "600204551fa5bbe14cb38d92a601936ece60d270a557e5416057c0c6f7aa4d91"
       }
     ]
   },

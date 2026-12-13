@@ -17,6 +17,7 @@ export function providerRequest(
   messages: ChatMessage[],
   includeTools: boolean,
   maxTokens?: number,
+  reference?: { mimeType: string; data: string },
 ) {
   const base = config.baseUrl.replace(/\/$/, '')
   const thinking = config.thinking ?? 'auto'
@@ -67,6 +68,18 @@ export function providerRequest(
                 ]
               : [
                   ...(message.content ? [{ type: 'text', text: message.content }] : []),
+                  ...(reference && message.role === 'user'
+                    ? [
+                        {
+                          type: 'image',
+                          source: {
+                            type: 'base64',
+                            media_type: reference.mimeType,
+                            data: reference.data,
+                          },
+                        },
+                      ]
+                    : []),
                   ...(message.tool_calls ?? []).map((call) => ({
                     type: 'tool_use',
                     id: call.id,
@@ -113,6 +126,9 @@ export function providerRequest(
                 ]
               : [
                   ...(message.content ? [{ text: message.content }] : []),
+                  ...(reference && message.role === 'user'
+                    ? [{ inlineData: { mimeType: reference.mimeType, data: reference.data } }]
+                    : []),
                   ...(message.tool_calls ?? []).map((call) => ({
                     functionCall: { name: call.name, args: call.arguments },
                   })),
@@ -161,7 +177,16 @@ export function providerRequest(
         { role: 'system', content: system },
         ...messages.map((message) => ({
           role: message.role,
-          content: message.content,
+          content:
+            reference && message.role === 'user'
+              ? [
+                  { type: 'text', text: message.content },
+                  {
+                    type: 'image_url',
+                    image_url: { url: 'data:' + reference.mimeType + ';base64,' + reference.data },
+                  },
+                ]
+              : message.content,
           ...(message.reasoning_content !== undefined
             ? { reasoning_content: message.reasoning_content }
             : {}),

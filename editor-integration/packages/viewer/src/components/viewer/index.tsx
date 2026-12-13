@@ -219,7 +219,7 @@ function GPUDeviceWatcher() {
 }
 
 function ToneMappingExposure() {
-  const sceneTheme = useViewer((state) => state.sceneTheme)
+  const sceneTheme = useViewer((state) => state.lightingTheme ?? state.sceneTheme)
   const atmosphere = useSceneAtmosphere()
   const gl = useThree((state) => state.gl)
   const invalidate = useThree((state) => state.invalidate)
@@ -567,7 +567,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
                   })
                   renderer.toneMapping = THREE.ACESFilmicToneMapping
                   renderer.toneMappingExposure = getSceneTheme(
-                    useViewer.getState().sceneTheme,
+                    useViewer.getState().lightingTheme ?? useViewer.getState().sceneTheme,
                   ).toneMappingExposure
                   return renderer
                 },

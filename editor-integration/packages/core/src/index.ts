@@ -99,7 +99,7 @@ export {
   type WallConstructionResolution,
 } from './hooks/spatial-grid/support-host-patch'
 export { useSpatialQuery } from './hooks/spatial-grid/use-spatial-query'
-export { loadAssetUrl, saveAsset } from './lib/asset-storage'
+export { loadAssetUrl, saveAsset, setSharedAssetStorage } from './lib/asset-storage'
 export { cameraFocalRange, clampCameraFocalLength, sceneCameraOptics } from './lib/camera-optics'
 export { sceneCameraAtFrame } from './lib/scene-camera-switch'
 export { SceneCameraMarker } from './schema/scene-camera-marker'
@@ -453,7 +453,11 @@ export {
   createStairFlightFromStair,
   type StairFlightOverrides,
 } from './systems/stair/stair-flight'
-export { type StairFootprintAABB, stairFootprintAABB } from './systems/stair/stair-footprint'
+export {
+  computeSegmentTransforms as computeStairSegmentTransforms,
+  type StairFootprintAABB,
+  stairFootprintAABB,
+} from './systems/stair/stair-footprint'
 export { createSurfaceOpeningPreviewController } from './systems/stair/stair-opening-preview'
 export { syncAutoStairOpenings } from './systems/stair/stair-opening-sync'
 export { StairOpeningSystem } from './systems/stair/stair-opening-system'

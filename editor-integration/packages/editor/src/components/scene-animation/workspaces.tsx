@@ -41,6 +41,7 @@ export function switchWorkspace(id: string) {
     cameraId,
     outputCameraId: cameraId,
     playing: false,
+    recordingMoves: false,
     previewing: false,
     cameraView: false,
     viewCameraId: null,

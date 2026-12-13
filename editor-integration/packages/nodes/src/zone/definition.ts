@@ -33,6 +33,7 @@ export const zoneDefinition: NodeDefinition<typeof ZoneNode> = {
   schema: ZoneNode,
   category: 'site',
   extensions: {
+    'pascal:node-reference-paths': [['boundaryWallIds', '*']],
     'pascal:editor/floorplan': {
       contextualDimensions: buildZoneContextualDimensions,
       schedule: buildRoomFloorplanSchedule,

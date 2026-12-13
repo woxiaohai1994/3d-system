@@ -5,7 +5,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@pascal-app/editor'
+} from '@pascal-app/editor/ui/dropdown-menu'
 import { Check, ChevronDown, Plus } from 'lucide-react'
 import { useState } from 'react'
 

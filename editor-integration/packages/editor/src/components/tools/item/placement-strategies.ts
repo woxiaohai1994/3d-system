@@ -26,6 +26,7 @@ import {
   sceneRegistry,
   useScene,
 } from '@pascal-app/core'
+import { nodeLevelFrame } from '@pascal-app/core/procedural-items'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { hasRoofFaceChildOverlap, resolveRoofWallHit } from '../../../lib/roof-wall-hit'
 import { snapWorldXZForActiveBuilding } from '../../../lib/world-grid-snap'
@@ -130,6 +131,7 @@ export const floorStrategy = {
       getGridAlignedDimensions(getScaledDimensions(ctx.draftItem), ctx.draftItem.asset.attachTo),
       ctx.draftItem.rotation,
       [ctx.draftItem.id],
+      {...ctx.draftItem.asset,dimensions:getScaledDimensions(ctx.draftItem)},
     ).valid
 
     if (!valid) return null
@@ -680,17 +682,23 @@ export const faceHostStrategy = {
   leave(ctx: PlacementContext): TransitionResult | null {
     if (ctx.state.surface !== 'block-face') return null
     const floorPosition: [number, number, number] = [ctx.gridPosition.x, 0, ctx.gridPosition.z]
+    const nodes = useScene.getState().nodes
+    const host = ctx.state.blockId ? nodes[ctx.state.blockId] : undefined
+    const draft = ctx.draftItem
+    let heading = ctx.currentCursorRotationY
+    if (host && draft?.parentId === host.id && draft.blockFaceId && !draft.asset.attachTo) {
+      const forward = nodeLevelFrame(draft.id, { ...nodes, [draft.id]: draft }).axes[2]
+      heading = Math.atan2(forward[0], forward[2])
+    }
     return {
       stateUpdate: { surface: 'floor', blockId: null },
       nodeUpdate: {
-        ...clearFaceHostItemFields(
-          ctx.state.blockId ? useScene.getState().nodes[ctx.state.blockId] : undefined,
-        ),
+        ...clearFaceHostItemFields(host),
         position: floorPosition,
         parentId: ctx.levelId,
-        rotation: [0, ctx.currentCursorRotationY, 0],
+        rotation: [0, heading, 0],
       },
-      cursorRotationY: ctx.currentCursorRotationY,
+      cursorRotationY: heading,
       gridPosition: floorPosition,
       cursorPosition: floorPosition,
       stopPropagation: true,
@@ -1223,5 +1231,6 @@ export function checkCanPlace(ctx: PlacementContext, validators: SpatialValidato
     alignedDims,
     ctx.draftItem.rotation,
     [ctx.draftItem.id],
+    {...ctx.draftItem.asset,dimensions:getScaledDimensions(ctx.draftItem)},
   ).valid
 }

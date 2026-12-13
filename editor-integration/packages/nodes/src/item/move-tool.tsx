@@ -130,6 +130,7 @@ export function MoveItemTool({ node }: { node: ItemNode }) {
   const cursor = usePlacementCoordinator({
     asset: node.asset,
     draftNode,
+    enableDoubleClickCopy: !isNew,
     // Carry painted slot overrides onto the duplicate's draft (wall/ceiling
     // items create their draft lazily inside the coordinator).
     slots: node.slots,
@@ -162,6 +163,7 @@ export function MoveItemTool({ node }: { node: ItemNode }) {
     },
     onCommitted: () => {
       triggerSFX('sfx:item-place')
+      useEditor.getState().setMovingNodeOrigin('3d')
       useEditor.getState().setMovingNode(null)
       return false
     },

@@ -95,7 +95,7 @@ export const stringLightDefinition: NodeDefinition<typeof StringLightNode> = {
         strokeWidth: 0.008,
       })
     if (node.metadata?.lightDraft === true)
-      node.points.forEach((p) =>
+      node.points.forEach((p) => {
         children.push({
           kind: 'circle',
           cx: p[0],
@@ -104,18 +104,18 @@ export const stringLightDefinition: NodeDefinition<typeof StringLightNode> = {
           fill: '#6d5dd3',
           stroke: '#ffffff',
           strokeWidth: 0.025,
-        }),
-      )
+        })
+      })
     if (ctx.viewState?.selected && node.mode === 'path')
-      node.points.forEach((p, i) =>
+      node.points.forEach((p, i) => {
         children.push({
           kind: 'endpoint-handle',
           point: [p[0], p[2]],
           state: 'idle',
           affordance: 'move-control-point',
           payload: { index: i },
-        }),
-      )
+        })
+      })
     if (ctx.viewState?.selected) {
       const center = lightMoveCenter(node)
       children.push({ kind: 'move-handle', point: [center[0], center[2]] })

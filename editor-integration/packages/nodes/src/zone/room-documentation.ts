@@ -2,7 +2,7 @@ import {
   type AnyNode,
   deriveZoneQuantityReport,
   resolveAutoZonePolygon,
-  type ZoneNode,
+  ZoneNode,
 } from '@pascal-app/core'
 import type { FloorplanSchedule } from '@pascal-app/editor'
 import {
@@ -23,7 +23,8 @@ export function buildRoomFloorplanSchedule(args: {
 }): FloorplanSchedule | null {
   const rooms = args.siblings
     .filter((zone) => zone.spaceRole === 'room')
-    .map((zone) => {
+    .map((storedZone) => {
+      const zone = ZoneNode.parse(storedZone)
       const polygon = resolveAutoZonePolygon(zone, (id) => args.nodes[id])
       const resolvedZone = polygon === zone.polygon ? zone : { ...zone, polygon }
       return { zone: resolvedZone, report: deriveZoneQuantityReport(resolvedZone, args.nodes) }

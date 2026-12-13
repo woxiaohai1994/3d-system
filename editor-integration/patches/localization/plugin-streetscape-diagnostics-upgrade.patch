@@ -1,0 +1,31 @@
+--- a/src/presets-panel.tsx
++++ b/src/presets-panel.tsx
+@@ -1,6 +1,6 @@
+ 'use client'
+ 
+-import { I18nText, ValidationMessage, useI18n } from '@pascal-app/editor/i18n'
++import { pluginDiagnostic, I18nText, ValidationMessage, useI18n } from '@pascal-app/editor/i18n'
+ import { type AnyNode, type AnyNodeId, useScene } from '@pascal-app/core'
+ import { SegmentedControl, SliderControl, ToggleControl, useEditor } from '@pascal-app/editor'
+ import { useViewer } from '@pascal-app/viewer'
+@@ -365,7 +365,7 @@
+ 
+ /** Streetscape asset cards and their placement brush settings. */
+ export default function StreetscapePanel() {
+-  const { t: uiText, label: uiLabel } = useI18n()
++  const { locale, t: uiText, label: uiLabel } = useI18n()
+ 
+   const selectedIds = useViewer((s) => s.selection.selectedIds)
+   const activeLevelId = useViewer((s) => s.selection.levelId)
+@@ -994,9 +994,9 @@
+                         data-road-cleanup-change={change.kind}
+                         key={change.id}
+                       >
+-                        <span className="font-medium">{uiLabel(change.title)}</span>
++                        <span className="font-medium">{pluginDiagnostic(locale, change.title)}</span>
+                         <span className="block text-[10px] leading-snug text-sidebar-foreground/55">
+-                          {uiLabel(change.detail)}
++                          {pluginDiagnostic(locale, change.detail)}
+                         </span>
+                       </li>
+                     ))}

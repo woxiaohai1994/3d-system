@@ -27,6 +27,7 @@
  * The throttle is a vendored-manager policy; dev ?stockEvents uses untouched R3F.
  */
 
+import { hiddenWallPointerEventsHeld } from '@pascal-app/core'
 import {
   events as createWebEvents,
   type DomEvent,
@@ -43,7 +44,11 @@ import {
 import * as THREE from 'three'
 import { acceleratedRaycast } from 'three-mesh-bvh'
 import useViewer from '../store/use-viewer'
-import { isObjectHiddenByWallCutaway } from '../systems/wall/wall-cutaway-visibility'
+import { isNavigating } from './camera-activity'
+import {
+  isObjectHiddenByWallCutaway,
+  isWallPointCutAway,
+} from '../systems/wall/wall-cutaway-visibility'
 
 // Keep navigation feedback at 10 Hz while avoiding raycasts for intervening moves.
 const CAMERA_DRAG_MOVE_INTERVAL_MS = 100
@@ -283,10 +288,30 @@ export function createPascalPointerEvents(store: RootStore): EventManager<HTMLEl
   for (const name of Object.keys(manager.handlers!) as (keyof Events)[]) {
     manager.handlers![name] = handlePointer(name) as Events[typeof name]
   }
+  const wheel = manager.handlers!.onWheel
+  manager.handlers!.onWheel = (event) => {
+    // The DOM camera controller already picks a dolly surface. A second full
+    // intersection cannot dispatch anything when no scene node handles wheels.
+    const { interaction } = store.getState().internal
+    if (
+      interaction.some(
+        (object) => (object as Instance<THREE.Object3D>['object']).__r3f?.handlers.onWheel,
+      )
+    )
+      wheel(event)
+  }
   const move = manager.handlers!.onPointerMove
   let lastCameraDragMove = Number.NEGATIVE_INFINITY
   manager.handlers!.onPointerMove = (event) => {
-    if (useViewer.getState().cameraDragging) {
+    const { cameraDragging, inputDragging } = useViewer.getState()
+    if (isNavigating(cameraDragging, store.getState().controls)) {
+      const pointer = event as PointerEvent
+      if (
+        (pointer.buttons === 2 || pointer.buttons === 4) &&
+        !inputDragging &&
+        !store.getState().internal.capturedMap.has(pointer.pointerId)
+      )
+        return
       const now = performance.now()
       if (now - lastCameraDragMove < CAMERA_DRAG_MOVE_INTERVAL_MS) return
       lastCameraDragMove = now
@@ -463,6 +488,15 @@ function createEvents(store: RootStore) {
       })
       .filter((item) => {
         if (isObjectHiddenByWallCutaway(item.object)) return false
+        const parent = item.object.parent
+        if (
+          parent?.userData.wallCutawayPartial &&
+          item.object.name === 'collision-mesh' &&
+          useViewer.getState().hoverHighlightMode !== 'delete' &&
+          !hiddenWallPointerEventsHeld() &&
+          isWallPointCutAway(parent, item.point)
+        )
+          return false
         const id = makeId(item as Intersection)
         if (duplicates.has(id)) return false
         duplicates.add(id)

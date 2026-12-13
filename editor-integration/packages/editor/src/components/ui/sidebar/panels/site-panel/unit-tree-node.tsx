@@ -1,6 +1,5 @@
 import {
   type AnyNodeId,
-  getLevelDisplayName,
   type LevelNode,
   type UnitNode,
   unitWarnings,
@@ -12,7 +11,8 @@ import { AlertTriangle, Trash2, X } from 'lucide-react'
 import { memo, useCallback, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ColorDot } from './../../../../../components/ui/primitives/color-dot'
-import { useI18n } from '../../../../../i18n'
+import { localizedRoomName, useI18n } from '../../../../../i18n'
+import { localizedLevelName } from '../../../../../i18n/level-name'
 import { assignZoneToUnit, enterUnitFocus } from './../../../../../lib/units'
 import { InlineRenameInput } from './inline-rename-input'
 import { routeTreeSelectionToNode, TreeNodeWrapper } from './tree-node'
@@ -41,14 +41,14 @@ export const UnitZoneRow = memo(function UnitZoneRow({
   isLast,
   onRemove,
 }: UnitZoneRowProps) {
-  const { t: uiText, label: uiLabel } = useI18n()
+  const { t: uiText, label: uiLabel, locale } = useI18n()
 
   const zone = useScene((s) => s.nodes[zoneId] as ZoneNode | undefined)
   const levelLabel = useScene((s) => {
     const level = zone?.parentId
       ? (s.nodes[zone.parentId as AnyNodeId] as LevelNode | undefined)
       : undefined
-    return level?.type === 'level' ? getLevelDisplayName(level) : null
+    return level?.type === 'level' ? localizedLevelName(locale, level) : null
   })
   const isSelected = useViewer((s) => s.selection.zoneId === zoneId)
   const isHovered = useViewer((s) => s.hoveredId === zoneId)
@@ -99,7 +99,7 @@ export const UnitZoneRow = memo(function UnitZoneRow({
       keepIconColor
       label={
         <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="truncate">{zone.name || uiText('Zone')}</span>
+          <span className="truncate">{localizedRoomName(locale, zone.name || uiText('Zone'))}</span>
           {levelLabel && (
             <span className="shrink-0 text-muted-foreground text-xs">{levelLabel}</span>
           )}

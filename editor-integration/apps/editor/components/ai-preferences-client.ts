@@ -1,6 +1,6 @@
 import type { PublicAIProfile } from '@pascal-app/editor/ai/profiles'
 import type { z } from 'zod'
-import { catalogCacheSchema, preferenceSchema } from '../lib/integration-ai/preferences'
+import { catalogCacheSchema, preferenceSchema } from '../lib/ai-preferences-schema'
 
 export type AIPreferences = {
   revision: number

@@ -23,6 +23,9 @@ import {
   levelFrame,
   rotateGroupPatches,
 } from '../components/editor/group-transform-shared'
+import { useSceneAnimation } from '../components/scene-animation/store'
+import { deleteSceneCamera } from '../components/scene-camera/delete-camera'
+import { useObjectMotion } from '../components/scene-camera/motion-object-store'
 import { steppedRotation } from '../components/tools/item/placement-math'
 import { resolveDirectManipulationNode } from '../lib/direct-manipulation'
 import { toggleDoorOpenState } from '../lib/door-interaction'
@@ -716,6 +719,7 @@ export const useKeyboard = ({
         }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && !isVersionPreviewMode) {
         e.preventDefault()
+        if (e.repeat) return
 
         // Check for a selected reference (guide/scan) first
         const selectedRefId = useEditor.getState().selectedReferenceId
@@ -730,6 +734,17 @@ export const useKeyboard = ({
         }
 
         if (deleteSelection()) {
+          return
+        }
+
+        const animation = useSceneAnimation.getState()
+        if (
+          animation.open &&
+          animation.workspace === 'shot' &&
+          animation.cameraId &&
+          !useObjectMotion.getState().nodeId
+        ) {
+          deleteSceneCamera(animation.cameraId)
           return
         }
 

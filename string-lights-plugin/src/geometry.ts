@@ -4,11 +4,12 @@ import {
   Color,
   Curve,
   CylinderGeometry,
-  LatheGeometry,
   Euler,
   Group,
+  IcosahedronGeometry,
   InstancedBufferAttribute,
   InstancedMesh,
+  LatheGeometry,
   Material,
   Matrix4,
   Mesh,
@@ -17,19 +18,24 @@ import {
   Quaternion,
   SphereGeometry,
   TubeGeometry,
-  Vector3,
   Vector2,
+  Vector3,
 } from 'three'
-import { MeshStandardNodeMaterial } from 'three/webgpu'
 import { attribute } from 'three/tsl'
-import { makeLayout, type Lamp, type LightLayout } from './layout'
-import { parseLightSettings, type LightSettings, type Vec3 } from './schema'
+import { MeshStandardNodeMaterial } from 'three/webgpu'
 import { bulbHead } from './appearance'
 import { effectStrength } from './effects'
+import { bulbColor, type Lamp, type LightLayout, makeLayout } from './layout'
+import { type LightSettings, parseLightSettings, type Vec3 } from './schema'
 
 class SampledCurve extends Curve<Vector3> {
   constructor(readonly points: Vec3[]) {
     super()
+  }
+  // The cable is already sampled. Arc-length resampling in TubeGeometry
+  // otherwise shortcuts corners and pulls the tube away from its anchors.
+  override getUtoTmapping(u: number) {
+    return u
   }
   getPoint(t: number, target = new Vector3()) {
     const p = Math.max(0, Math.min(1, t)) * (this.points.length - 1),
@@ -43,7 +49,15 @@ type Part = { geometry: BufferGeometry; material: Material; emission: boolean }
 type Batch = { mesh: InstancedMesh; emission: InstancedBufferAttribute | null }
 const collisionBounds = new WeakMap<Object3D, { key: string; bounds: Box3 }>()
 const appearanceKey = (n: LightSettings) =>
-  JSON.stringify([n.asset, n.modelScale, n.bulbHead, n.style, n.bulbSize])
+  JSON.stringify([
+    n.asset,
+    n.modelScale,
+    n.bulbHead,
+    n.style,
+    n.bulbSize,
+    n.mountsAtPoints,
+    n.cableVisible,
+  ])
 
 function partsBounds(parts: Part[]) {
   const bounds = new Box3()
@@ -74,7 +88,8 @@ export function lampCollisionBounds(n: LightSettings, rendered?: Object3D): Box3
 export type LightGeometry = {
   group: Group
   layout: LightLayout
-  animate: (time: number, effectTime?: number, deterministic?: boolean) => void
+  updateLighting: (settings: LightSettings, time: number, effectTime: number) => void
+  animate: (time: number, effectTime?: number, deterministic?: boolean, intensity?: number) => void
   colors: () => string[]
   transitionColors: (from: string[], time: number) => void
   isTransitioning: () => boolean
@@ -85,6 +100,15 @@ function builtins(n: LightSettings): Part[] {
   const head = bulbHead(n)
   const r = n.bulbSize / 2
   let bulb: BufferGeometry
+  if (n.mountsAtPoints && head === 'mini') {
+    return [
+      {
+        geometry: new IcosahedronGeometry(r),
+        material: new MeshStandardNodeMaterial({ color: '#ffffff', roughness: 0.4 }),
+        emission: true,
+      },
+    ]
+  }
   if (!n.bulbHead) {
     bulb = new SphereGeometry(r, 10, 8)
     if (n.style === 'c9') bulb.scale(0.8, 1.6, 0.8)
@@ -260,6 +284,26 @@ export function lampMatrix(
   )
 }
 
+// Light output changes do not move bulbs or rebuild meshes.
+// Geometry, model, cable and attachment edits still take the rebuild path.
+export function geometryKey(n: LightSettings) {
+  const {
+    colors,
+    colorRule,
+    blockSize,
+    smart,
+    brightness,
+    reachScale,
+    effect,
+    effectSpeed,
+    playbackRate,
+    blinkShare,
+    followSun,
+    ...shape
+  } = n
+  return JSON.stringify(shape)
+}
+
 export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeometry {
   n = parseLightSettings(n)
   const layout = makeLayout(n),
@@ -274,7 +318,7 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
   if (n.mode !== 'scatter' && n.cableVisible && layout.cable.length > 1) {
     const g = new TubeGeometry(
       new SampledCurve(layout.cable),
-      Math.min(4000, layout.cable.length * 2),
+      Math.min(4000, layout.cable.length - 1),
       n.cableRadius,
       5,
       false,
@@ -332,26 +376,39 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
   const currentColors = targets.map((c) => c.clone())
   let colorStart: Color[] | null = null
   let colorStartTime = 0
-  const animate = (time: number, effectTime?: number, deterministic = false) => {
+  let colorDuration = 0.35
+  const timedEffect = { effect: n.effect, effectSpeed: 1, blinkShare: n.blinkShare, seed: n.seed }
+  const animate = (
+    time: number,
+    effectTime?: number,
+    deterministic = false,
+    intensity = n.brightness,
+  ) => {
     const changingColor = deterministic || colorStart !== null
-    if (deterministic) currentColors.forEach((color, i) => color.copy(targets[i]!))
+    if (deterministic)
+      currentColors.forEach((color, i) => {
+        color.copy(targets[i]!)
+      })
     if (colorStart && !deterministic) {
-      const progress = Math.max(0, Math.min(1, (time - colorStartTime) / 0.35))
+      const progress = Math.max(0, Math.min(1, (time - colorStartTime) / colorDuration))
       const eased = progress * progress * (3 - 2 * progress)
-      currentColors.forEach((c, i) => c.copy(colorStart![i]!).lerp(targets[i]!, eased))
+      currentColors.forEach((c, i) => {
+        c.copy(colorStart![i]!).lerp(targets[i]!, eased)
+      })
       if (progress >= 1) colorStart = null
     }
     for (const batch of batches) {
+      if (!n.sway && !batch.emission) continue
       layout.bulbs.forEach((bulb, i) => {
         if (n.sway) batch.mesh.setMatrixAt(i, lampMatrix(n, bulb, time, matrix))
         if (batch.emission) {
-          if (changingColor) batch.mesh.setColorAt(i, currentColors[i]!)
+          if (changingColor && batch.mesh.instanceColor) batch.mesh.setColorAt(i, currentColors[i]!)
           color
             .copy(currentColors[i]!)
             .multiplyScalar(
-              n.brightness *
+              intensity *
                 effectStrength(
-                  effectTime === undefined ? n : { effect: n.effect, effectSpeed: 1 },
+                  effectTime === undefined ? n : timedEffect,
                   i,
                   bulb.phase,
                   effectTime ?? time,
@@ -370,11 +427,54 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
     group,
     layout,
     animate,
+    updateLighting(settings, time, effectTime) {
+      const {
+        colors,
+        colorRule,
+        blockSize,
+        smart,
+        brightness,
+        effect,
+        effectSpeed,
+        playbackRate,
+        blinkShare,
+      } = settings
+      const paletteChanged =
+        n.colors.join() !== colors.join() ||
+        n.colorRule !== colorRule ||
+        n.blockSize !== blockSize ||
+        n.smart !== smart
+      n = {
+        ...n,
+        colors,
+        colorRule,
+        blockSize,
+        smart,
+        brightness,
+        effect,
+        effectSpeed,
+        playbackRate,
+        blinkShare,
+      }
+      timedEffect.effect = effect
+      timedEffect.blinkShare = blinkShare
+      if (paletteChanged) {
+        colorStart = currentColors.map((c) => c.clone())
+        colorDuration = 0.78
+        colorStartTime = time
+        layout.bulbs.forEach((bulb, i) => {
+          bulb.color = bulbColor(n, i, layout.requested)
+          targets[i]!.set(bulb.color)
+        })
+      }
+      animate(time, effectTime)
+    },
     colors: () => currentColors.map((c) => `#${c.getHexString()}`),
     transitionColors: (from, time) => {
       if (from.length !== targets.length || from.every((c, i) => c === layout.bulbs[i]!.color))
         return
       colorStart = from.map((c) => new Color(c))
+      colorDuration = 0.35
       colorStartTime = time
     },
     isTransitioning: () => colorStart !== null,

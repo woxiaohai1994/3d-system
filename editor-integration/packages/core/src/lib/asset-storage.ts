@@ -9,12 +9,20 @@ const urlCache = new Map<string, string>()
 // Unlike crypto.randomUUID(), nanoid works outside secure contexts.
 const nanoAssetId = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 16)
 
-/**
- * Save a file to IndexedDB and return a custom protocol URL
- */
+type SharedAssetStorage = {
+  read(id: string): Promise<Blob | null>
+  write(id: string, file: Blob): Promise<void>
+}
+let shared: SharedAssetStorage | undefined
+
+export function setSharedAssetStorage(storage: SharedAssetStorage | undefined) {
+  shared = storage
+}
+
 export async function saveAsset(file: File): Promise<string> {
   const id = nanoAssetId()
-  await set(`${ASSET_PREFIX}${id}`, file)
+  if (shared) await shared.write(id, file)
+  else await set(`${ASSET_PREFIX}${id}`, file)
   return `asset://${id}`
 }
 
@@ -40,7 +48,19 @@ export async function loadAssetUrl(url: string): Promise<string | null> {
     }
 
     try {
-      const file = await get<File | Blob>(`${ASSET_PREFIX}${id}`)
+      let file = await shared?.read(id).catch(() => null)
+      if (!file) {
+        file = await get<Blob>(`${ASSET_PREFIX}${id}`)
+        // Older projects refer to a file held only by the browser that imported it.
+        // Publish it under its original ID so saved scene versions stay intact.
+        if (file && shared) {
+          try {
+            await shared.write(id, file)
+          } catch (error) {
+            console.warn('Could not share the local attachment:', id, error)
+          }
+        }
+      }
       if (!file) {
         console.warn(`Asset not found: ${id}`)
         return null

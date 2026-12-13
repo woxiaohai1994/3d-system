@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   AnyNode,
@@ -313,7 +314,7 @@ test('AI reuses a published model asset and rejects it after it leaves the libra
         operations: commands.commands,
       }),
     )
-    expect(useScene.getState().nodes[result.createdIds[0]!]).toMatchObject({
+    expect(sceneNode(useScene.getState().nodes, result.createdIds[0]!)).toMatchObject({
       mode: 'wrap',
       seed: 17,
       asset: {
@@ -327,7 +328,7 @@ test('AI reuses a published model asset and rejects it after it leaves the libra
       'Relevant published bulb assets=[{"assetId":"imported-c9-test"',
     )
     expect(preparePluginAction(call).status).toBe('invalid')
-    expect(useScene.getState().nodes[result.createdIds[0]!]).toBeDefined()
+    expect(sceneNode(useScene.getState().nodes, result.createdIds[0]!)).toBeDefined()
   } finally {
     setLightAssets(previous)
   }
@@ -388,14 +389,14 @@ test('AI-created supports capture the same deformation binding as manual creatio
   const manual = commitLight(input, level.id)
   useScene.temporal.getState().clear()
   const result = applyLightAI('create', input)
-  const light = useScene.getState().nodes[result.createdIds[0]!]
+  const light = sceneNode(useScene.getState().nodes, result.createdIds[0]!)
   expect(isStringLight(light)).toBe(true)
   if (!isStringLight(light)) return
   expect(light.anchors).toEqual(manual.anchors)
   expect(light.anchors[0]?.attachment).toBeDefined()
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toBeUndefined()
+  expect(sceneNode(useScene.getState().nodes, light.id)).toBeUndefined()
   useScene.temporal.getState().redo()
   useScene.setState({ nodes: JSON.parse(JSON.stringify(useScene.getState().nodes)) })
   useScene.getState().updateNode(host.id, { scale: [2, 1, 1] })
@@ -430,7 +431,7 @@ test('AI blend creation and detachment use current attached boundary positions w
   const b = commitLight({ points, position: [0, 0, 4] }, level.id)
   useScene.getState().updateNode(host.id, { position: [2, 0, 0] })
   const result = applyLightAI('blend', { fromId: a.id, toId: b.id, count: 1 })
-  const light = useScene.getState().nodes[result.createdIds[0]!]
+  const light = sceneNode(useScene.getState().nodes, result.createdIds[0]!)
   expect(isStringLight(light)).toBe(true)
   if (!isStringLight(light)) return
   expect(light.points).toEqual([
@@ -440,7 +441,7 @@ test('AI blend creation and detachment use current attached boundary positions w
   useScene.getState().updateNode(host.id, { position: [4, 0, 0] })
   useScene.temporal.getState().clear()
   applyLightAI('update', { nodeId: light.id, blend: null })
-  const detached = useScene.getState().nodes[light.id]
+  const detached = sceneNode(useScene.getState().nodes, light.id)
   expect(detached).toMatchObject({
     blend: null,
     points: [
@@ -450,9 +451,9 @@ test('AI blend creation and detachment use current attached boundary positions w
   })
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light)
   useScene.temporal.getState().redo()
-  expect(useScene.getState().nodes[light.id]).toEqual(detached)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(detached)
 })
 
 test('AI model selection preserves same-model calibration and matches the picker when replacing it', async () => {
@@ -497,7 +498,7 @@ test('AI model selection preserves same-model calibration and matches the picker
       colors: ['#ff6600', '#8800ff'],
       colorRule: 'sequence',
     })
-    const recolored = useScene.getState().nodes[original.id]
+    const recolored = sceneNode(useScene.getState().nodes, original.id)
     expect(recolored).toMatchObject({
       asset: original.asset,
       modelScale: 2,
@@ -508,17 +509,17 @@ test('AI model selection preserves same-model calibration and matches the picker
     })
     expect(useScene.temporal.getState().pastStates).toHaveLength(1)
     useScene.temporal.getState().undo()
-    expect(useScene.getState().nodes[original.id]).toEqual(original)
+    expect(sceneNode(useScene.getState().nodes, original.id)).toEqual(original)
     useScene.temporal.getState().redo()
     if (!isStringLight(recolored)) throw new Error('Expected editable light')
     applyLightAI('update', { nodeId: original.id, assetId: replacement.id })
-    const changed = useScene.getState().nodes[original.id]
+    const changed = sceneNode(useScene.getState().nodes, original.id)
     expect(changed).toMatchObject({
       ...recolored,
       ...appearancePatch(recolored, { kind: 'asset', asset: replacement }),
     })
     applyLightAI('update', { nodeId: original.id, assetId: asset.id, modelScale: 0.5 })
-    expect(useScene.getState().nodes[original.id]).toMatchObject({
+    expect(sceneNode(useScene.getState().nodes, original.id)).toMatchObject({
       modelScale: 0.5,
       asset: { id: asset.id },
     })

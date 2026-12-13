@@ -1,0 +1,15 @@
+--- a/src/atmosphere/sky-provider.ts
++++ b/src/atmosphere/sky-provider.ts
+@@ -298,4 +298,4 @@
+ function createShaderUniforms(solar: SolarState, settings: Readonly<SkySettings>): ShaderUniforms {
+-  return {
++  const uniforms: ShaderUniforms = {
+     sunDirection: TSL.uniform(solar.sunDirection),
+     moonDirection: TSL.uniform(solar.moonDirection),
+@@ -322,3 +322,6 @@
+     debugMode: TSL.uniform(DEBUG_INDEX[settings.debug]),
+   }
++  // Static receiving meshes can skip object uploads while the sky keeps changing.
++  for (const parameter of Object.values(uniforms)) parameter.setGroup(TSL.renderGroup)
++  return uniforms
+ }

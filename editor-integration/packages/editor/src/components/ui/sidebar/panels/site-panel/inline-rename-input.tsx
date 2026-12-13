@@ -1,6 +1,7 @@
 import { type AnyNodeId, useScene } from '@pascal-app/core'
 import { Pencil } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { localizedRoomName, useI18n } from '../../../../../i18n'
 import { cn } from './../../../../../lib/utils'
 
 interface InlineRenameInputProps {
@@ -21,6 +22,8 @@ export const InlineRenameInput = memo(function InlineRenameInput({
   onStartEditing,
 }: InlineRenameInputProps) {
   const updateNode = useScene((s) => s.updateNode)
+  const { locale } = useI18n()
+  const isZone = useScene((s) => s.nodes[nodeId]?.type === 'zone')
   const name = useScene((s) => s.nodes[nodeId]?.name)
   const [value, setValue] = useState(name || '')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -62,7 +65,7 @@ export const InlineRenameInput = memo(function InlineRenameInput({
     return (
       <div className="group/rename flex h-5 min-w-0 items-center gap-1">
         <span className={cn('truncate border-transparent border-b', className)}>
-          {name || defaultName}
+          {(isZone && name ? localizedRoomName(locale, name) : name) || defaultName}
         </span>
         {onStartEditing && (
           <button

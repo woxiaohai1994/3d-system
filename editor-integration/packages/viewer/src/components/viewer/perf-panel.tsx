@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useChineseViewerText } from './use-viewer-language'
 import { createPortal } from 'react-dom'
 import { usePerfActionReceipts } from '../../lib/perf-actions'
 import { usePerfStats } from '../../lib/perf-panel-store'
@@ -70,12 +71,12 @@ const OLDER_ACTION_LINES = 2
  * for what counts as settled. Amber total = the action never settled (the user
  * started another one, or it blew the settle budget).
  */
-const LastAction = () => {
+const LastAction = ({ zh }: { zh: boolean }) => {
   const [latest, ...older] = usePerfActionReceipts()
   if (!latest) return null
   return (
     <div style={section}>
-      <div style={{ ...label, opacity: 0.7 }}>last action</div>
+      <div style={{ ...label, opacity: 0.7 }}>{zh ? '最近操作' : 'last action'}</div>
       <div style={grid}>
         <span style={{ ...value, textAlign: 'left', ...clip }}>
           {latest.detail ? `${latest.name} ${latest.detail}` : latest.name}
@@ -87,7 +88,7 @@ const LastAction = () => {
         </span>
       </div>
       <div style={{ ...label, ...clip }}>
-        {`drag ${latest.dragMs.toFixed(0)} / settle ${latest.settleMs.toFixed(0)} (${latest.settleFrames} frames)`}
+        {`${zh ? '拖动' : 'drag'} ${latest.dragMs.toFixed(0)} / ${zh ? '稳定' : 'settle'} ${latest.settleMs.toFixed(0)} (${latest.settleFrames} ${zh ? '帧' : 'frames'})`}
       </div>
       {latest.tracks.slice(0, ACTION_TRACK_LINES).map((track) => (
         <div key={track.name} style={grid}>
@@ -106,6 +107,7 @@ const LastAction = () => {
 }
 
 export const PerfPanel = () => {
+  const zh = useChineseViewerText()
   const stats = usePerfStats()
   const [placement, setPlacement] = useState<PanelPlacement>(loadPlacement)
   const dragRef = useRef<{ pointerId: number; dx: number; dy: number } | null>(null)
@@ -178,7 +180,7 @@ export const PerfPanel = () => {
         }}
         type="button"
       >
-        {stats ? `${stats.fps} fps` : 'perf'}
+        {stats ? `${stats.fps} fps` : zh ? '性能' : 'perf'}
       </button>,
       document.body,
     )
@@ -221,12 +223,12 @@ export const PerfPanel = () => {
           touchAction: 'none',
         }}
       >
-        <span style={{ fontWeight: 600, letterSpacing: 0.2 }}>Performance</span>
+        <span style={{ fontWeight: 600, letterSpacing: 0.2 }}>{zh ? '性能' : 'Performance'}</span>
         <span style={{ marginLeft: 'auto', color: stats ? fpsColor(stats.fps) : '#8b90a0' }}>
           {stats ? `${stats.fps} fps` : '—'}
         </span>
         <button
-          aria-label="Dock panel to the side"
+          aria-label={zh ? '将面板停靠到侧边' : 'Dock panel to the side'}
           onClick={dock}
           onPointerDown={(e) => e.stopPropagation()}
           style={{
@@ -249,53 +251,53 @@ export const PerfPanel = () => {
       {stats ? (
         <div style={{ padding: '8px 10px' }}>
           <div style={grid}>
-            <Row name="frame">
+            <Row name={zh ? '帧耗时' : 'frame'}>
               {stats.frameMs > 0
-                ? `${stats.frameMs.toFixed(1)}ms cpu (max ${stats.frameMaxMs.toFixed(1)})`
+                ? `${stats.frameMs.toFixed(1)}ms CPU (${zh ? '最大' : 'max'} ${stats.frameMaxMs.toFixed(1)})`
                 : '—'}
             </Row>
-            <Row name="encode">
+            <Row name={zh ? '编码' : 'encode'}>
               {stats.encodeMs > 0
-                ? `${stats.encodeMs.toFixed(1)}ms (max ${stats.encodeMaxMs.toFixed(1)})`
+                ? `${stats.encodeMs.toFixed(1)}ms (${zh ? '最大' : 'max'} ${stats.encodeMaxMs.toFixed(1)})`
                 : '—'}
             </Row>
-            <Row name="gpu">
+            <Row name={zh ? 'GPU' : 'gpu'}>
               {stats.gpuTracked
-                ? `${stats.gpuMs.toFixed(1)}ms (max ${stats.gpuMaxMs.toFixed(1)})`
-                : 'no timestamp-query'}
+                ? `${stats.gpuMs.toFixed(1)}ms (${zh ? '最大' : 'max'} ${stats.gpuMaxMs.toFixed(1)})`
+                : zh ? '不支持时间戳查询' : 'no timestamp-query'}
             </Row>
-            <Row name="queue">
+            <Row name={zh ? '队列' : 'queue'}>
               {stats.queueMs > 0
-                ? `${stats.queueMs.toFixed(1)}ms (max ${stats.queueMaxMs.toFixed(1)})`
+                ? `${stats.queueMs.toFixed(1)}ms (${zh ? '最大' : 'max'} ${stats.queueMaxMs.toFixed(1)})`
                 : '—'}
             </Row>
-            <Row name="draw">{stats.drawCalls}</Row>
+            <Row name={zh ? '绘制次数' : 'draw'}>{stats.drawCalls}</Row>
             {stats.batch.containers > 0 && (
-              <Row name="batch">
-                {`${stats.batch.items} items · ${stats.batch.instances} inst · ${stats.batch.containers} mesh`}
+              <Row name={zh ? '批处理' : 'batch'}>
+                {`${stats.batch.items} ${zh ? '项' : 'items'} · ${stats.batch.instances} ${zh ? '实例' : 'inst'} · ${stats.batch.containers} ${zh ? '网格' : 'mesh'}`}
               </Row>
             )}
-            <Row name="tri">{`${(stats.triangles / 1000).toFixed(1)}k`}</Row>
-            <Row name="mem">
-              {`${stats.geometries} geo  ${stats.textures} tex  ${mb(stats.gpuBytes)}`}
+            <Row name={zh ? '三角面' : 'tri'}>{`${(stats.triangles / 1000).toFixed(1)}k`}</Row>
+            <Row name={zh ? '显存' : 'mem'}>
+              {`${stats.geometries} ${zh ? '几何体' : 'geo'}  ${stats.textures} ${zh ? '纹理' : 'tex'}  ${mb(stats.gpuBytes)}`}
             </Row>
-            <Row name="heap">{stats.heapBytes > 0 ? mb(stats.heapBytes) : '—'}</Row>
-            <Row name="dirty">
+            <Row name={zh ? '堆内存' : 'heap'}>{stats.heapBytes > 0 ? mb(stats.heapBytes) : '—'}</Row>
+            <Row name={zh ? '待更新' : 'dirty'}>
               {stats.dirty}
               {stats.dirtyDetail ? ` (${stats.dirtyDetail})` : ''}
             </Row>
-            <Row name="visible">
-              {`${stats.meshes} mesh  ${stats.lines} line  ${stats.lights} light`}
+            <Row name={zh ? '可见对象' : 'visible'}>
+              {`${stats.meshes} ${zh ? '网格' : 'mesh'}  ${stats.lines} ${zh ? '线' : 'line'}  ${stats.lights} ${zh ? '灯光' : 'light'}`}
             </Row>
           </div>
-          <LastAction />
+          <LastAction zh={zh} />
           {stats.tracks.length > 0 && (
             <div style={section}>
               {stats.tracks.map((t) => (
                 <div key={t.name} style={grid}>
                   <span style={label}>{t.name}</span>
                   <span style={value}>
-                    {`${t.totalMs.toFixed(1)}ms (${t.count}×, max ${t.maxMs.toFixed(1)})`}
+                    {`${t.totalMs.toFixed(1)}ms (${t.count}×, ${zh ? '最大' : 'max'} ${t.maxMs.toFixed(1)})`}
                   </span>
                 </div>
               ))}
@@ -303,7 +305,7 @@ export const PerfPanel = () => {
           )}
         </div>
       ) : (
-        <div style={{ padding: '8px 10px', color: '#8b90a0' }}>waiting for samples…</div>
+        <div style={{ padding: '8px 10px', color: '#8b90a0' }}>{zh ? '正在等待采样…' : 'waiting for samples…'}</div>
       )}
     </div>,
     document.body,

@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   type AnyNode,
@@ -76,7 +77,7 @@ afterEach(() => {
   globalThis.requestAnimationFrame = raf
   globalThis.cancelAnimationFrame = caf
 })
-const current = () => useScene.getState().nodes[light.id] as unknown as StringLightNode
+const current = () => sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
 
 function objects() {
   const nodes = useScene.getState().nodes
@@ -112,13 +113,15 @@ function rendered() {
   const object = scene.get(node.id)!
   const rendered = resolveLightPoints(node, object, (id) => scene.get(id))
   const plan = planLightContext(node, (id) => graph[id as AnyNodeId], graph).points!(node)
-  rendered.forEach((p, i) =>
-    expect(new Vector3(...p).distanceTo(new Vector3(...plan[i]!))).toBeLessThan(1e-7),
-  )
+  rendered.forEach((p, i) => {
+    expect(new Vector3(...p).distanceTo(new Vector3(...plan[i]!))).toBeLessThan(1e-7)
+  })
   return rendered.map((p) => object.localToWorld(new Vector3(...p)))
 }
 function close(actual: Vector3[], expected: Vector3[]) {
-  actual.forEach((p, i) => expect(p.distanceTo(expected[i]!)).toBeLessThan(1e-7))
+  actual.forEach((p, i) => {
+    expect(p.distanceTo(expected[i]!)).toBeLessThan(1e-7)
+  })
 }
 
 test('shared scene frames include complete storey stacks and the building rotation', () => {

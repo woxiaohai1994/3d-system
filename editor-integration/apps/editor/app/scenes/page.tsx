@@ -68,24 +68,25 @@ export default async function ScenesPage() {
           </nav>
           <div className="flex items-center gap-3">
             <LanguageSelector />
+            <CreateSceneButton fromDraft />
             <CreateSceneButton />
           </div>
         </div>
       </header>
 
       <main className="container mx-auto max-w-5xl px-6 py-12">
-        <h1 className="mb-8 font-bold text-3xl">
-          <I18nText message="Your scenes" />
-        </h1>
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-bold text-3xl">
+            <I18nText message="Shared scenes" />
+          </h1>
+          <CreateSceneButton />
+        </div>
 
         {scenes.length === 0 ? (
           <div className="rounded-xl border border-border/60 border-dashed bg-background p-12 text-center">
             <p className="text-muted-foreground text-sm">
               <I18nText message="You haven't saved any scenes yet." />
             </p>
-            <div className="mt-4 flex justify-center">
-              <CreateSceneButton />
-            </div>
           </div>
         ) : (
           <SceneGallery

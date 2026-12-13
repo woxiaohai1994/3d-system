@@ -12,6 +12,7 @@ import { useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { Matrix3, type Object3D, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { getPlacementSurface } from '../lib/active-placement-surface'
+import { isCanvasReleaseClaimed } from '../lib/canvas-click'
 import { raycastCeilingUnderside } from '../lib/ceiling-surface-raycast'
 import { resolveTerrainGroundHit } from '../lib/ground-surface'
 import {
@@ -260,7 +261,9 @@ export function useGridEvents(gridY: number) {
       emitter.emit(eventKey, payload)
     }
 
+    let lastRelease: PointerEvent | null = null
     const handlePointerDown = (e: PointerEvent) => {
+      if (e.button === 0) lastRelease = null
       if (useViewer.getState().cameraDragging) return
       if (e.button !== 0) return
       emit('pointerdown', e)
@@ -269,12 +272,22 @@ export function useGridEvents(gridY: number) {
     const handlePointerUp = (e: PointerEvent) => {
       if (useViewer.getState().cameraDragging) return
       if (e.button !== 0) return
+      lastRelease = e
       emit('pointerup', e)
     }
 
     const handleClick = (e: PointerEvent) => {
       if (useViewer.getState().cameraDragging) return
       if (e.button !== 0) return
+      const release = lastRelease
+      lastRelease = null
+      if (
+        release &&
+        (e.pointerId === undefined || e.pointerId === release.pointerId) &&
+        isCanvasReleaseClaimed(release)
+      ) {
+        return
+      }
       emit('click', e)
     }
 

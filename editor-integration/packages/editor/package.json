@@ -9,6 +9,8 @@
     "./scene-camera": "./src/components/scene-camera/inspector.tsx",
     "./i18n": "./src/i18n/index.tsx",
     "./surfaces": "./src/lib/scene-surface-query.ts",
+    "./ui/sidebar": "./src/components/ui/primitives/sidebar.tsx",
+    "./ui/dropdown-menu": "./src/components/ui/primitives/dropdown-menu.tsx",
     "./ui/dialog": "./src/components/ui/primitives/dialog.tsx",
     "./ui/slider": "./src/components/ui/primitives/slider.tsx",
     "./ai": "./src/integrations/ai/index.ts",

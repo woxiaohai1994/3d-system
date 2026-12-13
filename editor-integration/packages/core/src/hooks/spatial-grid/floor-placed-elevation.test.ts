@@ -184,6 +184,25 @@ describe('floor-placed elevation resolver', () => {
     expect(precise.conflictIds).toEqual([])
   })
 
+  test('a rug and a coffee table share their footprint in either order, while other rugs and solid obstacles conflict',()=>{
+    const level=makeLevel()
+    registerNode(makeDefinition('item',{floorPlaced:{collides:true,footprint:node=>({dimensions:(node as import('../../schema').ItemNode).asset.dimensions})}}))
+    const rug={id:'rectangular-carpet',category:'decor',dimensions:[2.78,0.04,1.81] as [number,number,number]}
+    const table={id:'coffee-table',category:'furniture',dimensions:[1,0.6,1] as [number,number,number]}
+    const appliance={id:'fridge',category:'kitchen',dimensions:[0.8,2,0.6] as [number,number,number]}
+    const fits=(existing:typeof rug,candidate:typeof rug)=>{
+      const node=makeFloorNode() as import('../../schema').ItemNode
+      node.asset={...node.asset,...existing}
+      useScene.setState({nodes:nodesFor(level,node)})
+      return spatialGridManager.canPlaceOnFloor(LEVEL_ID,[0,0,0],candidate.dimensions,[0,0,0],[],candidate).valid
+    }
+    expect(fits(rug,table)).toBe(true)
+    expect(fits(table,rug)).toBe(true)
+    expect(fits(table,table)).toBe(false)
+    expect(fits(rug,rug)).toBe(false)
+    expect(fits(appliance,rug)).toBe(false)
+  })
+
   test('canPlaceOnFloorFootprints rejects overlapping draft footprints', () => {
     useScene.setState({ nodes: nodesFor(makeLevel()) })
 

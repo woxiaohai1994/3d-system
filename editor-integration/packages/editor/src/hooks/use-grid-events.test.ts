@@ -21,8 +21,53 @@ import {
   type WebGLRenderer,
 } from 'three'
 import { DRAFTING_SURFACE_EXTENSION_KEY } from '../lib/interaction/registered-drafting'
+import { claimCanvasRelease } from '../lib/canvas-click'
 import useInteractionScope from '../store/use-interaction-scope'
 import { useGridEvents } from './use-grid-events'
+
+test('a mesh pickup or drop consumes its own browser grid click and accepts the next gesture', async () => {
+  const canvas = Object.assign(new EventTarget(), {
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+  }) as unknown as HTMLCanvasElement
+  const root = createRoot(canvas)
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100)
+  camera.position.set(0, 5, 5)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const clicks: GridEvent[] = []
+  const onClick = (event: GridEvent) => clicks.push(event)
+  const send = (type: string) => {
+    const event = Object.assign(new Event(type), { pointerId: 1, button: 0, clientX: 50, clientY: 50 })
+    canvas.dispatchEvent(event)
+    return event
+  }
+  function Grid() {
+    useGridEvents(0)
+    return null
+  }
+  emitter.on('grid:click', onClick)
+  try {
+    await root.configure({
+      gl: { domElement: canvas, render() {}, setSize() {}, setPixelRatio() {} } as unknown as WebGLRenderer,
+      camera, frameloop: 'never', size: { width: 100, height: 100, top: 0, left: 0 },
+    })
+    await act(async () => { root.render(createElement(Grid)) })
+    for (const emitBrowserClick of [true, false]) {
+      send('pointerdown')
+      claimCanvasRelease({ nativeEvent: send('pointerup') })
+      if (emitBrowserClick) send('click')
+      expect(clicks).toHaveLength(0)
+    }
+    send('pointerdown')
+    send('pointerup')
+    send('click')
+    expect(clicks).toHaveLength(1)
+  } finally {
+    await act(async () => { root.render(null) })
+    emitter.off('grid:click', onClick)
+    _roots.delete(canvas)
+  }
+})
 
 test('grid moves throttle camera drags at 100 ms and resume immediately during tool drags', async () => {
   const previousViewer = useViewer.getState()

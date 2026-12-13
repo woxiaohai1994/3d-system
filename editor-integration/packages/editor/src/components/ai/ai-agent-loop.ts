@@ -1,6 +1,17 @@
 import type { AnyNodeId } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { nanoid } from 'nanoid'
+import { groupPlacementResults } from './placement-groups'
+import {
+  progressContext,
+  guardContinuation,
+  roomTool,
+  remember,
+  importPreviousRequests,
+  trackPlacementGoals,
+  recordReceipt,
+  skipCommitted,
+} from './room-progress'
 import { useAIChat } from './ai-chat-store'
 import { useAIExecutionMode } from './ai-execution-mode'
 import { buildToolResult, validateAllToolCalls } from './ai-mutation-executor'
@@ -177,6 +188,11 @@ export async function runAgentLoop({
 
   // Build conversation history + new user message
   const history = store.getConversationHistory()
+  const project = store.currentProjectId ?? 'local-editor'
+  const userEntry = [...store.messages].reverse().find((m) => m.role === 'user')
+  importPreviousRequests(project, store.messages)
+  const turn = userEntry?.id ?? nanoid()
+  if (userEntry) remember(project, userEntry.id, 'User: ' + userMessage)
 
   // Planner: detect complex instructions and inject planning context
   // This makes the LLM present a step-by-step plan via ask_user before executing.
@@ -198,6 +214,7 @@ export async function runAgentLoop({
   let totalTokensUsed = 0
   let lastMessageId: string | null = null
   let beforeScreenshotUrl: string | null = null // capture once on first mutation
+  let staleRetries = 0
   let consecutiveFailures = 0 // track all-invalid iterations to break collision loops
   // Multi-level safety net: when the LLM tries to stop with ≥2 levels but no
   // vertical connection (no stair AND no elevator), we inject a reminder
@@ -237,7 +254,7 @@ export async function runAgentLoop({
       let scenePrompt: string
       try {
         const sceneCtx = serializeSceneContext()
-        scenePrompt = formatSceneContextForPrompt(sceneCtx)
+        scenePrompt = formatSceneContextForPrompt(sceneCtx) + progressContext(sceneCtx, project)
       } catch (serializeError) {
         // Fallback: provide minimal context so the LLM can still respond
         console.warn('[AI Agent] Scene serialization failed, using fallback:', serializeError)
@@ -246,12 +263,26 @@ export async function runAgentLoop({
       }
 
       // Stream LLM response (pass signal so fetch can be aborted)
-      const { text, toolCalls, toolCallIds, usage, reasoningContent } = await streamLLMResponse(
-        conversationMessages,
-        getAIRuntime().catalog.generateSummary(),
-        scenePrompt,
-        signal,
-      )
+      let response: Awaited<ReturnType<typeof streamLLMResponse>>
+      try {
+        response = await streamLLMResponse(
+          conversationMessages,
+          getAIRuntime().catalog.generateSummary(),
+          scenePrompt,
+          signal,
+        )
+      } catch (error) {
+        if (error instanceof Error && error.message === 'STALE_PREVIEW' && staleRetries++ < 1) {
+          conversationMessages.push({
+            role: 'user',
+            content:
+              'Scene was edited during planning. Recheck current inventory and preserve manual edits.',
+          })
+          continue
+        }
+        throw error
+      }
+      const { text, toolCalls, toolCallIds, usage, reasoningContent } = response
 
       signal.throwIfAborted()
 
@@ -341,6 +372,31 @@ export async function runAgentLoop({
         // finishStreaming, so the committed assistant message contains it.
         onIterationEnd?.(iteration, null)
         break
+      }
+
+      if (toolCalls.some((c) => c.tool === 'inspect_room' || c.tool === 'set_room_goal')) {
+        conversationMessages.push({
+          role: 'assistant',
+          content: text || '',
+          reasoning_content: reasoningContent,
+          tool_calls: toolCalls.map(({ tool, ...args }, i) => ({
+            id: toolCallIds[i] ?? 'call_' + i,
+            name: tool,
+            arguments: args,
+          })),
+        })
+        for (const [i, call] of toolCalls.entries()) {
+          const result =
+            call.tool === 'inspect_room' || call.tool === 'set_room_goal'
+              ? roomTool(call, project)
+              : { skipped: 'Send scene edits in a separate round after inspecting the room.' }
+          conversationMessages.push({
+            role: 'tool',
+            tool_call_id: toolCallIds[i] ?? 'call_' + i,
+            content: JSON.stringify(result),
+          })
+        }
+        continue
       }
 
       // Check for special tool calls (ask_user, confirm_preview, reject_preview)
@@ -450,19 +506,13 @@ export async function runAgentLoop({
         }
 
         // Validate and apply ghost preview
-        const checked = validateAllToolCalls(mutationCalls)
-        const validated: ValidatedOperation[] = checked.some((op) => op.status === 'invalid')
-          ? checked.map((op) =>
-              op.status === 'invalid'
-                ? op
-                : {
-                    ...op,
-                    status: 'invalid' as const,
-                    errorReason:
-                      'Batch rejected because another operation is invalid; nothing was applied.',
-                  },
-            )
-          : checked
+        const candidates = validateAllToolCalls(mutationCalls)
+        const pending = skipCommitted(project, turn, mutationCalls, candidates)
+        trackPlacementGoals(pending, project, userMessage)
+        const validated = groupPlacementResults(
+          guardContinuation(pending, project, userMessage),
+          mutationCalls,
+        )
         // Telemetry: emit one event per validated op (no-op by default).
         if (telemetry?.toolValidated) {
           for (const op of validated) {
@@ -470,7 +520,7 @@ export async function runAgentLoop({
           }
         }
         totalToolCalls += validated.length
-        const validOps = validated.some((op) => op.status === 'invalid') ? [] : validated
+        const validOps = validated.filter((op) => op.status !== 'invalid')
 
         // Only set operations on the message if there are valid ones
         // (avoids showing empty "Preview 0 operations" bar that needs manual confirm)
@@ -478,6 +528,14 @@ export async function runAgentLoop({
           applyGhostPreview(validOps)
           if (lastMessageId) {
             useAIChat.getState().setOperations(lastMessageId, validated)
+            remember(
+              project,
+              lastMessageId,
+              'Pending confirmation: ' +
+                validOps
+                  .map((op) => op.type + ('asset' in op && op.asset ? ' ' + op.asset.id : ''))
+                  .join(', '),
+            )
           }
           if (!useAIExecutionMode.getState().autoApply) {
             useAIChat.getState().setLoopState('paused')
@@ -487,13 +545,29 @@ export async function runAgentLoop({
             if (!accepted) break
           }
           signal.throwIfAborted()
-          if (!isGhostPreviewActive()) throw new Error('STALE_PREVIEW')
+          if (!isGhostPreviewActive()) {
+            if (lastMessageId) useAIChat.getState().rejectOperations(lastMessageId)
+            if (staleRetries++ >= 1) throw new Error('STALE_PREVIEW')
+            conversationMessages.push({
+              role: 'user',
+              content:
+                'The preview expired after a manual edit. Nothing from that preview was applied. Preserve the current scene and generate an updated proposal.',
+            })
+            continue
+          }
         } else if (lastMessageId) {
           // All operations invalid — record them as auto-rejected
           useAIChat.getState().setOperations(lastMessageId, validated)
           useAIChat.getState().rejectOperations(lastMessageId)
         }
 
+        if (lastMessageId) {
+          const reasons = validated
+            .filter((op) => op.status === 'invalid')
+            .map((op) => ('errorReason' in op ? op.errorReason : op.type))
+          if (reasons.length)
+            remember(project, lastMessageId + ':failed', 'Pending/failed: ' + reasons.join(' | '))
+        }
         // Record tool errors for context injection
         const invalidOps = validated.filter((op) => op.status === 'invalid')
         for (const op of invalidOps) {
@@ -536,7 +610,7 @@ export async function runAgentLoop({
             }
             conversationMessages.push({
               role: 'user',
-              content: `[System: ${consecutiveFailures} consecutive placement attempts have all failed due to collisions or space constraints. STOP retrying placements. Instead, inform the user that the space is too crowded and suggest they remove some items first or choose a different location. Use ask_user to present options.]`,
+              content: `[System: ${consecutiveFailures} consecutive placement attempts have failed. Read the actual reasons. Skip satisfied goals and proceed to other pending goals. For unresolved failures stop retrying those placements. Use ask_user to present options.]`,
             })
             onIterationEnd?.(iteration, null)
             continue // let LLM respond with ask_user instead of more collisions
@@ -555,6 +629,7 @@ export async function runAgentLoop({
           // log.affectedNodeIds as "created" was the bug that made remove
           // batches surface as "Created nodes: wall_X (unknown), ..." in the
           // tool result, confusing the LLM into re-issuing the deletes.
+          recordReceipt(project, turn, mutationCalls, validated, log.createdNodeIds)
           createdNodeIds = log.createdNodeIds
           removedNodeIds = log.removedNodes.map((r) => r.node.id as AnyNodeId)
           invalidateSceneCache()
@@ -562,6 +637,14 @@ export async function runAgentLoop({
             log.messageId = lastMessageId
             useAIChat.getState().confirmOperations(lastMessageId)
             useAIChat.getState().addOperationLog(log)
+            remember(
+              project,
+              lastMessageId,
+              'Confirmed: ' +
+                log.createdNodeIds
+                  .map((id) => id + ' ' + (log.afterSnapshot?.[id]?.name ?? ''))
+                  .join(', '),
+            )
           }
           // Capture after screenshot (async, non-blocking)
           if (lastMessageId) {
@@ -965,7 +1048,11 @@ export function answerPendingQuestion(answer: string): void {
   if (!pendingQuestion) return
 
   // Add the answer as a user message
-  useAIChat.getState().addUserMessage(answer)
+  const answerId = useAIChat.getState().addUserMessage(answer)
+  const chat = useAIChat.getState()
+  const project = chat.currentProjectId ?? 'local-editor'
+  importPreviousRequests(project, chat.messages)
+  remember(project, answerId, 'User: ' + answer)
 
   // Resume the loop
   useAIChat.getState().resolvePendingQuestion(answer)

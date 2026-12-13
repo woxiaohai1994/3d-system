@@ -1,3 +1,4 @@
+import { lightsIn, lightId } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   type AnyNode,
@@ -111,7 +112,7 @@ for (const flow of ['scene', 'level', 'subtree', 'clipboard'] as const)
     }
     expect(JSON.stringify(before)).toBe(serialized)
     const copiedHost = copies.find((n) => n.type === 'item')!
-    const lights = copies.filter(isStringLight)
+    const lights = lightsIn(copies)
     const copiedA = lights.find((n) => n.name === host.id)!,
       copiedB = lights.find((n) => n.name === 'B')!,
       copiedBlend = lights.find((n) => n.blend)!
@@ -152,7 +153,7 @@ for (const flow of ['scene', 'level', 'subtree', 'clipboard'] as const)
   })
 
 test('copying only a light on the same level preserves its external host binding', () => {
-  const result = duplicateNodesToLevel([a.id] as AnyNodeId[], level.id)!
+  const result = duplicateNodesToLevel([lightId(a.id)], level.id)!
   const copy = useScene.getState().nodes[result.pastedIds[0]!] as unknown as StringLightNode
   expect(copy.anchors).toEqual(a.anchors)
   expect(copy.surfaceTargets).toEqual([host.id])
@@ -182,7 +183,7 @@ test('system clipboard accepts registered plugin schemas and rejects malformed p
     expect(result?.skippedIds).toEqual([])
     expect(result?.pastedIds).toHaveLength(2)
     const copies = result!.pastedIds.map((id) => useScene.getState().nodes[id]!)
-    const copiedLight = copies.find(isStringLight)!
+    const copiedLight = lightsIn(copies)[0]!
     expect(copiedLight.anchors[0]?.nodeId).toBe(copies.find((n) => n.type === 'item')!.id)
     const before = useScene.getState().nodes
     const envelope = JSON.parse(text)
@@ -200,7 +201,7 @@ test('cross-level paste freezes the copy-time shape and detaches hosts that were
   const upper = LevelNode.parse({ level: 1, baseElevation: 3 })
   useScene.getState().createNode(upper)
   useScene.getState().updateNode(host.id, { position: [2, 0, 0] })
-  copySelectedNodesToEditorClipboard([a.id] as AnyNodeId[])
+  copySelectedNodesToEditorClipboard([lightId(a.id)])
   useScene.getState().updateNode(host.id, { position: [9, 0, 0] })
   useScene.temporal.getState().clear()
   const before = useScene.getState().nodes
@@ -236,10 +237,9 @@ test('cross-level clipboard keeps copied supports and freezes a blend copied wit
   const nodes = useScene.getState().nodes
   const copies = result.pastedIds.map((id) => nodes[id]!)
   const copyHost = copies.find((n) => n.type === 'item')!
-  const copyA = copies.find(
-    (n) => isStringLight(n) && n.name === host.id,
-  ) as unknown as StringLightNode
-  const copyBlend = copies.find((n) => isStringLight(n) && n.blend) as unknown as StringLightNode
+  const lights = lightsIn(copies)
+  const copyA = lights.find((n) => n.name === host.id)!
+  const copyBlend = lights.find((n) => n.blend)!
   expect(copyA.anchors.every((p) => p.nodeId === copyHost.id)).toBe(true)
   expect(copyA.surfaceTargets).toEqual([copyHost.id])
   expect(copyBlend.surfaceTargets).toEqual([copyHost.id])
@@ -256,7 +256,7 @@ test('cross-level clipboard keeps copied supports and freezes a blend copied wit
     [1, 2, 2],
     [5, 2, 2],
   ])
-  const isolated = duplicateNodesToLevel([blend.id] as AnyNodeId[], upper.id)!
+  const isolated = duplicateNodesToLevel([lightId(blend.id)], upper.id)!
   const detached = useScene.getState().nodes[isolated.pastedIds[0]!] as unknown as StringLightNode
   expect(detached.blend).toBeNull()
   expect(detached.surfaceTargets).toEqual([])
@@ -293,7 +293,7 @@ test('cross-level partial copies keep only the interaction targets copied with t
   const result = duplicateNodesToLevel([host.id, a.id] as AnyNodeId[], upper.id)!
   const copies = result.pastedIds.map((id) => useScene.getState().nodes[id]!)
   const copiedHost = copies.find((node) => node.type === 'item')!
-  const copiedLight = copies.find(isStringLight)!
+  const copiedLight = lightsIn(copies)[0]!
   expect(copiedLight.surfaceTargets).toEqual([copiedHost.id])
   expect(
     (useScene.getState().nodes[a.id as AnyNodeId] as unknown as StringLightNode).surfaceTargets,

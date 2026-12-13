@@ -31,6 +31,15 @@ export const headSizes: Record<BulbHead, number> = {
   silver: 0.003,
 }
 
+// Larger bulbs used by the outdoor installation presets. Saved sizes are never normalized.
+export const outdoorSizes: Record<BulbHead, number> = {
+  s14: 0.06,
+  c9: 0.045,
+  c6: 0.029,
+  mini: 0.018,
+  silver: 0.008,
+}
+
 export function naturalnessPatch(amount: number): Partial<LightSettings> {
   const v = Math.min(1, Math.max(0, amount))
   return {

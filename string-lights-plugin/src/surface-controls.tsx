@@ -1,12 +1,11 @@
 'use client'
-import { PanelToggle } from './panel-toggle'
 import {
   type AnyNodeId,
   NON_PHYSICAL_HOST_KINDS,
   resolvePointAttachment,
   useScene,
 } from '@pascal-app/core'
-import { ActionButton, ActionGroup, PanelSection } from '@pascal-app/editor'
+import { ToggleControl, ActionButton, ActionGroup, PanelSection } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
 import {
   Dialog,
@@ -63,7 +62,7 @@ export function SurfaceControls({
           )}
         </p>
       )}
-      <PanelToggle
+      <ToggleControl
         label={t('挂点吸附模型表面', 'Snap supports to surfaces')}
         checked={value.surfaceSnap !== false}
         onChange={(surfaceSnap) => onChange({ surfaceSnap })}
@@ -142,7 +141,7 @@ export function SurfaceControls({
             {candidates
               .filter((n) => (n.name || n.type).toLowerCase().includes(search.toLowerCase()))
               .map((node) => (
-                <PanelToggle
+                <ToggleControl
                   key={node.id}
                   label={node.name || node.type}
                   checked={chosen.includes(node.id)}

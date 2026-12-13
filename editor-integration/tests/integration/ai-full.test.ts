@@ -1,3 +1,27 @@
+import { executeWebSceneTool } from '../../packages/editor/src/components/ai/web-scene'
+import {
+  dispatch,
+  reconcile,
+  type Task,
+} from '../../packages/editor/src/components/ai/harness-tools'
+import { registerAIPlugin } from '../../packages/editor/src/components/ai/plugin-tools'
+import { stringLightsAI } from '../../../string-lights-plugin/src/ai'
+import { PLUGIN_ID, isStringLight } from '../../../string-lights-plugin/src/schema'
+import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
+import { groupPlacementResults } from '../../packages/editor/src/components/ai/placement-groups'
+import {
+  guardContinuation,
+  importPreviousRequests,
+  lastAcceptedDesign,
+  progressContext,
+  purpose,
+  roomReport,
+  roomTool,
+  recordReceipt,
+  skipCommitted,
+} from '../../packages/editor/src/components/ai/room-progress'
+import { serializeSceneContext } from '../../packages/editor/src/components/ai/ai-scene-serializer'
+import { checkWallCollision } from '../../packages/editor/src/components/ai/mutation/collision-detection'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   BuildingNode,
@@ -10,6 +34,7 @@ import {
   SiteNode,
   useScene,
   WallNode,
+  ZoneNode,
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import {
@@ -93,6 +118,21 @@ beforeEach(() => {
   useAIChat.getState().clearChat()
   useAIChat.getState().setProjectContext('full-ai-test')
 })
+
+test('a change on a different floor preserves the preview request and its generated furniture IDs', () => {
+  const other = LevelNode.parse({ parentId: level.parentId, level: 1 })
+  useScene.getState().createNode(other, level.parentId as BuildingNode['id'])
+  const operations = addSofa()
+  applyGhostPreview(operations, 'stable-room-request')
+  const ids = useAIPreview
+    .getState()
+    .preview!.changes.filter((c) => !c.before && c.after?.type === 'item')
+    .map((c) => c.id)
+  useScene.getState().updateNode(other.id, { name: 'Other floor renamed' })
+  const result = confirmGhostPreview(operations)
+  expect(result.requestId).toBe('stable-room-request')
+  expect(result.createdNodeIds).toEqual(ids)
+})
 afterEach(() => {
   resetAIExecutionMode()
   stopAI()
@@ -118,7 +158,7 @@ async function until(check: () => boolean) {
   throw new Error('Timed out')
 }
 test('source tool catalog is complete and every declared tool has a parser', () => {
-  expect(fullToolNames.filter((name) => name !== 'plugin_action')).toHaveLength(56)
+  expect(fullToolNames.filter((name) => name !== 'plugin_action')).toHaveLength(58)
   expect(fullToolNames).toContain('plugin_action')
   for (const name of fullToolNames) expect(parseToolCall(name, {})).not.toBeNull()
   expect(validateToolArguments('add_wall', { start: [0, 0], end: [4, 0] })).toBe(true)
@@ -613,4 +653,444 @@ test('a later transport error does not mark an already applied operation as reje
   expect(
     Object.values(useScene.getState().nodes).filter((node) => node.type === 'wall'),
   ).toHaveLength(1)
+})
+
+test('resume uses live existing furniture after manual moves and undo; explicit additions still work', () => {
+  const op = addSofa()
+  applyGhostPreview(op)
+  const [id] = confirmGhostPreview(op).createdNodeIds
+  expect(id).toBeDefined()
+  const old = serializeSceneContext()
+  expect(old.items[0]?.id).toBe(id!)
+  useScene.getState().updateNode(id!, { position: [4, 0, 3] })
+  const current = serializeSceneContext()
+  expect(current.items[0]?.position).toEqual([4, 0, 3])
+  const query = roomReport(current, 'test', 'unassigned')
+  expect(query.items?.[0]?.id).toBe(id!)
+  expect(guardContinuation(op, 'test', '继续')[0]?.status).toBe('invalid')
+  expect(guardContinuation(op, 'test', '继续，再放一张沙发')[0]?.status).not.toBe('invalid')
+  expect(guardContinuation(op, 'test', '继续，再放一盏落地灯')[0]?.status).toBe('invalid')
+  useScene.getState().deleteNode(id!)
+  expect(guardContinuation(op, 'test', '继续')[0]?.status).not.toBe('invalid')
+})
+test('room plans and execution receipts survive store recreation and are scoped per scene', () => {
+  const storage = new Map<string, string>()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+    },
+  })
+  try {
+    const goal = {
+      tool: 'set_room_goal',
+      roomId: 'unassigned',
+      purpose: '沙发',
+      quantity: 1,
+      status: 'planned',
+    } as const
+    roomTool(goal, 'local-editor')
+    const read = () => {
+      const result = roomTool({ tool: 'inspect_room', roomId: 'unassigned' }, 'scene:saved')
+      if (!('goals' in result)) throw Error('missing room')
+      return result
+    }
+    expect(read().goals?.[0]?.remaining).toBe(1)
+    const op = addSofa(),
+      calls = [
+        {
+          tool: 'add_item' as const,
+          catalogSlug: 'sofa',
+          position: [0, 0, 0] as [number, number, number],
+          rotationY: 0,
+        },
+      ]
+    applyGhostPreview(op)
+    const result = confirmGhostPreview(op)
+    recordReceipt('scene:saved', 'same-user-turn', calls, op, result.createdNodeIds)
+    expect(skipCommitted('scene:saved', 'same-user-turn', calls, op)[0]?.status).toBe('invalid')
+    expect(skipCommitted('scene:saved', 'new-turn', calls, op)[0]?.status).not.toBe('invalid')
+    expect(read().goals?.[0]?.remaining).toBe(0)
+    roomTool({ ...goal, status: 'abandoned' }, 'scene:saved')
+    expect(guardContinuation(op, 'scene:saved', '继续')[0]?.status).toBe('invalid')
+    expect(
+      roomReport(serializeSceneContext(), 'scene:other').goals.some(
+        (g) => g.status === 'abandoned',
+      ),
+    ).toBe(false)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})
+test('original kitchen counter clears the end of the 5m partition', () => {
+  const walls = [
+    [
+      [0, -5],
+      [0, 0],
+    ],
+    [
+      [2, 0],
+      [2, 5],
+    ],
+    [
+      [-3, 0],
+      [9, 0],
+    ],
+  ] as const
+  for (const [start, end] of walls)
+    useScene
+      .getState()
+      .createNode(WallNode.parse({ start: [...start], end: [...end], thickness: 0.15 }), level.id)
+  expect(checkWallCollision([0.9, 0.05, 0.435], [1.96, 0.73, 0.63], [0, 0, 0], level.id)).toBeNull()
+})
+test('an independent appliance proceeds when a dining set is blocked', () => {
+  const valid = addSofa()[0]!
+  const calls = ['dining-chair', 'dining-table', 'fridge'].map((catalogSlug) => ({
+    tool: 'add_item' as const,
+    catalogSlug,
+    position: [0, 0, 0] as [number, number, number],
+    rotationY: 0,
+  }))
+  expect(
+    groupPlacementResults([{ ...valid, status: 'invalid' }, valid, valid], calls).map(
+      (o) => o.status,
+    ),
+  ).toEqual(['invalid', 'invalid', valid.status])
+})
+
+test('long scenes retain room totals and every item ID is reachable by paging the room', () => {
+  const scene = serializeSceneContext()
+  const example = {
+    id: 'item_example',
+    category: 'seating',
+    name: 'Sofa',
+    catalogSlug: 'sofa',
+    position: [0, 0, 0] as [number, number, number],
+    dimensions: [1, 1, 1] as [number, number, number],
+    rotationY: 0,
+  }
+  const large = {
+    ...scene,
+    items: Array.from({ length: 171 }, (_, i) => ({ ...example, id: 'item_' + i })),
+  }
+  const summary = roomReport(large, 'large-scene')
+  expect(summary.rooms?.find((r) => r.room === 'unassigned')?.counts.sofa).toBe(171)
+  const ids = Array.from(
+    { length: 7 },
+    (_, i) => roomReport(large, 'large-scene', 'unassigned', i * 25).items ?? [],
+  )
+    .flat()
+    .map((item) => item.id)
+  expect(ids).toEqual(large.items.map((item) => item.id))
+})
+
+test('legacy ask_user checklist and its actual reply survive an empty conversation on reopen', () => {
+  const project = 'legacy-checklist'
+  importPreviousRequests(project, [
+    {
+      id: 'q',
+      role: 'assistant',
+      timestamp: 1,
+      content: '',
+      toolCalls: [{ tool: 'ask_user', question: '补齐客厅地毯，再做卧室台灯。' }],
+    },
+    { id: 'reply', role: 'user', timestamp: 2, content: '先做卧室，客厅取消' },
+  ])
+  importPreviousRequests(project, [])
+  const prompt = progressContext(serializeSceneContext(), project)
+  expect(prompt).toContain('补齐客厅地毯，再做卧室台灯。')
+  expect(prompt).toContain('先做卧室，客厅取消')
+})
+
+test('Chinese bedroom plan goals match the installed furniture identifiers', () => {
+  for (const [label, slug] of Object.entries({
+    双人床: 'double-bed',
+    衣柜: 'closet',
+    书桌: 'office-table',
+    书桌椅: 'office-chair',
+    休闲椅: 'lounge-chair',
+    绿植: 'indoor-plant',
+    墙面挂画: 'picture',
+  }))
+    expect(purpose(label)).toBe(purpose(slug))
+})
+
+test('yard seating requested as a purpose is satisfied by catalog sunbeds', () => {
+  expect(purpose('sunbed')).toBe(purpose('outdoor seating'))
+  expect(purpose('院落座椅')).toBe(purpose('sunbed'))
+})
+test('continuing a room goal never stages its furniture in another room', () => {
+  const target = ZoneNode.parse({
+    parentId: level.id,
+    name: '客厅',
+    polygon: [
+      [10, 10],
+      [15, 10],
+      [15, 15],
+      [10, 15],
+    ],
+  })
+  const yard = ZoneNode.parse({
+    parentId: level.id,
+    name: '院子',
+    polygon: [
+      [-5, -5],
+      [5, -5],
+      [5, 5],
+      [-5, 5],
+    ],
+  })
+  useScene.getState().createNode(target, level.id)
+  useScene.getState().createNode(yard, level.id)
+  roomTool(
+    { tool: 'set_room_goal', purpose: 'sofa', roomId: target.id, quantity: 1, status: 'planned' },
+    'room-target',
+  )
+  const op = addSofa()
+  expect(guardContinuation(op, 'room-target', '继续')[0]?.status).toBe('invalid')
+})
+
+test('Harness cannot promote a satisfied room goal or replay a committed edit, and honors an explicitly approved second sofa', async () => {
+  const project = getAIAdapter().read().projectId
+  const task: Task = {
+    session: 'regression',
+    taskId: 'first',
+    native: true,
+    status: 'discuss',
+    created: [],
+    receipts: {},
+    lastInput: '继续',
+  }
+  const run = (name: string, args: Record<string, unknown>, id: string) =>
+    dispatch(
+      task,
+      project,
+      () => {},
+      name,
+      args,
+      id,
+      () => {},
+    )
+  const add = { catalogSlug: 'sofa', position: [0, 0, 0], rotationY: 0 }
+  expect(await run('add_item', add, 'before')).toHaveProperty('error')
+  await run(
+    'set_edit_scope',
+    {
+      summary: '客厅一张沙发',
+      rooms: ['unassigned'],
+      tools: ['add_item'],
+      moveExisting: false,
+      removeIds: [],
+      goals: [{ roomId: 'unassigned', purpose: 'sofa', quantity: 1, required: true }],
+    },
+    'scope',
+  )
+  task.status = 'running'
+  task.approved = task.plan!.summary
+  await run('add_item', add, 'first')
+  const sofa = task.created[0]
+  expect(sofa).toBeDefined()
+  expect(
+    await run(
+      'set_room_goal',
+      { roomId: 'unassigned', purpose: 'sofa', quantity: 2, status: 'planned' },
+      'promote',
+    ),
+  ).toHaveProperty('error')
+  await run('add_item', { ...add, position: [5, 0, 5] }, 'duplicate')
+  await run('add_item', add, 'first')
+  expect(task.created).toEqual([sofa!])
+  task.plan!.goals[0]!.quantity = 2
+  task.taskId = 'second'
+  roomTool(
+    {
+      tool: 'set_room_goal',
+      roomId: 'unassigned',
+      purpose: 'sofa',
+      quantity: 2,
+      status: 'planned',
+    },
+    project,
+  )
+  await run('add_item', { ...add, position: [5, 0, 5] }, 'second')
+  expect(task.created).toHaveLength(2)
+  const id = task.created[1] as ItemNode['id']
+  const after = useScene.getState().nodes[id]
+  task.receipts.second = { kind: 'checking', changes: [{ id, after: JSON.stringify(after) }] }
+  reconcile(task)
+  expect(task.receipts.second!.kind).toBe('committed')
+  await run('add_item', { ...add, position: [5, 0, 5] }, 'second')
+  expect(Object.values(useScene.getState().nodes).filter((n) => n.type === 'item')).toHaveLength(2)
+})
+
+test('legacy migration pairs a plan with the user’s acceptance and preserves corrections', () => {
+  const project = getAIAdapter().read().projectId
+  const chat = useAIChat.getState()
+  chat.addUserMessage('布置一层')
+  useAIChat.setState({ streamingContent: '计划：增加一张沙发。' })
+  chat.finishStreaming()
+  chat.addUserMessage('按计划开始，保留现有茶几')
+  importPreviousRequests(project, useAIChat.getState().messages)
+  expect(lastAcceptedDesign(project)).toContain('保留现有茶几')
+  useAIChat.setState({ streamingContent: '计划：删除现有家具。' })
+  chat.finishStreaming()
+  chat.addUserMessage('可以讨论，先不要执行')
+  importPreviousRequests(project, useAIChat.getState().messages)
+  expect(lastAcceptedDesign(project)).not.toContain('删除现有家具')
+})
+
+test('Harness binds a new room, commits structure and installed lights, and dispatches an enabled room preset', async () => {
+  const project = getAIAdapter().read().projectId
+  const task: Task = {
+    session: 'build',
+    taskId: 'house',
+    native: true,
+    status: 'discuss',
+    created: [],
+    receipts: {},
+    lastInput: '新建一个房间和灯串',
+  }
+  const run = (name: string, args: Record<string, unknown>, id: string) =>
+    dispatch(
+      task,
+      project,
+      () => {},
+      name,
+      args,
+      id,
+      () => {},
+    )
+  nodeRegistry._register(stringLightDefinition as never)
+  const unregister = registerAIPlugin(stringLightsAI)
+  useScene.setState({ installedPlugins: [PLUGIN_ID] })
+  let savedRoom = ''
+  setAIRuntime({
+    ...runtime,
+    roomPresets: {
+      available: true,
+      list: () => [],
+      save: async (id) => {
+        savedRoom = id
+        return { ok: true, presetId: 'test-room' }
+      },
+      insert: async () => ({ ok: false }),
+    },
+  })
+  try {
+    expect(
+      await run(
+        'set_edit_scope',
+        {
+          summary: '新建书房并放置沙发和灯串',
+          rooms: [],
+          tools: ['add_zone', 'add_wall', 'add_item', 'plugin_action', 'save_room_preset'],
+          moveExisting: false,
+          removeIds: [],
+          goals: [{ roomId: 'new:书房', purpose: 'sofa', quantity: 1, required: true }],
+        },
+        'scope',
+      ),
+    ).toEqual({ recorded: true })
+    task.status = 'running'
+    task.approved = task.plan!.summary
+    await run(
+      'add_zone',
+      {
+        name: '书房',
+        polygon: [
+          [-5, -5],
+          [5, -5],
+          [5, 5],
+          [-5, 5],
+        ],
+      },
+      'zone',
+    )
+    const room = task.plan!.goals[0]!.roomId
+    expect(room).toMatch(/^zone_/)
+    await run('add_wall', { start: [-5, -5], end: [5, -5] }, 'wall')
+    await run('add_item', { catalogSlug: 'sofa', position: [0, 0, 0], rotationY: 0 }, 'sofa')
+    await run(
+      'plugin_action',
+      {
+        pluginId: PLUGIN_ID,
+        action: 'create',
+        input: { mode: 'scatter', count: 10, name: '书房灯串' },
+      },
+      'lights',
+    )
+    await run('save_room_preset', { roomName: '书房' }, 'preset')
+    expect(savedRoom).toBe(room)
+    const nodes = Object.values(useScene.getState().nodes)
+    expect(nodes.filter((n) => n.type === 'wall')).toHaveLength(1)
+    expect(nodes.filter((n) => n.type === 'item')).toHaveLength(1)
+    expect(nodes.filter(isStringLight)).toHaveLength(1)
+  } finally {
+    unregister()
+  }
+})
+
+test('native review restores the empty-floor scope without a browser draft, binds its new room, and preserves the approved coordinates', async () => {
+  const values = new Map<string, string>()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+    },
+  })
+  const project = getAIAdapter().read().projectId
+  const scope = {
+    summary: '空房壳体和一个沙发',
+    tools: ['add_wall', 'add_zone', 'add_item'],
+    rooms: ['unassigned'],
+    moveExisting: false,
+    removeIds: [],
+    goals: [{ roomId: 'unassigned', purpose: 'sofa', quantity: 1, required: true }],
+  }
+  const plan = { id: 'review', scopeId: 'review', scope, text: '# 空房间' }
+  const run = (name: string, args: Record<string, unknown>, callId: string) =>
+    executeWebSceneTool(project, project, { name, args, callId, session: 'native', plan }, () => {})
+  try {
+    const polygon = [
+      [0, 0],
+      [4.2, 0],
+      [4.2, 4.8],
+      [0, 4.8],
+    ]
+    await run('add_wall', { start: polygon[0], end: polygon[1] }, 'wall')
+    await run('add_zone', { name: '美式客厅', polygon }, 'room')
+    const room = Object.values(useScene.getState().nodes).find((n) => n.type === 'zone')!
+    const wall = Object.values(useScene.getState().nodes).find((n) => n.type === 'wall')!
+    expect(wall.end).toEqual([4.2, 0])
+    expect(
+      ((await run('inspect_scene', {}, 'read')) as { approvedPlan: { rooms: string[] } })
+        .approvedPlan.rooms,
+    ).toEqual([room.id])
+    await run('add_item', { catalogSlug: 'sofa', position: [2, 0, 2], rotationY: 0 }, 'sofa')
+    await run('add_item', { catalogSlug: 'sofa', position: [2, 0, 2], rotationY: 0 }, 'sofa')
+    expect(Object.values(useScene.getState().nodes).filter((n) => n.type === 'item')).toHaveLength(
+      1,
+    )
+    expect(purpose('fireplace-movn1fnn')).toBe(purpose('fireplace'))
+    expect(await run('update_zone', { nodeId: room.id, polygon }, 'unauthorized')).toMatchObject({
+      success: false,
+    })
+    const group = await run(
+      'set_edit_scope',
+      {
+        ...scope,
+        goals: [{ roomId: room.id, purpose: '梳妆台/斗柜（东墙）', quantity: 1, required: true }],
+      },
+      'group',
+    )
+    expect(group).toMatchObject({ error: expect.stringContaining('梳妆台/斗柜') })
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
 })

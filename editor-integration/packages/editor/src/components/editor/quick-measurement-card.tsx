@@ -3,7 +3,7 @@
 import type { QuickMeasurementMetric, QuickMeasurementReport } from '@pascal-app/core'
 import { Crosshair, MapPin } from 'lucide-react'
 import { memo } from 'react'
-import { useI18n } from '../../i18n'
+import { localizedRoomName, useI18n } from '../../i18n'
 import { formatAreaLabel, formatLinearMeasurement, formatVolumeLabel } from '../../lib/measurements'
 
 function formatMetric(
@@ -27,8 +27,11 @@ export const QuickMeasurementCard = memo(function QuickMeasurementCard({
   metricNotation: 'meters' | 'millimeters'
   lensState: 'live' | 'pinned'
 }) {
-  const { t: uiText, label: uiLabel } = useI18n()
+  const { t: uiText, label: uiLabel, locale } = useI18n()
 
+  const title = report.kindLabel === 'Zone'
+    ? localizedRoomName(locale, report.title)
+    : report.title === report.kindLabel ? uiLabel(report.kindLabel) : report.title
   const pinned = lensState === 'pinned'
 
   return (
@@ -49,7 +52,7 @@ export const QuickMeasurementCard = memo(function QuickMeasurementCard({
           <Crosshair aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         )}
         <div className="min-w-0">
-          <div className="truncate font-medium text-xs leading-tight">{report.title}</div>
+          <div className="truncate font-medium text-xs leading-tight">{title}</div>
           <div className="text-[10px] text-muted-foreground leading-tight">
             {uiLabel(report.kindLabel)}
           </div>
@@ -74,7 +77,7 @@ export const QuickMeasurementCard = memo(function QuickMeasurementCard({
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-border/60 border-t px-3 py-1.5 text-[10px] text-muted-foreground leading-tight">
-        {report.note ? <span className="min-w-48 flex-1">{report.note}</span> : <span />}
+        {report.note ? <span className="min-w-48 flex-1">{uiLabel(report.note)}</span> : <span />}
         <span className="ml-auto shrink-0 text-foreground/70">
           {pinned ? uiText('Click another surface to replace') : uiText('Click surface to pin')}
         </span>

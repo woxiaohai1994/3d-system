@@ -75,7 +75,7 @@ export function EffectPreview({ preset, value }: { preset: EffectPreset; value: 
     >
       {bulbs.map(({ color, phase }, i) => (
         <span
-          key={i}
+          key={phase}
           className="h-1.5 w-1.5 rounded-full"
           style={{
             backgroundColor: color,

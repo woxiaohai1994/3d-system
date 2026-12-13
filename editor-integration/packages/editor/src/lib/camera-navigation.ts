@@ -1,6 +1,14 @@
 import { sceneRegistry } from '@pascal-app/core'
 import { CameraControlsImpl } from '@react-three/drei'
-import { type PerspectiveCamera, Quaternion, Raycaster, Spherical, Vector2, Vector3 } from 'three'
+import {
+  MathUtils,
+  type PerspectiveCamera,
+  Quaternion,
+  Raycaster,
+  Spherical,
+  Vector2,
+  Vector3,
+} from 'three'
 import { querySceneSurface } from './scene-surface-query'
 
 export type CameraNavigationMode = {
@@ -38,7 +46,7 @@ export function cameraNavigationLimits() {
   }
 }
 
-const zoomSmoothTime = 0.12
+const zoomSmoothTime = 0.085
 const maxZoomStep = Math.log(1.2)
 
 function zoomScale(delta: number, speed: number) {
@@ -49,9 +57,20 @@ function zoomScale(delta: number, speed: number) {
 export class EditorCameraControls extends CameraControlsImpl {
   private orbitCenter: Vector3 | null = null
   private rotationPivot: Vector3 | null = null
+  private pointerOrbitPivot: Vector3 | null = null
+  private lastPointerOrbitPivot: Vector3 | null = null
   private zoomSurface: Vector3 | null = null
   private lastZoomInput = Number.NEGATIVE_INFINITY
+  private lastZoomDirection = 0
+  private lastZoomCursor = new Vector2()
   fly = false
+
+  // The engine normally consumes at most one pointer move between renders.
+  // A short second drag can begin and end before that render. Preserve the
+  // deltas of direct mouse gestures without advancing the render clock.
+  acceptMouseMove() {
+    if (this.draggingSmoothTime === 0) this._dragNeedsUpdate = true
+  }
 
   finishPointerInput() {
     // Flush the last direct drag, but never snap wheel/pinch damping or a
@@ -64,6 +83,16 @@ export class EditorCameraControls extends CameraControlsImpl {
       if (this._isUserControllingTruck) this._target.copy(this._targetEnd)
       if (this._isUserControllingOffset) this._focalOffset.copy(this._focalOffsetEnd)
     }
+    this.lastZoomInput = Number.NEGATIVE_INFINITY
+    this.endPointerOrbit()
+    this.freezeAtCurrentPose()
+    this.cancel()
+    // A following press raycasts before the next canvas render.
+    this.update(0)
+    this.camera.updateMatrixWorld()
+  }
+
+  private freezeAtCurrentPose() {
     this._sphericalEnd.copy(this._spherical)
     this._targetEnd.copy(this._target)
     this._focalOffsetEnd.copy(this._focalOffset)
@@ -74,7 +103,36 @@ export class EditorCameraControls extends CameraControlsImpl {
     this._focalOffsetVelocity.set(0, 0, 0)
     this._changedDolly = this._changedZoom = 0
     this._needsUpdate = true
-    this.cancel()
+  }
+
+  beginPointerOrbit(hit: Vector3 | null) {
+    if (this.fly || this.orbitCenter) return null
+    this.freezeAtCurrentPose()
+
+    let pivot = hit
+    if (!pivot && this.lastPointerOrbitPivot) {
+      const previous = this.lastPointerOrbitPivot
+      const screen = previous.clone().project(this.camera)
+      const depth = previous
+        .clone()
+        .sub(this.camera.position)
+        .dot(this.camera.getWorldDirection(new Vector3()))
+      if (
+        depth > 0 &&
+        Math.abs(screen.x) <= 1 &&
+        Math.abs(screen.y) <= 1 &&
+        Math.abs(screen.z) <= 1
+      ) {
+        pivot = previous
+      }
+    }
+    if (hit) this.lastPointerOrbitPivot = hit
+    this.pointerOrbitPivot = pivot
+    return pivot
+  }
+
+  endPointerOrbit() {
+    this.pointerOrbitPivot = null
   }
 
   constructor(...args: ConstructorParameters<typeof CameraControlsImpl>) {
@@ -95,37 +153,47 @@ export class EditorCameraControls extends CameraControlsImpl {
     engineDolly: (delta: number, x: number, y: number) => void,
   ) {
     if (!Number.isFinite(delta) || !delta || !this.dollySpeed) return
+    const scale = zoomScale(delta, this.dollySpeed)
+    const now = performance.now()
+    const direction = Math.sign(scale - 1)
+    const reversed = direction !== this.lastZoomDirection
+    if (reversed && this.lastZoomDirection !== 0) this.freezeAtCurrentPose()
     const radius = this._sphericalEnd.radius
     if (radius <= 0) return
-    const now = performance.now()
-    if (now - this.lastZoomInput > 180) this.zoomSurface = null
+    // A retreat must work immediately, even with the cursor on a nearby
+    // wall. Only approach needs a surface query. Reuse the picked plane
+    // during a scroll burst; invalidate on pointer travel and on reversal.
+    const pick =
+      reversed ||
+      now - this.lastZoomInput > 180 ||
+      Math.abs(this.lastZoomCursor.x - x) > 0.045 ||
+      Math.abs(this.lastZoomCursor.y - y) > 0.045
+    this.lastZoomDirection = direction
     this.lastZoomInput = now
-    const camera = this.camera
-    camera.updateMatrixWorld()
-    const position = this.getPosition(new Vector3(), false)
-    const forward = camera.getWorldDirection(new Vector3())
-    const raycaster = new Raycaster()
-    raycaster.setFromCamera(new Vector2(x, y), camera)
-    const hit = querySceneSurface(raycaster.ray, {
-      excludeIds: [...sceneRegistry.nodes]
-        .filter(([, object]) => object.userData.cameraHelper)
-        .map(([id]) => id),
-      far: camera.far,
-    })
-    const depth = (point: Vector3) => point.clone().sub(position).dot(forward)
-    const point = hit ? new Vector3(...hit.point) : null
-    // Retain the nearer depth across a scroll burst, including gaps at object edges.
-    if (point && (!this.zoomSurface || depth(point) < depth(this.zoomSurface)))
-      this.zoomSurface = point
+    if (pick) {
+      this.zoomSurface = null
+      this.lastZoomCursor.set(x, y)
+      if (scale < 1) {
+        this.camera.updateMatrixWorld()
+        const raycaster = new Raycaster()
+        raycaster.setFromCamera(this.lastZoomCursor, this.camera)
+        const hit = querySceneSurface(raycaster.ray, {
+          excludeIds: [...sceneRegistry.nodes]
+            .filter(([, object]) => object.userData.cameraHelper)
+            .map(([id]) => id),
+          far: this.camera.far,
+        })
+        if (hit) this.zoomSurface = new Vector3(...hit.point)
+      }
+    }
     let distance = radius
-    if (this.zoomSurface) {
-      // Subtract movement already queued by damping so rapid input cannot spend it twice.
-      const remaining = depth(this.zoomSurface) - (this._spherical.radius - radius)
+    if (scale < 1 && this.zoomSurface) {
+      const position = this.getPosition(new Vector3(), false)
+      const forward = this.camera.getWorldDirection(new Vector3())
+      const depth = this.zoomSurface.clone().sub(position).dot(forward)
+      const remaining = depth - (this._spherical.radius - radius)
       distance = Math.min(radius, Math.max(0, remaining))
     }
-    const scale = zoomScale(delta, this.dollySpeed)
-    // Keep retreat usable even when the camera is almost flush with the surface.
-    if (scale > 1) distance = Math.min(radius, Math.max(0.05, distance))
     const next = radius + distance * (scale - 1)
     const adjustedDelta = Math.log(next / radius) / (-Math.log(0.95) * this.dollySpeed)
     engineDolly(adjustedDelta, x, y)
@@ -147,12 +215,24 @@ export class EditorCameraControls extends CameraControlsImpl {
   }
 
   override rotateTo(azimuth: number, polar: number, enableTransition = false) {
-    if (!this.fly || this.orbitCenter) return super.rotateTo(azimuth, polar, enableTransition)
+    const pointerPivot = this.fly ? null : this.pointerOrbitPivot
+    if (this.orbitCenter || !(this.fly || pointerPivot)) {
+      return super.rotateTo(azimuth, polar, enableTransition)
+    }
     const position = this.getPosition(new Vector3(), false)
-    if (this.rotationPivot) {
-      const pivot = this.rotationPivot
-      const theta = azimuth
-      const phi = Math.max(0.001, Math.min(Math.PI - 0.001, polar))
+    const pivot = pointerPivot ?? this.rotationPivot
+    if (pivot) {
+      const theta = pointerPivot
+        ? MathUtils.clamp(azimuth, this.minAzimuthAngle, this.maxAzimuthAngle)
+        : azimuth
+      const phi = pointerPivot
+        ? MathUtils.clamp(
+            polar,
+            Math.max(1e-6, this.minPolarAngle),
+            Math.min(Math.PI - 1e-6, this.maxPolarAngle),
+          )
+        : MathUtils.clamp(polar, 0.001, Math.PI - 0.001)
+      // Rotate the eye and its look target together to keep an off-center pivot in place on screen.
       const rotation = this._yAxisUpSpaceInverse
         .clone()
         .multiply(
@@ -349,6 +429,7 @@ export function bindCameraNavigation({
   begin,
   end,
   wheel,
+  onOrbitPivot,
   reference = false,
 }: {
   control: CameraControlsImpl
@@ -358,6 +439,7 @@ export function bindCameraNavigation({
   begin: () => void
   end: () => void
   wheel: () => void
+  onOrbitPivot?: (pivot: Vector3 | null) => void
   reference?: boolean
 }) {
   const referenceEntry = { element, control }
@@ -380,6 +462,7 @@ export function bindCameraNavigation({
   }
   let space = false
   let pointer: number | null = null
+  let orbitPointer: number | null = null
   const heldPointers = new Set<number>()
   let lastWheel = Number.NEGATIVE_INFINITY
   const hasInput = () =>
@@ -394,7 +477,14 @@ export function bindCameraNavigation({
     element.style.cursor =
       pointer !== null ? 'grabbing' : space || mode.pan || mode.preview ? 'grab' : originalCursor
   }
+  const endOrbit = () => {
+    if (orbitPointer === null) return
+    orbitPointer = null
+    if (control instanceof EditorCameraControls) control.endPointerOrbit()
+    onOrbitPivot?.(null)
+  }
   const reset = () => {
+    endOrbit()
     if (heldPointers.size) {
       if (control instanceof EditorCameraControls) control.finishPointerInput()
       else control.cancel()
@@ -475,36 +565,51 @@ export function bindCameraNavigation({
       (event.button === 2 && control.mouseButtons.right !== CameraControlsImpl.ACTION.NONE)
     )
       heldPointers.add(event.pointerId)
-    if (
+    const pan =
       event.button === 1 ||
       (event.button === 0 && control.mouseButtons.left === CameraControlsImpl.ACTION.TRUCK) ||
       (event.pointerType === 'touch' && (mode.pan || mode.preview))
-    ) {
-      if (!control.enabled) return
-      const rect = element.getBoundingClientRect()
-      const raycaster = new Raycaster()
-      control.camera.updateMatrixWorld()
-      raycaster.setFromCamera(
-        new Vector2(
-          ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-          1 - ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2,
-        ),
-        control.camera,
-      )
-      // Freeze the grabbed surface depth for the gesture; repicking while moving would jump.
-      const hit = querySceneSurface(raycaster.ray, {
-        excludeIds: [...sceneRegistry.nodes]
-          .filter(([, object]) => object.userData.cameraHelper)
-          .map(([id]) => id),
-        far: control.camera.far,
-      })
-      control.truckSpeed = cameraPanSpeed(control, hit ? new Vector3(...hit.point) : undefined)
+    const orbit =
+      onOrbitPivot &&
+      control instanceof EditorCameraControls &&
+      !control.fly &&
+      event.button === 2 &&
+      control.mouseButtons.right === CameraControlsImpl.ACTION.ROTATE
+    if (!(pan || orbit)) return
+
+    const rect = element.getBoundingClientRect()
+    const raycaster = new Raycaster()
+    control.camera.updateMatrixWorld()
+    raycaster.setFromCamera(
+      new Vector2(
+        ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+        1 - ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2,
+      ),
+      control.camera,
+    )
+    // Freeze the surface hit on press so crossing other geometry cannot move the pivot.
+    const hit = querySceneSurface(raycaster.ray, {
+      excludeIds: [...sceneRegistry.nodes]
+        .filter(([, object]) => object.userData.cameraHelper)
+        .map(([id]) => id),
+      far: control.camera.far,
+    })
+    const point = hit ? new Vector3(...hit.point) : null
+    if (orbit) {
+      orbitPointer = event.pointerId
+      onOrbitPivot(control.beginPointerOrbit(point))
+    }
+    if (pan) {
+      control.truckSpeed = cameraPanSpeed(control, point ?? undefined)
       pointer = event.pointerId
       cursor()
     }
   }
   const pointerUp = (event: PointerEvent) => {
     if (!heldPointers.has(event.pointerId)) return
+    if (event.pointerId === orbitPointer && (event.type !== 'pointerup' || !(event.buttons & 2))) {
+      endOrbit()
+    }
     if (event.type === 'pointerup' && event.pointerType !== 'touch' && event.buttons) return
     heldPointers.delete(event.pointerId)
     if (!heldPointers.size) {
@@ -517,6 +622,14 @@ export function bindCameraNavigation({
     }
   }
   const pointerMove = (event: PointerEvent) => {
+    if (
+      event.pointerType === 'mouse' &&
+      event.buttons &&
+      heldPointers.has(event.pointerId) &&
+      control instanceof EditorCameraControls
+    )
+      control.acceptMouseMove()
+    if (event.pointerId === orbitPointer && !(event.buttons & 2)) endOrbit()
     if (event.pointerType !== 'touch' && event.buttons === 0) pointerUp(event)
   }
   const onWheel = () => {

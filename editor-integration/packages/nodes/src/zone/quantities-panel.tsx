@@ -18,7 +18,7 @@ import {
   PanelSection,
   ToggleControl,
 } from '@pascal-app/editor'
-import { useI18n } from '@pascal-app/editor/i18n'
+import { localizedRoomName, useI18n } from '@pascal-app/editor/i18n'
 import { useViewer } from '@pascal-app/viewer'
 import { useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -294,7 +294,7 @@ function RoomDocumentationPanel({ zone }: { zone: ZoneNode }) {
 }
 
 export default function ZoneQuantitiesPanel() {
-  const { t: uiText } = useI18n()
+  const { t: uiText, locale } = useI18n()
 
   const selectedZoneId = useViewer((state) => state.selection.zoneId)
   const unit = useViewer((state) => state.unit)
@@ -348,7 +348,7 @@ export default function ZoneQuantitiesPanel() {
       >
         <div className="overflow-hidden rounded-md border border-cyan-950/20 bg-[#f8faf7] text-slate-950">
           <div className="flex items-center border-cyan-950/15 border-b px-2.5 py-2">
-            <span className="font-semibold text-[11px]">{effectiveZone.name}</span>
+            <span className="font-semibold text-[11px]">{localizedRoomName(locale, effectiveZone.name ?? '')}</span>
             <span className="ml-auto rounded-full border border-cyan-800/25 bg-cyan-50 px-2 py-0.5 text-cyan-900 text-[9px]">
               {report.classification === 'enclosed-room'
                 ? uiText('Enclosed room')

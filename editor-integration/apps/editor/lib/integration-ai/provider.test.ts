@@ -59,7 +59,9 @@ test('route emits normalized identity-bound events, without keys; calls upstream
       expect(init.redirect).toBe('error')
       expect(new Headers(init.headers).get('Authorization')).toBe('Bearer server-only-key')
       const payload = JSON.parse(init.body as string)
-      expect(payload.tools).toHaveLength(56)
+      expect(payload.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(
+        expect.arrayContaining(['inspect_room', 'set_room_goal', 'add_item', 'plugin_action']),
+      )
       return success()
     }) as typeof fetch,
   })

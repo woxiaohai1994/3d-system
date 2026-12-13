@@ -79,6 +79,13 @@ export const colorPresets: ColorPreset[] = [
     holiday: 'valentine',
     patch: { colors: ['#ff82b0'], colorRule: 'uniform' },
   },
+  {
+    id: 'holiday-red-green',
+    zh: '圣诞红绿',
+    en: 'Christmas red and green',
+    holiday: 'christmas',
+    patch: { colors: ['#ff2d36', '#1bcd6e'], colorRule: 'sequence' },
+  },
 ]
 export const effectPresets: EffectPreset[] = [
   {

@@ -216,7 +216,12 @@ export {
 } from './lib/materials'
 export { mergedOutline } from './lib/merged-outline-node'
 export { type AttachmentMesh, createMeshPointAttachmentProvider } from './lib/mesh-point-attachment'
-export { sampleObjectMotion } from './lib/object-motion'
+export { DEFAULT_MOTION_STEP_HEIGHT, type MotionBlockage } from './lib/ground-motion'
+export {
+  createObjectMotionEvaluator,
+  groundMotionLevel,
+  sampleObjectMotion,
+} from './lib/object-motion'
 export {
   type PanoramaSceneForeground,
   type PanoramaSceneForegroundOptions,
@@ -241,6 +246,10 @@ export {
   type RendererInitializationResult,
   type RendererPowerPreference,
 } from './lib/renderer-capability'
+export {
+  MAX_ENVIRONMENT_BRIGHTNESS,
+  normalizeEnvironmentBrightness,
+} from './lib/environment-brightness'
 export { rigMatrixPolarComponents } from './lib/rig-matrix'
 export { bindScenePlaybackMixer } from './lib/scene-playback-mixer'
 export { bindScenePlaybackShaderTime } from './lib/scene-playback-shader'
@@ -297,6 +306,7 @@ export {
   type TransformKey,
 } from './lib/transform-motion'
 export { packNormalToRGB, unpackRGBToNormal } from './lib/tsl-compat'
+export { registerEmitters, type Emitters } from './systems/item-light/emitters'
 export { useItemLightPool } from './store/use-item-light-pool'
 export {
   applyCountryUnitDefault,
@@ -376,8 +386,10 @@ export {
   getOpeningCutoutBottomPadding,
   hasFlatOpeningCutoutBottom,
 } from './systems/wall/opening-cutout-geometry'
+export { getUncutWallGeometry } from './systems/wall/wall-cutaway-sections'
 export {
   isNodeHiddenByWallCutaway,
+  isWallPointCutAway,
   setWallCutawayHidden,
   subscribeWallCutawayChanges,
 } from './systems/wall/wall-cutaway-visibility'

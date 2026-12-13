@@ -16,13 +16,16 @@ import {
   answerPendingQuestion,
   confirmOperationsFromUI,
   rejectOperationsFromUI,
-  retryLastAgentRun,
   runAgentLoop,
-  stopAI,
+  stopAI as stopChat,
 } from './ai-agent-loop'
 import { useAIChat } from './ai-chat-store'
 import { confirmActiveProposal, rejectAllProposals, switchToProposal } from './ai-proposal-manager'
-import { AutoApplyControl } from './chat-ui/auto-apply-control'
+import { DesignReview } from './harness-ui/review'
+import { clearHarness, detachHarness, sendDesignMessage } from './harness-task'
+const stopHarness = () => detachHarness(true)
+const sendChat = (userMessage: string) =>
+  runAgentLoop({ userMessage, catalogSummary: getAIRuntime().catalog.generateSummary() })
 import { MessageBubble } from './chat-ui/message-bubble'
 import { OperationHistoryPanel, PendingOperationCard } from './chat-ui/operation-cards'
 import { ProposalTabs } from './chat-ui/proposal-cards'
@@ -36,12 +39,14 @@ import type { ChatMessage } from './types'
 // ============================================================================
 
 export function AIChatPanel({
+  useSharedProvider = false,
   configured = true,
   draft,
   onDraftChange,
   onConfigure,
   composerControls,
 }: {
+  useSharedProvider?: boolean
   composerControls?: ReactNode
   configured?: boolean
   draft?: string
@@ -49,6 +54,9 @@ export function AIChatPanel({
   onConfigure?: () => void
 }) {
   const t = useAIText()
+  const send = useSharedProvider ? sendChat : sendDesignMessage
+  const stopAI = useSharedProvider ? stopChat : stopHarness
+  useEffect(() => () => { if (useSharedProvider) stopChat() }, [useSharedProvider])
   // Fine-grained selectors — each selector only re-renders when its
   // specific slice changes. streamingContent updates dozens of times per second
   // during streaming; isolating it in StreamingIndicator prevents the entire
@@ -78,12 +86,6 @@ export function AIChatPanel({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, isStreaming])
 
-  // Keep focus on textarea after React re-renders (message sent, streaming, operations, etc.)
-  useEffect(() => {
-    const timer = setTimeout(() => textareaRef.current?.focus(), 0)
-    return () => clearTimeout(timer)
-  }, [messages])
-
   // Auto-resize textarea
   useEffect(() => {
     const el = textareaRef.current
@@ -100,10 +102,7 @@ export function AIChatPanel({
       if (configured && text && !isAIProcessing && text !== lastOptionSentRef.current) {
         lastOptionSentRef.current = text
         addUserMessage(text)
-        runAgentLoop({
-          userMessage: text,
-          catalogSummary: getAIRuntime().catalog.generateSummary(),
-        })
+        void send(text)
         // Reset after a short delay to allow same option in future
         setTimeout(() => {
           lastOptionSentRef.current = ''
@@ -112,11 +111,11 @@ export function AIChatPanel({
     }
     window.addEventListener('ai-select-option', handler)
     return () => window.removeEventListener('ai-select-option', handler)
-  }, [addUserMessage, isAIProcessing, configured])
+  }, [addUserMessage, isAIProcessing, configured, send])
 
   const handleSend = useCallback(() => {
     const trimmed = input.trim()
-    if (!trimmed || isStreaming || (isAIProcessing && !pendingQuestion)) return
+    if (!trimmed || (useSharedProvider && (isStreaming || (isAIProcessing && !pendingQuestion)))) return
     if (!configured) {
       onConfigure?.()
       return
@@ -133,16 +132,13 @@ export function AIChatPanel({
     setInput('')
     addUserMessage(trimmed)
 
-    // Start the agentic loop — all business logic is in ai-agent-loop.ts
-    runAgentLoop({
-      userMessage: trimmed,
-      catalogSummary: getAIRuntime().catalog.generateSummary(),
-    })
+    void send(trimmed)
 
-    // Keep textarea focused after sending
-    textareaRef.current?.focus()
+    textareaRef.current?.blur()
   }, [
     input,
+    send,
+    useSharedProvider,
     configured,
     isStreaming,
     isAIProcessing,
@@ -185,7 +181,7 @@ export function AIChatPanel({
   }, [messages])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="pascal-design-chat flex min-h-0 flex-1 flex-col">
       {/* Messages Area */}
       <div
         role="log"
@@ -224,7 +220,9 @@ export function AIChatPanel({
                   className="flex items-center gap-1 rounded border border-destructive/30 px-1.5 py-0.5 font-barlow text-[11px] text-destructive/80 hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => {
                     clearError()
-                    retryLastAgentRun()
+                    void send(
+                      [...messages].reverse().find((m) => m.role === 'user')?.content ?? '继续',
+                    )
                   }}
                   type="button"
                 >
@@ -272,6 +270,7 @@ export function AIChatPanel({
         {pendingQuestion && (
           <div className="px-3 pt-2.5 pb-1">
             <PendingQuestionCard
+              onStop={stopAI}
               question={pendingQuestion.question}
               suggestions={pendingQuestion.suggestions}
               onSuggestionClick={(answer) => {
@@ -297,7 +296,6 @@ export function AIChatPanel({
             <RefreshCw className="h-3 w-3" />
             {t('Refresh model resources')}
           </button>
-          <AutoApplyControl />
           {resourceStatus !== null && (
             <span role="status">
               {resourceStatus
@@ -306,6 +304,7 @@ export function AIChatPanel({
             </span>
           )}
         </div>
+        {!useSharedProvider && <DesignReview />}
         <div
           data-ai-composer
           className="overflow-hidden rounded-xl border border-input bg-accent/30 shadow-xs transition-colors focus-within:border-sidebar-primary/60 focus-within:ring-1 focus-within:ring-sidebar-primary/20"
@@ -337,7 +336,8 @@ export function AIChatPanel({
               >
                 {t('Stop')}
               </button>
-            ) : (
+            ) : null}
+            {
               <button
                 className={cn(
                   'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-primary',
@@ -347,13 +347,13 @@ export function AIChatPanel({
                 )}
                 aria-label={t('Send')}
                 title={t(configured ? 'Send' : 'Configure API to send')}
-                disabled={!input.trim()}
+                disabled={!input.trim() || (useSharedProvider && (isStreaming || (isAIProcessing && !pendingQuestion)))}
                 onClick={handleSend}
                 type="button"
               >
                 <Send className="h-4 w-4" />
               </button>
-            )}
+            }
           </div>
         </div>
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -367,7 +367,10 @@ export function AIChatPanel({
           {messages.length > 0 && (
             <button
               className="ml-auto flex shrink-0 items-center gap-1 transition-colors hover:text-foreground"
-              onClick={clearChat}
+              onClick={() => {
+                if (!useSharedProvider) clearHarness()
+                clearChat()
+              }}
               type="button"
             >
               <Trash2 className="h-3 w-3" />
@@ -430,10 +433,12 @@ function EmptyState({ onSuggestionClick }: { onSuggestionClick: (text: string) =
 // ============================================================================
 
 function PendingQuestionCard({
+  onStop,
   question,
   suggestions,
   onSuggestionClick,
 }: {
+  onStop: () => void
   question: string
   suggestions?: string[]
   onSuggestionClick: (suggestion: string) => void
@@ -455,7 +460,7 @@ function PendingQuestionCard({
           <strong className="text-xs text-yellow-500">{t('Waiting for your answer')}</strong>
           <button
             type="button"
-            onClick={stopAI}
+            onClick={onStop}
             className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent"
           >
             {t('Stop')}

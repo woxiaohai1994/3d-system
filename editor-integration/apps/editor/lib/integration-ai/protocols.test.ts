@@ -186,3 +186,24 @@ test('thinking settings adapt to the exact provider and model without leaking op
     'THINKING_UNSUPPORTED',
   )
 })
+
+test('vision inputs use the image block required by each provider', () => {
+  const image = { mimeType: 'image/jpeg', data: '/9j/' }
+  for (const [protocol, marker] of [
+    ['openai-chat', 'image_url'],
+    ['anthropic', 'media_type'],
+    ['gemini', 'inlineData'],
+  ] as const) {
+    const wire = providerRequest(
+      { ...config, protocol },
+      'Read the reference',
+      [{ role: 'user', content: 'Count chairs' }],
+      false,
+      2048,
+      image,
+    )
+    expect(JSON.stringify(wire.body)).toContain(marker)
+    expect(JSON.stringify(wire.body)).toContain(image.data)
+    expect(JSON.stringify(wire.body)).toContain('Count chairs')
+  }
+})

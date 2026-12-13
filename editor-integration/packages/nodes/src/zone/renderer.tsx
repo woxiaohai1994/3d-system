@@ -9,6 +9,7 @@ import {
   type ZoneNode,
 } from '@pascal-app/core'
 import { useNodeEvents, useViewer, ZONE_LAYER } from '@pascal-app/viewer'
+import { localizedRoomName, useI18n } from '@pascal-app/editor/i18n'
 import { Html } from '@react-three/drei'
 import { useMemo, useRef } from 'react'
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type Group, Shape } from 'three'
@@ -114,6 +115,7 @@ const createWallGeometry = (polygon: Array<[number, number]>): BufferGeometry =>
 }
 
 export const ZoneRenderer = ({ node }: { node: ZoneNode }) => {
+  const { locale } = useI18n()
   const ref = useRef<Group>(null!)
 
   useRegistry(node.id, 'zone', ref)
@@ -254,7 +256,7 @@ export const ZoneRenderer = ({ node }: { node: ZoneNode }) => {
                   textAlign: 'center',
                 }}
               >
-                <span>{node.name}</span>
+                <span>{localizedRoomName(locale, node.name ?? '')}</span>
               </div>
               {unit && (
                 <div

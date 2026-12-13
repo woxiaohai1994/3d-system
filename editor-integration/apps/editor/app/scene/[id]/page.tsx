@@ -70,5 +70,5 @@ export default async function ScenePage({ params }: { params: Promise<{ id: stri
   }
 
   const { graph, ...meta } = scene
-  return <SceneLoader initialScene={graph} meta={meta} />
+  return <SceneLoader key={meta.id} initialScene={graph} meta={meta} />
 }

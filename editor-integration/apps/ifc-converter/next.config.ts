@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   transpilePackages: [
     'three',
     '@pascal-app/core',
+    '@pascal-app/editor',
     '@pascal-app/ifc-converter',
     '@pascal-app/nodes',
     '@pascal-app/viewer',

@@ -201,7 +201,7 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
       {
         keys: ['Right click'],
         action: 'Orbit camera',
-        note: 'Drag with the right mouse button.',
+        note: 'Right-drag from a surface to orbit around that point.',
       },
     ],
   },

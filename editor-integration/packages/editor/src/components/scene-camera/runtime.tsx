@@ -45,6 +45,7 @@ import { hideSceneCameraHelpers } from './camera-visibility'
 import { MotionPathDrawing } from './motion-path-drawing'
 import { beginMotionRenderFrame } from './motion-render-frame'
 import { CameraMotionRuntime } from './motion-runtime'
+import { MotionReferenceLayer } from './motion-reference-layer'
 import {
   cameraPoseAt,
   motionCameraFrame,
@@ -54,7 +55,6 @@ import {
 import { MotionViewportRuntime } from './motion-viewport-runtime'
 import { cameraPixels } from './pixels'
 import { CameraRigGizmo } from './rig-gizmo'
-import { RigViewfinderPass } from './rig-viewfinder-pass'
 import { useCameraStudio } from './store'
 import { viewfinderRenderRequest } from './viewfinder-state'
 import { registerViewportSource } from './viewport-source'
@@ -118,7 +118,6 @@ export function SceneCameraRuntime() {
     let bundle = bundles[0]!,
       camera = bundle.camera
     const target = new RenderTarget(1280, 720, { depthBuffer: false })
-    const rigOverlay = new RigViewfinderPass()
     const localFocus = new Vector3()
     const raycaster = new Raycaster()
     raycaster.layers.set(SCENE_LAYER)
@@ -209,10 +208,6 @@ export function SceneCameraRuntime() {
         node.id,
         apertureSamples === CAMERA_PREVIEW_APERTURE_SAMPLES,
       )
-      const overlay =
-        apertureSamples === CAMERA_PREVIEW_APERTURE_SAMPLES && node.rig?.native
-          ? rigOverlay.prepare(getCameraNode(time, cameraId)!, canvas, width, height)
-          : null
       target.setSize(width, height)
       bundle.scenePass.setOutputSize(width, height)
       const distance =
@@ -240,13 +235,12 @@ export function SceneCameraRuntime() {
           renderer.xr.enabled = previousXR
         })
         restore(temporarilyHideNodeTypes(['scan', 'guide', 'spawn']))
-        if (useSceneAnimation.getState().open) restore(hideSceneCameraHelpers(scene))
+        restore(hideSceneCameraHelpers(scene))
         restore(() => emitter.emit('thumbnail:after-capture', undefined))
         emitter.emit('thumbnail:before-capture', undefined)
         renderer.setRenderTarget(target)
         if (useSceneAnimation.getState().open) beginMotionRenderFrame(renderer)
         pipeline.render()
-        if (overlay) rigOverlay.render(renderer, scene, camera)
       })
       const pixels = await renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height)
       if (cancelled || !canPresent() || getCameraNode(time, cameraId)?.id !== node.id) return
@@ -268,7 +262,6 @@ export function SceneCameraRuntime() {
         canvas.height = height
       }
       context.putImageData(new ImageData(data, width, height), 0, 0)
-      if (overlay) await rigOverlay.present(renderer, canvas, node.id, camera, canPresent)
       if (
         !useCameraStudio.getState().ready ||
         useCameraStudio.getState().outputAspect !== width / height
@@ -435,7 +428,6 @@ export function SceneCameraRuntime() {
           scenePass.dispose()
         }
         target.dispose()
-        rigOverlay.dispose()
       }
       if (pending) void pending.then(dispose, dispose)
       else dispose()
@@ -445,6 +437,8 @@ export function SceneCameraRuntime() {
   useFrame(() => {
     const now = performance.now()
     const studio = useCameraStudio.getState()
+    if (studio.viewfinderReference && studio.canvas === studio.viewfinderCanvas && studio.viewfinderCollapsed)
+      return
     const interactive = false
     const fps = useSceneAnimation.getState().previewing ? animationData().fps : 24
     if (!interactive && now - lastFrame.current < 1000 / fps) return
@@ -455,6 +449,7 @@ export function SceneCameraRuntime() {
   return (
     <>
       <CameraMotionRuntime />
+      <MotionReferenceLayer />
       <CameraRigGizmo />
       <MotionPathDrawing />
       <MotionViewportRuntime />

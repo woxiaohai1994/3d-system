@@ -1,0 +1,8 @@
+.pascal-design-chat {
+ --dsh-composer-side-clearance: 0px; --dsw-alias-label-primary:var(--foreground); --dsw-alias-label-secondary:var(--muted-foreground);
+ --dsw-alias-button-primary-fill:var(--primary); --dsw-alias-label-primary-foreground:var(--primary-foreground);
+ --dsw-alias-button-primary-hover:var(--sidebar-primary); --dsw-specific-input-major:var(--card); --dsw-specific-bubble:var(--accent);
+ --dsw-alias-border-l3:var(--border); --dsw-radius-xl:12px; --dsw-radius-md:8px; --dsw-radius-sm:6px;
+ --dsw-alias-state-warn-primary:var(--foreground); --dsw-alias-state-warn-tertiary:var(--accent);
+ --dsw-alias-state-error-primary:var(--destructive); --dsw-alias-interactive-bg-hover:var(--muted);
+}

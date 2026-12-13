@@ -94,12 +94,14 @@ function collectiveCopy(object: Object3D) {
 }
 
 function visibleSource(object: Object3D, options: PanoramaSceneSnapshotOptions, layers: Layers) {
+  if (options.includeShadowOnly && object.name === 'roof-cutaway-walls') return false
   for (let ancestor: Object3D | null = object; ancestor; ancestor = ancestor.parent)
     if (!ancestor.visible) return false
   const reasons = getSceneHiddenReasons(object)
   if (
     reasons.includes('isolated') ||
-    (reasons.includes('shadow-only') && !options.includeShadowOnly)
+    (!options.includeShadowOnly &&
+      (reasons.includes('shadow-only') || reasons.includes('roof-cutaway')))
   )
     return false
   if (reasons.length) return (getSceneSourceLayerMask(object) & layers.mask) !== 0

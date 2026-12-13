@@ -1,0 +1,10 @@
+{
+  "name": "pascal-design-harness",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-sdk-client": "0.2.3-alpha.2",
+    "node": "24.22.3"
+  }
+}

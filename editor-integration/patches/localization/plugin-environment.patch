@@ -25,6 +25,15 @@
  ] as const
  type AtmosphereTab = 'sky' | 'weather' | 'advanced'
  
+@@ -109,7 +110,7 @@
+   icon: LucideIcon
+ }[]
+
+-function WeatherChoices({
++export function WeatherChoices({
+   label,
+   value,
+   choices,
 @@ -120,12 +121,14 @@
    choices: readonly { label: string; value: number; max: number }[]
    onChange: (value: number) => void
@@ -72,16 +81,23 @@
              </span>
            </span>
            <ChevronRight
-@@ -196,6 +201,8 @@
+@@ -195,7 +200,14 @@
+   )
  }
  
- export default function AtmosphereControls() {
+-export default function AtmosphereControls() {
++export type AtmosphereControlSlots = {
++  sky?: ReactNode
++  weather?: ReactNode
++}
++
++export default function AtmosphereControls({ sky, weather: weatherControls }: AtmosphereControlSlots) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
    const settings = useEnvironmentStore((state) => state.skySettings)
    const enabled = useEnvironmentStore((state) => state.skyEnabled)
    const playing = useEnvironmentStore((state) => state.skyPlaying)
-@@ -299,7 +306,7 @@
+@@ -299,7 +311,7 @@
    return (
      <div className="flex min-w-0 flex-col gap-4">
        <div
@@ -90,7 +106,7 @@
          aria-orientation="horizontal"
          className="grid min-w-0 grid-cols-3 gap-1.5"
          role="tablist"
-@@ -332,7 +339,7 @@
+@@ -332,7 +344,7 @@
                type="button"
              >
                <Icon aria-hidden size={14} strokeWidth={1.8} />
@@ -99,7 +115,7 @@
              </button>
            )
          })}
-@@ -349,18 +356,16 @@
+@@ -349,18 +361,16 @@
            className="flex min-w-0 flex-col gap-2"
            aria-labelledby={`${controlId}-status-heading`}
          >
@@ -121,7 +137,7 @@
                </span>
              </span>
              <input
-@@ -374,8 +379,8 @@
+@@ -374,17 +384,18 @@
            {!enabled ? (
              <p className={META_CLASS}>
                {precipitationActive
@@ -131,8 +147,10 @@
 +                : uiText("Pascal’s scene theme currently supplies the background.")}
              </p>
            ) : null}
++          {sky}
          </section>
-@@ -384,7 +389,7 @@
+
+         <fieldset
            className="flex min-w-0 flex-col gap-4 disabled:opacity-50"
            disabled={!skyAvailable}
          >
@@ -141,7 +159,7 @@
            <section className={SECTION_CLASS} aria-labelledby={`${controlId}-sun-heading`}>
              <div className="flex min-w-0 items-center justify-between gap-3">
                <div className="min-w-0">
-@@ -392,12 +397,10 @@
+@@ -392,12 +403,10 @@
                    id={`${controlId}-sun-heading`}
                    className="flex items-center gap-1.5 text-xs font-semibold"
                  >
@@ -156,7 +174,7 @@
                    </p>
                  ) : null}
                </div>
-@@ -411,12 +414,12 @@
+@@ -411,12 +420,12 @@
                    type="button"
                  >
                    {playing ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
@@ -171,7 +189,7 @@
                <select
                  className={SELECT_CLASS}
                  value={skyPresetId}
-@@ -427,12 +430,10 @@
+@@ -427,12 +436,10 @@
                    setEnabled(true)
                  }}
                >
@@ -186,7 +204,7 @@
                    </option>
                  ))}
                </select>
-@@ -446,21 +447,16 @@
+@@ -446,21 +453,16 @@
                  value={settings.timeOfDay}
                />
              ) : (
@@ -212,7 +230,7 @@
          ) : null}
        </div>
  
-@@ -474,11 +470,9 @@
+@@ -474,11 +476,9 @@
          <section className={SECTION_CLASS} aria-labelledby={`${controlId}-weather-heading`}>
            <div className="flex min-w-0 items-start justify-between gap-2">
              <div className="min-w-0">
@@ -226,7 +244,7 @@
                </p>
              </div>
              <button
-@@ -486,12 +480,11 @@
+@@ -486,12 +486,11 @@
                onClick={() => applyWeatherPreset(WEATHER_PRESETS[0])}
                type="button"
              >
@@ -241,7 +259,7 @@
              <div className="grid min-w-0 grid-cols-2 gap-2">
                {WEATHER_PRESETS.map((preset) => {
                  const Icon = WEATHER_PRESET_ICONS[preset.id]
-@@ -512,21 +505,19 @@
+@@ -512,21 +511,19 @@
                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-background/50">
                        <Icon aria-hidden size={16} strokeWidth={1.8} />
                      </span>
@@ -266,7 +284,7 @@
                onChange={(rain) => setWeather({ rain })}
                value={weather.rain}
              />
-@@ -534,14 +525,14 @@
+@@ -534,22 +531,23 @@
            {!mixedWeather && weather.snow > 0 ? (
              <WeatherChoices
                choices={PRECIPITATION_LEVELS}
@@ -283,7 +301,8 @@
              onChange={(wind) => setWeather({ wind })}
              value={weather.wind}
            />
-@@ -549,7 +540,7 @@
++          {weatherControls}
+
            {weather.storm ? (
              <div className="flex min-w-0 flex-col gap-1">
                <label className="flex min-h-9 min-w-0 items-center justify-between gap-3 text-xs">
@@ -292,7 +311,7 @@
                  <input
                    aria-describedby={`${controlId}-thunder-hint`}
                    checked={weather.thunderAudio && thunderConsented}
-@@ -581,19 +572,19 @@
+@@ -581,19 +579,19 @@
                  role="status"
                  aria-live="polite"
                >
@@ -316,7 +335,7 @@
                max={100}
                min={0}
                onChange={(value) => {
-@@ -609,7 +600,7 @@
+@@ -609,7 +607,7 @@
                value={weather.rain * 100}
              />
              <ParameterRange
@@ -325,7 +344,7 @@
                max={100}
                min={0}
                onChange={(value) => {
-@@ -625,7 +616,7 @@
+@@ -625,7 +623,7 @@
                value={weather.snow * 100}
              />
              <ParameterRange
@@ -334,7 +353,7 @@
                max={100}
                min={0}
                onChange={(value) => setWeather({ wind: value / 100 })}
-@@ -635,10 +626,8 @@
+@@ -635,10 +633,8 @@
  
              <label className="flex min-h-9 min-w-0 items-center justify-between gap-3 text-xs">
                <span className="min-w-0">
@@ -347,7 +366,7 @@
                </span>
                <input
                  checked={weather.storm}
-@@ -656,17 +645,11 @@
+@@ -656,17 +652,11 @@
                />
              </label>
  
@@ -368,7 +387,7 @@
            ) : null}
          </section>
        </div>
-@@ -678,25 +661,23 @@
+@@ -678,25 +668,23 @@
          id={`${controlId}-advanced-panel`}
          role="tabpanel"
        >
@@ -400,7 +419,7 @@
                <select
                  className={SELECT_CLASS}
                  value={settings.sunMode}
-@@ -713,13 +694,13 @@
+@@ -713,13 +701,13 @@
                    }
                  }}
                >
@@ -417,7 +436,7 @@
                  max={359}
                  min={0}
                  onChange={(northOffset) => setSettings({ northOffset })}
-@@ -730,7 +711,7 @@
+@@ -730,7 +718,7 @@
              ) : (
                <>
                  <ParameterRange
@@ -426,7 +445,7 @@
                    max={90}
                    min={-90}
                    onChange={(sunElevation) => setSettings({ sunElevation })}
-@@ -740,7 +721,7 @@
+@@ -740,7 +728,7 @@
                    value={settings.sunElevation}
                  />
                  <ParameterRange
@@ -435,7 +454,7 @@
                    max={359}
                    min={0}
                    onChange={(sunAzimuth) => setSettings({ sunAzimuth })}
-@@ -748,19 +729,19 @@
+@@ -748,19 +736,19 @@
                    unit="°"
                    value={settings.sunAzimuth}
                  />
@@ -459,7 +478,7 @@
                max={10}
                min={1}
                onChange={(turbidity) => setSettings({ turbidity })}
-@@ -770,7 +751,7 @@
+@@ -770,7 +758,7 @@
                value={settings.turbidity}
              />
              <ParameterRange
@@ -468,7 +487,7 @@
                max={2000}
                min={0}
                onChange={(fogStart) => setSettings({ fogStart })}
-@@ -779,7 +760,7 @@
+@@ -779,7 +767,7 @@
                value={settings.fogStart}
              />
              <ParameterRange
@@ -477,7 +496,7 @@
                max={5000}
                min={settings.fogStart + 20}
                onChange={(fogEnd) => setSettings({ fogEnd })}
-@@ -788,7 +769,7 @@
+@@ -788,7 +776,7 @@
                value={settings.fogEnd}
              />
              <ParameterRange
@@ -486,7 +505,7 @@
                max={3}
                min={-3}
                onChange={(exposureCompensation) => setSettings({ exposureCompensation })}
-@@ -800,13 +781,13 @@
+@@ -800,13 +788,13 @@
            </AdvancedDisclosure>
  
            <AdvancedDisclosure
@@ -503,7 +522,7 @@
                max={100}
                min={0}
                onChange={(value) => setSettings({ cloudCoverage: value / 100 })}
-@@ -814,7 +795,7 @@
+@@ -814,7 +802,7 @@
                value={settings.cloudCoverage * 100}
              />
              <label className="flex min-h-9 min-w-0 items-center justify-between gap-3 text-xs">
@@ -512,7 +531,7 @@
                <input
                  checked={motion}
                  className="h-4 w-4 shrink-0 accent-primary"
-@@ -823,7 +804,7 @@
+@@ -823,7 +811,7 @@
                />
              </label>
              <ParameterRange
@@ -521,7 +540,7 @@
                max={4}
                min={0.25}
                onChange={(cloudScale) => setSettings({ cloudScale })}
-@@ -833,7 +814,7 @@
+@@ -833,7 +821,7 @@
                value={settings.cloudScale}
              />
              <ParameterRange
@@ -530,7 +549,7 @@
                max={40}
                min={2}
                onChange={(value) => setSettings({ cloudSoftness: value / 100 })}
-@@ -841,7 +822,7 @@
+@@ -841,7 +829,7 @@
                value={settings.cloudSoftness * 100}
              />
              <ParameterRange
@@ -539,7 +558,7 @@
                max={40}
                min={0}
                onChange={(value) => setSettings({ cloudSpeed: value / 1000 })}
-@@ -852,13 +833,13 @@
+@@ -852,13 +840,13 @@
            </AdvancedDisclosure>
  
            <AdvancedDisclosure
@@ -556,7 +575,7 @@
                <select
                  className={SELECT_CLASS}
                  value={settings.provider}
-@@ -866,8 +847,8 @@
+@@ -866,8 +854,8 @@
                    setSettings({ provider: event.target.value as SkySettings['provider'] })
                  }
                >
@@ -567,7 +586,7 @@
                </select>
              </label>
              <details className="group/physical min-w-0 rounded-md border border-sidebar-border bg-sidebar/40">
-@@ -879,12 +860,8 @@
+@@ -879,12 +867,8 @@
                    strokeWidth={1.8}
                  />
                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -582,7 +601,7 @@
                  </span>
                  <ChevronRight
                    aria-hidden
-@@ -895,7 +872,7 @@
+@@ -895,7 +879,7 @@
                </summary>
                <div className="flex min-w-0 flex-col gap-3 border-t border-sidebar-border px-2.5 py-3">
                  <ParameterRange
@@ -591,7 +610,7 @@
                    max={2}
                    min={0}
                    onChange={(rayleigh) => setSettings({ rayleigh })}
-@@ -905,7 +882,7 @@
+@@ -905,7 +889,7 @@
                    value={settings.rayleigh}
                  />
                  <ParameterRange
@@ -600,7 +619,7 @@
                    max={0.02}
                    min={0}
                    onChange={(mie) => setSettings({ mie })}
-@@ -915,7 +892,7 @@
+@@ -915,7 +899,7 @@
                    value={settings.mie}
                  />
                  <ParameterRange
@@ -609,7 +628,7 @@
                    max={0.9}
                    min={0}
                    onChange={(mieG) => setSettings({ mieG })}
-@@ -925,7 +902,7 @@
+@@ -925,7 +909,7 @@
                    value={settings.mieG}
                  />
                  <ParameterRange
@@ -618,7 +637,7 @@
                    max={(0.03 * 180) / Math.PI}
                    min={(0.00465 * 180) / Math.PI}
                    onChange={(value) => setSettings({ sunRadius: (value * Math.PI) / 180 })}
-@@ -935,7 +912,7 @@
+@@ -935,7 +919,7 @@
                    value={(settings.sunRadius * 180) / Math.PI}
                  />
                  <ParameterRange
@@ -627,7 +646,7 @@
                    max={100}
                    min={1}
                    onChange={(sunRadiance) => setSettings({ sunRadiance })}
-@@ -946,42 +923,40 @@
+@@ -946,42 +930,40 @@
                </div>
              </details>
              <ParameterRange
@@ -684,7 +703,7 @@
            </AdvancedDisclosure>
  
            <button
-@@ -992,15 +967,11 @@
+@@ -992,15 +974,11 @@
              }}
              type="button"
            >
@@ -988,6 +1007,15 @@
  import { type AnyNode, type AnyNodeId, type SiteNode, useScene } from '@pascal-app/core'
  import { ActionButton, subscribeCameraPose, useEditor } from '@pascal-app/editor'
  import { useViewer } from '@pascal-app/viewer'
+@@ -28,7 +29,7 @@
+   Route,
+ } from 'lucide-react'
+ import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+-import AtmosphereControls from './atmosphere/controls'
++import AtmosphereControls, { type AtmosphereControlSlots } from './atmosphere/controls'
+ import { BrushColorPicker } from './brush-color-picker'
+ import { ParameterRange } from './parameter-range'
+ import EnvironmentSelector, {
 @@ -81,12 +82,14 @@
    onChange: (tab: 'pond' | 'river') => void
    children: ReactNode
@@ -1013,10 +1041,12 @@
            </button>
          ))}
        </div>
-@@ -142,6 +145,8 @@
+@@ -141,7 +144,9 @@
+   'smooth-height': 'Drag to smooth local grass height. Press Esc to stop.',
  }
  
- export default function EnvironmentPanel() {
+-export default function EnvironmentPanel() {
++export default function EnvironmentPanel({ atmosphere }: { atmosphere?: AtmosphereControlSlots }) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
    const environmentEnabled = useEnvironmentStore((state) => state.environmentEnabled)
@@ -1062,7 +1092,7 @@
          }
          active={waterTab === 'pond' ? pondActive : riverActive}
          available={siteAvailable}
-@@ -317,8 +322,7 @@
+@@ -317,11 +322,10 @@
      return (
        <DetailPanel
          tool="atmosphere"
@@ -1071,7 +1101,11 @@
 +        title={uiText("Sky & atmosphere")}
          onBack={() => setActiveSection(undefined)}
        >
-         <AtmosphereControls />
+-        <AtmosphereControls />
++        <AtmosphereControls {...atmosphere} />
+       </DetailPanel>
+     )
+   }
 @@ -329,8 +333,7 @@
      return (
        <DetailPanel

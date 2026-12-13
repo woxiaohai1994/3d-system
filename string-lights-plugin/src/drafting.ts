@@ -1,13 +1,20 @@
-import { MAX_SUPPORTS } from './schema'
 import { useLiveNodeOverrides } from '@pascal-app/core'
 import { commitLight, updateLight } from './commands'
-import { type LightSettings, type Vec3 } from './schema'
+import { ropeSag } from './quick-layout'
+import { type LightSettings, MAX_SUPPORTS, type Vec3 } from './schema'
 import { useLightDraft } from './store'
 
 export function endLightPath() {
   const { nodeId } = useLightDraft.getState()
   if (nodeId) useLiveNodeOverrides.getState().clear(nodeId)
-  useLightDraft.setState({ points: [], anchors: [], nodeId: null, error: '', feedback: null })
+  useLightDraft.setState({
+    quick: null,
+    points: [],
+    anchors: [],
+    nodeId: null,
+    error: '',
+    feedback: null,
+  })
 }
 
 export function appendLightPoint(point: Vec3, anchors: LightSettings['anchors'], levelId: string) {
@@ -20,6 +27,7 @@ export function appendLightPoint(point: Vec3, anchors: LightSettings['anchors'],
   if (points.length >= 2) {
     const input = {
       ...state.settings,
+      ...(state.quick && { sag: ropeSag(points, state.quick) }),
       mode: 'path',
       position: [0, 0, 0],
       rotation: [0, 0, 0],

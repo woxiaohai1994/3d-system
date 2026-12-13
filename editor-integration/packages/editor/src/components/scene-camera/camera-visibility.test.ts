@@ -42,6 +42,26 @@ function cameraFixture() {
   return { root, body, mesh, frustum }
 }
 
+test('pinned trajectories stay in the editing viewport and are hidden for camera output', () => {
+  const scene = new Scene()
+  const reference = new Group()
+  reference.userData = { cameraHelper: true, motionReference: true }
+  const helper = new Group()
+  helper.userData.cameraHelper = true
+  scene.add(reference, helper)
+
+  const restoreViewport = hideSceneCameraHelpers(scene, { keepMotionReferences: true })
+  expect(reference.visible).toBe(true)
+  expect(helper.visible).toBe(false)
+  const restoreOutput = hideSceneCameraHelpers(scene)
+  expect(reference.visible).toBe(false)
+  restoreOutput()
+  expect(reference.visible).toBe(true)
+  expect(helper.visible).toBe(false)
+  restoreViewport()
+  expect(helper.visible).toBe(true)
+})
+
 test('camera view clicks reach subjects through hidden camera helpers and restore on exit', () => {
   const scene = new Scene(),
     camera = cameraFixture(),

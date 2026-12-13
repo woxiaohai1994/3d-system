@@ -1,5 +1,8 @@
 const messages: Record<string, [string, string]> = {
   'viewport-key-saved': ['关键帧已记录', 'Keyframe saved'],
+  'recording-move-saved': ['移动轨迹已记录', 'Movement recorded'],
+  'recording-move-ground-item': ['录制支持同一楼层内的落地物品', 'Recording requires a floor-standing object on the same level'],
+  'recording-move-overlap': ['录制范围与已有轨迹重叠', 'Recording overlaps an existing path'],
   'invalid-time': ['时间无效：至少间隔一帧，范围 0–600 秒', 'Invalid time or range'],
   recalculated: [
     '已保留未修改片段；合并段按原路线拟合',

@@ -24,6 +24,7 @@ type CameraStudioState = {
   activeId: string | null
   viewfinderCanvas: HTMLCanvasElement | null
   viewfinderId: string | null
+  viewfinderReference: boolean
   viewfinderCollapsed: boolean
   canvas: HTMLCanvasElement | null
   runtime: CameraRuntime | null
@@ -43,6 +44,7 @@ export const useCameraStudio = create<CameraStudioState>(() => ({
   activeId: null,
   viewfinderCanvas: null,
   viewfinderId: null,
+  viewfinderReference: false,
   viewfinderCollapsed: false,
   canvas: null,
   runtime: null,

@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { expect, test, spyOn } from 'bun:test'
 import {
   LevelNode,
@@ -105,7 +106,9 @@ test('tree height attachment follows uniform geometry scaling in 2D/3D, previews
     useLiveNodeOverrides.getState().set(tree.id, { height: 8 })
     const preview = resolveLightPoints(stored, object, (id) => sceneRegistry.nodes.get(id))
     const effective = { ...baseline, [tree.id]: { ...tree, height: 8 } as never }
-    const plan = planLightContext(stored, (id) => effective[id]).points!(stored)
+    const plan = planLightContext(stored, (id) => effective[id as keyof typeof effective]).points!(
+      stored,
+    )
     preview.forEach((p, i) => {
       const expected = host.localToWorld(new Vector3(...local[i]!).multiplyScalar(8 / 5))
       expect(new Vector3(...p).distanceTo(expected)).toBeLessThan(1e-6)
@@ -121,14 +124,16 @@ test('tree height attachment follows uniform geometry scaling in 2D/3D, previews
     resolveLightPoints(stored, object, (id) => sceneRegistry.nodes.get(id)).forEach((p, i) => {
       expect(new Vector3(...p).distanceTo(new Vector3(...points[i]!))).toBeLessThan(1e-6)
     })
-    expect(useScene.getState().nodes[light.id]).toEqual(light)
+    expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light)
   } finally {
     globalThis.requestAnimationFrame = raf
     globalThis.cancelAnimationFrame = caf
     useLiveNodeOverrides.setState({ overrides })
     useScene.setState(saved)
     sceneRegistry.nodes.clear()
-    registry.forEach((v, k) => sceneRegistry.nodes.set(k, v))
+    registry.forEach((v, k) => {
+      sceneRegistry.nodes.set(k, v)
+    })
     restore()
   }
 })

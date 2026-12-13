@@ -20,6 +20,7 @@ import { cameraFocalLength } from './camera-math'
 import { hasMotionEdits } from './motion-edit-session'
 import { bindObjectMotionSampler, commitObjectPoint, selectMotionObject } from './motion-objects'
 import { bindMotionDrafts } from './motion-properties'
+import { useMotionReferences } from './motion-references'
 import { guardMotionScene, hasPendingSceneInteraction } from './motion-scene-guard'
 import {
   cameraPoseAt,
@@ -36,6 +37,7 @@ beforeAll(() => {
   globalThis.cancelAnimationFrame = () => {}
 })
 afterEach(() => {
+  useMotionReferences.setState({ pinnedIds: [], visible: true })
   endSceneAnimation(true)
   release()
   sceneRegistry.nodes.clear()
@@ -73,6 +75,23 @@ function setup(withKey = true) {
   useScene.temporal.getState().clear()
   return { camera, object, actor }
 }
+test('pinned paths let viewport-selected props move without writing an animation key', () => {
+  const { camera, object } = setup()
+  useMotionReferences.getState().togglePin(camera.id)
+  selectMotionObject(object.id, true)
+
+  useScene.getState().updateNode(object.id, { position: [2, 0, 1] })
+  const moved: typeof object = { ...object, position: [2, 0, 1] }
+  expect(useScene.getState().nodes[object.id]).toEqual(moved)
+  expect(objectTracks(animationData())).toHaveLength(0)
+  expect(hasMotionEdits()).toBe(false)
+
+  selectMotionObject(object.id)
+  useScene.getState().updateNode(object.id, { position: [3, 0, 1] })
+  expect(useScene.getState().nodes[object.id]).toEqual(moved)
+  expect(hasMotionEdits()).toBe(true)
+})
+
 test('manual properties preview before recording; names remain document metadata', () => {
   const { object } = setup()
   selectMotionObject(object.id)

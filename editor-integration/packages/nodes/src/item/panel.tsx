@@ -198,7 +198,8 @@ export default function ItemPanel() {
               handleUpdate({ scale: [v, v, v] })
             }}
             precision={2}
-            step={0.1}
+            scrubRow
+            step={0.01}
             value={Math.round(node.scale[0] * 100) / 100}
           />
         ) : (
@@ -216,7 +217,8 @@ export default function ItemPanel() {
                 handleUpdate({ scale: [Math.max(0.01, value), node.scale[1], node.scale[2]] })
               }
               precision={2}
-              step={0.1}
+              scrubRow
+              step={0.01}
               value={Math.round(node.scale[0] * 100) / 100}
             />
             <SliderControl
@@ -231,7 +233,8 @@ export default function ItemPanel() {
                 handleUpdate({ scale: [node.scale[0], Math.max(0.01, value), node.scale[2]] })
               }
               precision={2}
-              step={0.1}
+              scrubRow
+              step={0.01}
               value={Math.round(node.scale[1] * 100) / 100}
             />
             <SliderControl
@@ -247,7 +250,8 @@ export default function ItemPanel() {
                 handleUpdate({ scale: [node.scale[0], node.scale[1], Math.max(0.01, value)] })
               }
               precision={2}
-              step={0.1}
+              scrubRow
+              step={0.01}
               value={Math.round(node.scale[2] * 100) / 100}
             />
           </>

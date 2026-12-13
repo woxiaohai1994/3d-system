@@ -101,15 +101,42 @@ export function loadExternalPlugins(): Promise<void> {
 // Register the first-party example node plugin alongside any host-provided
 // discovery source instead of replacing it. Its Nature rail panel is host UI,
 // so it is registered separately from the core plugin manifest.
-extendPluginDiscovery(async () => [treesPlugin])
+const streetTrees = () => import('../components/backlot-trees')
+extendPluginDiscovery(async () => [
+  {
+    ...treesPlugin,
+    nodes: treesPlugin.nodes?.map((def) =>
+      def.kind !== 'trees:tree'
+        ? def
+        : {
+            ...def,
+            renderer: {
+              kind: 'parametric' as const,
+              module: async () => ({ default: (await streetTrees()).TreeProxy }),
+            },
+            system: { ...def.system, module: streetTrees },
+            bakeReplaceRenderer: {
+              module: async () => ({ default: (await streetTrees()).BakedTrees }),
+            },
+          },
+    ) as AnyNodeDefinition[],
+  },
+])
 extendPluginDiscovery(async () => [stringLightsPlugin])
 registerEditorHostPanel(stringLightsPanel)
 registerAIPlugin(stringLightsAI)
 registerViewerPresentation(stringLightsPreview)
 registerEditorHostPanel(treesHostPanel)
 extendPluginDiscovery(async () => [environmentPlugin])
-registerEditorHostPanel(environmentHostPanel)
+registerEditorHostPanel({
+  ...environmentHostPanel,
+  component: () => import('../components/environment-settings'),
+})
 registerViewerPresentation(environmentPresentation)
+registerViewerPresentation({
+  id: 'scene:solar-lighting',
+  component: () => import('../components/scene-lighting'),
+})
 extendPluginDiscovery(async () => [bonesPlugin])
 // Opt-in: Bones ships uninstalled — users enable it per scene from the
 // Plugins panel (engineering X-ray is a specialist view, not a default).

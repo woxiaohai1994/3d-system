@@ -10,10 +10,16 @@ export class SceneSaveSession {
     this.currentVersion = Math.max(this.currentVersion, version)
   }
 
-  observe(version: number, signature: string): 'old' | 'own' | 'remote' {
+  observe(
+    version: number,
+    signature: string,
+    dirty = false,
+  ): 'old' | 'own' | 'remote' | 'conflict' {
     if (version <= this.currentVersion) return 'old'
+    const own = [...this.pending.values()].includes(signature)
+    if (dirty && !own) return 'conflict'
     this.acknowledge(version)
-    return [...this.pending.values()].includes(signature) ? 'own' : 'remote'
+    return own ? 'own' : 'remote'
   }
 
   async save<T>(signature: string, write: (version: number) => Promise<T>): Promise<T> {

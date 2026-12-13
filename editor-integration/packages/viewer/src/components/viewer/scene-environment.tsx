@@ -1,6 +1,6 @@
 'use client'
 
-import { useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three/webgpu'
 import { getSceneTheme } from '../../lib/scene-themes'
@@ -69,7 +69,9 @@ function buildGradientSky(): THREE.DataTexture {
 export function SceneEnvironment() {
   const scene = useThree((state) => state.scene)
   const texture = useMemo(buildGradientSky, [])
-  const appearance = useViewer((state) => getSceneTheme(state.sceneTheme).appearance)
+  const appearance = useViewer(
+    (state) => getSceneTheme(state.lightingTheme ?? state.sceneTheme).appearance,
+  )
   const atmosphere = useSceneAtmosphere()
   const atmosphereRef = useRef(atmosphere)
   atmosphereRef.current = atmosphere
@@ -87,13 +89,19 @@ export function SceneEnvironment() {
     }
   }, [scene, texture])
 
-  useEffect(() => {
+  const initialized = useRef(false)
+  useFrame((_, delta) => {
     // An atmosphere owns environmentIntensity while its environmentNode is
     // active. The gradient remains installed as the fallback texture and takes
     // over immediately when the atmosphere restores scene ownership.
     if (atmosphere) return
-    scene.environmentIntensity = appearance === 'dark' ? ENV_INTENSITY_DARK : ENV_INTENSITY
-  }, [appearance, atmosphere, scene])
+    const target = appearance === 'dark' ? ENV_INTENSITY_DARK : ENV_INTENSITY
+    const fade = initialized.current && useViewer.getState().lightingTheme != null
+    scene.environmentIntensity = fade
+      ? THREE.MathUtils.damp(scene.environmentIntensity, target, 3, Math.min(delta, 0.07))
+      : target
+    initialized.current = true
+  }, -1)
 
   return null
 }

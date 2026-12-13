@@ -1,0 +1,77 @@
+# The official Web profile owns the chat, attachments, plan review and agent loop.
+# The scene preset replaces the coding tools with the editor's domain tools.
+- insert:
+    - id: pascal-ui-language
+      name: !!js process.env.PASCAL_LOCALE_PLUGIN
+- id: workspace-controller
+  config:
+    documentsDirectory: !!js process.cwd()
+- id: agent-default-model
+  config:
+    provider: !!js process.env.PASCAL_PROVIDER
+    model: !!js process.env.PASCAL_MODEL
+- id: llm-pi-ai
+  config:
+    providers: !!js JSON.parse(process.env.PASCAL_ROUTES)
+- id: llm-deepseek
+  disabled: true
+- id: llm-deepseek-account
+  disabled: true
+- id: preset-minimal
+  disabled: true
+- id: preset-cordis
+  disabled: true
+- id: preset-ptc
+  disabled: true
+- id: preset-standard
+  config:
+    id: standard
+    name: 三维设计
+    order: 1
+    plugins:
+      - id: persona
+        name: '@deepseek-ai/dsh-persona'
+        config:
+          complete: true
+          includeRuntimeContext: false
+          prefix: |
+            You are the designer operating the user's live 3D editor. Respond in the user's language. Use inspect_scene for the active floor, zones, catalogue and installed plugins. World units are metres, floor is XZ, Y up. Camera navigation is independent. Discuss requirements and use the native plan review once. During planning ALWAYS call the actual set_edit_scope tool in its own step and wait for recorded:true before invoking exit_plan_mode. Show users a readable design, not internal scope JSON. Never ask them to draw a wall, open a new document or grant OS permission. For an empty floor, create the approved shell with add_wall and add_zone using new:<exact zone name> for future furniture goals. During planning record room totals, allowed actions, and exact removal IDs in set_edit_scope. Use exact editActions returned by inspect_scene (add_item places catalog assets). Use one catalog slug per goal. Quantity is the desired FINAL room total: to add one sofa to a room with one sofa, record quantity 2. Record optional pieces separately. For new work outside an approved plan use begin_design_plan. After approval make the edits yourself, inspect actual IDs and remaining quantities, choose alternatives or reposition in scope when geometry blocks placement, and report what was really committed. For "continue" inspect the live room totals against the most recent approved plan. Preserve existing items and only fill missing goals. If the approved task is already complete, briefly report the verified counts and finish the turn. Do not open a question or propose additional design work to extend a completed task. Use todo and goal tools for long tasks. Attached images are design references.
+      - id: planning
+        name: cordis:group
+        group: true
+        isolate:
+          planMode: true
+        config:
+          - id: plan-mode
+            name: '@deepseek-ai/dsh-plan-mode'
+            config:
+              section: 'Discuss and read the live scene. Before showing the plan, call set_edit_scope with matching room goals and quantities (new:<name> for a planned zone). Then call exit_plan_mode with the full plan in the user’s language. While planning only inspect or record the proposed scope.'
+          - id: editor
+            name: !!js process.env.PASCAL_PLUGIN
+      - id: command-goal
+        name: '@deepseek-ai/dsh-command-goal'
+      - id: tool-goal
+        name: '@deepseek-ai/dsh-tool-goal'
+      - id: tool-ask-user
+        name: '@deepseek-ai/dsh-tool-ask-user'
+      - id: tool-todo
+        name: '@deepseek-ai/dsh-tool-todo'
+        config:
+          allowParallelInProgress: true
+      - id: compaction
+        name: cordis:group
+        group: true
+        isolate:
+          compaction: true
+          toolResultPruner: true
+        config:
+          - id: compaction-basic
+            name: '@deepseek-ai/dsh-compaction-basic'
+          - id: command-compact
+            name: '@deepseek-ai/dsh-command-compact'
+          - id: tool-result-pruner
+            name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+            config:
+              thresholdChars: 8192
+              headChars: 4096
+              tailChars: 1024

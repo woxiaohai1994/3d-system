@@ -1,5 +1,7 @@
 'use client'
 
+import { useI18n } from '@pascal-app/editor/i18n'
+import { useConverterText } from '../lib/use-converter-text'
 import { convertIfcToPascal, type PascalSceneGraph } from '@pascal-app/ifc-converter'
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -32,6 +34,8 @@ function meta(node: { metadata?: unknown } | null | undefined): ConverterMetadat
 }
 
 export default function IfcConverter() {
+  const tr = useConverterText()
+  const { locale } = useI18n()
   const [pascalData, setPascalData] = useState<PascalSceneGraph | null>(null)
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -90,11 +94,17 @@ export default function IfcConverter() {
       if (['site', 'building', 'level'].includes(node.type)) continue
       const m = meta(node)
       let match: string | null = null
-      if (node.name?.toLowerCase().includes(q)) match = `Name: ${node.name}`
-      else if (node.type.includes(q)) match = `Type: ${node.type}`
+      if (node.name?.toLowerCase().includes(q)) match = `${tr('Name')}: ${node.name}`
+      else if (
+        node.type.includes(q) ||
+        tr(node.type.charAt(0).toUpperCase() + node.type.slice(1))
+          .toLowerCase()
+          .includes(q)
+      )
+        match = `${tr('Type')}: ${tr(node.type.charAt(0).toUpperCase() + node.type.slice(1))}`
       else if (m.ifcType?.toLowerCase().includes(q)) match = `IFC: ${m.ifcType}`
-      else if (m.typeName?.toLowerCase().includes(q)) match = `Type: ${m.typeName}`
-      else if (m.material?.toLowerCase().includes(q)) match = `Material: ${m.material}`
+      else if (m.typeName?.toLowerCase().includes(q)) match = `${tr('Type')}: ${m.typeName}`
+      else if (m.material?.toLowerCase().includes(q)) match = `${tr('Material')}: ${m.material}`
       else if (m.globalId?.toLowerCase().includes(q)) match = `ID: ${m.globalId}`
       else if (m.properties) {
         for (const [psetName, props] of Object.entries(m.properties) as [string, any][]) {
@@ -113,7 +123,7 @@ export default function IfcConverter() {
       }
     }
     return results
-  }, [pascalData, searchQuery])
+  }, [pascalData, searchQuery, tr])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount to load the initial file from the URL.
   useEffect(() => {
@@ -289,15 +299,17 @@ export default function IfcConverter() {
             />
           </svg>
           <span className="text-sm text-gray-600">
-            Drop an IFC file here or{' '}
-            <span className="text-blue-600 font-medium">browse to upload</span>
+            {tr('Drop an IFC file here or')}{' '}
+            <span className="text-blue-600 font-medium">{tr('browse to upload')}</span>
           </span>
         </label>
       </div>
 
       {/* Example IFC files — 2 rows x 5 cards */}
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">Examples</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">
+          {tr('Examples')}
+        </p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {availableTestFiles().map((file) => (
             <button
@@ -315,14 +327,14 @@ export default function IfcConverter() {
                   selectedFile === file.name ? 'text-blue-700' : 'text-gray-900'
                 }`}
               >
-                {file.label}
+                {tr(file.label)}
               </p>
               <p className="text-xs text-gray-400 mt-0.5">{file.detail}</p>
-              <p className="text-xs text-gray-500 mt-1">{file.description}</p>
+              <p className="text-xs text-gray-500 mt-1">{tr(file.description)}</p>
               {file.warning && (
                 <p className="mt-1.5 flex items-start gap-1 text-[11px] leading-snug text-amber-700">
                   <span aria-hidden>⚠️</span>
-                  <span>{file.warning}</span>
+                  <span>{tr(file.warning)}</span>
                 </p>
               )}
             </button>
@@ -333,7 +345,19 @@ export default function IfcConverter() {
       {/* Error */}
       {status === 'error' && error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm">
-          <span className="font-medium">Error:</span> {error}
+          {locale === 'zh-CN' && tr(error) === error && /[a-z]/i.test(error) ? (
+            <>
+              <span className="font-medium">{tr('Conversion failed')}</span>
+              <details className="mt-1">
+                <summary>{tr('Raw diagnostic details')}</summary>
+                <code className="break-words">{error}</code>
+              </details>
+            </>
+          ) : (
+            <>
+              <span className="font-medium">{tr('Error:')}</span> {tr(error)}
+            </>
+          )}
         </div>
       )}
 
@@ -347,10 +371,10 @@ export default function IfcConverter() {
                 <div className="flex min-w-0 flex-wrap items-center gap-3">
                   <h2 className="break-all text-lg font-semibold text-gray-900">{fileName}</h2>
                   <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">
-                    {Object.keys(pascalData.nodes).length} nodes
+                    {Object.keys(pascalData.nodes).length} {tr('nodes')}
                   </span>
                   <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded">
-                    {new Set(Object.values(pascalData.nodes).map((n) => n.type)).size} types
+                    {new Set(Object.values(pascalData.nodes).map((n) => n.type)).size} {tr('types')}
                   </span>
                 </div>
 
@@ -359,13 +383,13 @@ export default function IfcConverter() {
                     onClick={downloadIfc}
                     className="px-3 py-1.5 text-sm font-medium bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 hover:border-gray-400 transition-colors"
                   >
-                    Download IFC
+                    {tr('Download IFC')}
                   </button>
                   <button
                     onClick={downloadPascalJson}
                     className="px-3 py-1.5 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                   >
-                    Download Pascal JSON
+                    {tr('Download Pascal JSON')}
                   </button>
                   {status === 'ready' && !showJson && (
                     <button
@@ -373,7 +397,7 @@ export default function IfcConverter() {
                       className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-50"
                       type="button"
                     >
-                      Preview JSON
+                      {tr('Preview JSON')}
                     </button>
                   )}
                 </div>
@@ -383,13 +407,13 @@ export default function IfcConverter() {
               {elementTypes.length > 1 && (
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-                    Types
+                    {tr('Types')}
                   </span>
                   <button
                     onClick={() => setVisibleTypes(new Set(elementTypes))}
                     className="text-xs px-2 py-0.5 rounded border border-gray-300 text-gray-500 hover:bg-gray-100"
                   >
-                    All
+                    {tr('All')}
                   </button>
                   {elementTypes.map((t) => {
                     const active = visibleTypes.has(t)
@@ -408,8 +432,9 @@ export default function IfcConverter() {
                             : 'bg-white text-gray-400 border-gray-300 hover:border-gray-400'
                         }`}
                       >
-                        {typeCounts[t]} {t}
-                        {(typeCounts[t] ?? 0) > 1 ? 's' : ''}
+                        {typeCounts[t]}{' '}
+                        {locale === 'en' ? t : tr(t.charAt(0).toUpperCase() + t.slice(1))}
+                        {locale === 'en' && (typeCounts[t] ?? 0) > 1 ? 's' : ''}
                       </button>
                     )
                   })}
@@ -420,19 +445,19 @@ export default function IfcConverter() {
               {levels.length > 1 && (
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-                    Levels
+                    {tr('Levels')}
                   </span>
                   <button
                     onClick={() => setVisibleLevels(new Set(levels.map((l) => l.id)))}
                     className="text-xs px-2 py-0.5 rounded border border-gray-300 text-gray-500 hover:bg-gray-100"
                   >
-                    All
+                    {tr('All')}
                   </button>
                   <button
                     onClick={() => setVisibleLevels(new Set())}
                     className="text-xs px-2 py-0.5 rounded border border-gray-300 text-gray-500 hover:bg-gray-100"
                   >
-                    None
+                    {tr('None')}
                   </button>
                   {levels.map((level) => {
                     const active = visibleLevels.has(level.id)
@@ -462,7 +487,7 @@ export default function IfcConverter() {
               <div className="relative">
                 <input
                   type="text"
-                  placeholder="Search elements by name, type, material, property..."
+                  placeholder={tr('Search elements by name, type, material, property...')}
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value)
@@ -486,7 +511,9 @@ export default function IfcConverter() {
                 {searchOpen && searchQuery.trim() && (
                   <div className="absolute z-10 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
                     {searchResults.length === 0 ? (
-                      <div className="px-3 py-4 text-sm text-gray-400 text-center">No results</div>
+                      <div className="px-3 py-4 text-sm text-gray-400 text-center">
+                        {tr('No results')}
+                      </div>
                     ) : (
                       searchResults.map((r) => (
                         <button
@@ -501,7 +528,7 @@ export default function IfcConverter() {
                         >
                           <div className="flex items-center gap-2">
                             <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 shrink-0">
-                              {r.type}
+                              {tr(r.type.charAt(0).toUpperCase() + r.type.slice(1))}
                             </span>
                             <span className="text-sm text-gray-900 truncate">{r.name}</span>
                           </div>
@@ -511,7 +538,7 @@ export default function IfcConverter() {
                     )}
                     {searchResults.length >= 50 && (
                       <div className="px-3 py-2 text-xs text-gray-400 text-center">
-                        Showing first 50 results
+                        {tr('Showing first 50 results')}
                       </div>
                     )}
                   </div>
@@ -528,12 +555,12 @@ export default function IfcConverter() {
                 <div className="absolute inset-0 z-10 bg-white/80 backdrop-blur-sm rounded-lg flex flex-col items-center justify-center gap-3">
                   <div className="animate-spin rounded-full h-8 w-8 border-2 border-gray-200 border-t-blue-600"></div>
                   <p className="font-medium text-gray-900 text-sm">
-                    {status === 'loading' ? 'Loading file...' : 'Converting to Pascal'}
+                    {tr(status === 'loading' ? 'Loading file...' : 'Converting to Pascal')}
                   </p>
                   {status === 'converting' && (
                     <div className="w-48 space-y-1">
                       <div className="flex justify-between text-xs">
-                        <span className="text-gray-500">{conversionMessage}</span>
+                        <span className="text-gray-500">{tr(conversionMessage)}</span>
                         <span className="text-blue-600 font-medium">{conversionProgress}%</span>
                       </div>
                       <div className="w-full bg-gray-200 rounded-full h-1.5">
@@ -551,9 +578,11 @@ export default function IfcConverter() {
               )}
               {!pascalData && <div className="w-full h-[600px] bg-gray-900 rounded-lg" />}
               <details className="mt-2 text-xs text-gray-600">
-                <summary className="cursor-pointer">Navigation help</summary>
+                <summary className="cursor-pointer">{tr('Navigation help')}</summary>
                 <p className="pt-2">
-                  Orbit (left drag) · Pan (right drag) · Zoom (scroll) · Click an element to inspect
+                  {tr(
+                    'Orbit (left drag) · Pan (right drag) · Zoom (scroll) · Click an element to inspect',
+                  )}
                 </p>
               </details>
             </div>
@@ -577,7 +606,7 @@ export default function IfcConverter() {
                     <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-2 sticky top-4">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-gray-900">
-                          {node.name ?? node.type}
+                          {node.name ?? tr(node.type.charAt(0).toUpperCase() + node.type.slice(1))}
                         </h3>
                         <button
                           onClick={() => setSelectedNodeId(null)}
@@ -588,16 +617,19 @@ export default function IfcConverter() {
                       </div>
 
                       <div className="space-y-1 pb-2 border-b border-gray-100">
-                        <Row k="Type" v={node.type} />
-                        {meta.typeName && <Row k="Type Name" v={meta.typeName} />}
-                        {meta.ifcType && <Row k="IFC Type" v={meta.ifcType} />}
-                        {meta.globalId && <Row k="Global ID" v={meta.globalId} />}
+                        <Row
+                          k={tr('Type')}
+                          v={tr(node.type.charAt(0).toUpperCase() + node.type.slice(1))}
+                        />
+                        {meta.typeName && <Row k={tr('Type Name')} v={meta.typeName} />}
+                        {meta.ifcType && <Row k={tr('IFC Type')} v={meta.ifcType} />}
+                        {meta.globalId && <Row k={tr('Global ID')} v={meta.globalId} />}
                         {meta.expressID != null && (
-                          <Row k="Express ID" v={String(meta.expressID)} />
+                          <Row k={tr('Express ID')} v={String(meta.expressID)} />
                         )}
                         {meta.levelId && (
                           <Row
-                            k="Level"
+                            k={tr('Level')}
                             v={pascalData!.nodes[meta.levelId]?.name ?? meta.levelId}
                           />
                         )}
@@ -611,49 +643,53 @@ export default function IfcConverter() {
                         node.polygon) && (
                         <div className="space-y-1 pb-2 border-b border-gray-100">
                           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                            Geometry
+                            {tr('Geometry')}
                           </p>
                           {node.start && (
                             <Row
-                              k="Start"
+                              k={tr('Start')}
                               v={`[${node.start.map((v: number) => v.toFixed(2)).join(', ')}]`}
                             />
                           )}
                           {node.end && (
                             <Row
-                              k="End"
+                              k={tr('End')}
                               v={`[${node.end.map((v: number) => v.toFixed(2)).join(', ')}]`}
                             />
                           )}
                           {node.thickness != null && (
-                            <Row k="Thickness" v={`${node.thickness.toFixed(3)} m`} />
+                            <Row k={tr('Thickness')} v={`${node.thickness.toFixed(3)} m`} />
                           )}
                           {node.height != null && (
-                            <Row k="Height" v={`${node.height.toFixed(3)} m`} />
+                            <Row k={tr('Height')} v={`${node.height.toFixed(3)} m`} />
                           )}
-                          {node.width != null && <Row k="Width" v={`${node.width.toFixed(3)} m`} />}
+                          {node.width != null && (
+                            <Row k={tr('Width')} v={`${node.width.toFixed(3)} m`} />
+                          )}
                           {node.position != null && node.type !== 'wall' && (
                             <Row
-                              k="Position"
+                              k={tr('Position')}
                               v={`[${node.position.map((v: number) => v.toFixed(2)).join(', ')}]`}
                             />
                           )}
                           {node.elevation != null && (
-                            <Row k="Elevation" v={`${node.elevation.toFixed(3)} m`} />
+                            <Row k={tr('Elevation')} v={`${node.elevation.toFixed(3)} m`} />
                           )}
                           {node.sillHeight != null && (
-                            <Row k="Sill Height" v={`${node.sillHeight.toFixed(3)} m`} />
+                            <Row k={tr('Sill Height')} v={`${node.sillHeight.toFixed(3)} m`} />
                           )}
-                          {node.polygon && <Row k="Polygon" v={`${node.polygon.length} points`} />}
+                          {node.polygon && (
+                            <Row k={tr('Polygon')} v={`${node.polygon.length} ${tr('points')}`} />
+                          )}
                         </div>
                       )}
 
                       {(meta.material || meta.materialLayers) && (
                         <div className="space-y-1 pb-2 border-b border-gray-100">
                           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                            Material
+                            {tr('Material')}
                           </p>
-                          {meta.material && <Row k="Name" v={meta.material} />}
+                          {meta.material && <Row k={tr('Name')} v={meta.material} />}
                           {meta.materialLayers?.map((l: any, i: number) => (
                             <Row
                               key={i}
@@ -694,7 +730,7 @@ export default function IfcConverter() {
               <button
                 onClick={copyJsonToClipboard}
                 className="text-gray-400 hover:text-white transition-colors p-1 hover:bg-gray-800 rounded"
-                title="Copy to clipboard"
+                title={tr('Copy to clipboard')}
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path
@@ -706,7 +742,7 @@ export default function IfcConverter() {
                 </svg>
               </button>
               <button
-                aria-label="Close JSON preview"
+                aria-label={tr('Close JSON preview')}
                 onClick={() => setShowJson(false)}
                 className="text-gray-400 hover:text-white transition-colors p-1 hover:bg-gray-800 rounded"
               >

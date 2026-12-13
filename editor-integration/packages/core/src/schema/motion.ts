@@ -62,6 +62,8 @@ export const MotionSegment = z.object({
   center: MotionTarget.nullable().default(null),
   direction: z.enum(['left', 'right']).default('right'),
   transition: z.number().finite().min(0.05).max(0.45).default(0.2),
+  followGround: z.boolean().optional(),
+  maxStepHeight: z.number().finite().min(0).optional(),
 })
 export type MotionSegment = z.infer<typeof MotionSegment>
 

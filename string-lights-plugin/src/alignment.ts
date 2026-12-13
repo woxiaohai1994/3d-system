@@ -26,8 +26,13 @@ export const lightAlignmentFootprint: AlignmentFootprintConfig = (input, nodes) 
     maxX = Math.max(maxX, p.x + radius)
     maxZ = Math.max(maxZ, p.z + radius)
   }
-  if (node.cableVisible) layout.cable.forEach((p) => include(p, node.cableRadius))
-  layout.bulbs.forEach((bulb) => include(bulb.position, node.bulbSize / 2))
+  if (node.cableVisible)
+    layout.cable.forEach((p) => {
+      include(p, node.cableRadius)
+    })
+  layout.bulbs.forEach((bulb) => {
+    include(bulb.position, node.bulbSize / 2)
+  })
   if (!Number.isFinite(minX)) include([0, 0, 0], 0)
   return { shape: 'aabb', minX, minZ, maxX, maxZ }
 }

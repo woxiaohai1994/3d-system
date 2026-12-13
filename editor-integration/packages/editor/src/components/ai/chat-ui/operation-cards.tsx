@@ -76,6 +76,11 @@ export function OperationSummary({
                   ? ` · ${op.nodeName}`
                   : ''}
             </span>
+            {op.status === 'invalid' && 'errorReason' in op && op.errorReason && (
+              <span className="text-xs text-destructive" title={op.errorReason}>
+                {op.errorReason}
+              </span>
+            )}
             {op.status === 'adjusted' && (
               <span
                 className="shrink-0 cursor-help text-[9px] text-yellow-400"

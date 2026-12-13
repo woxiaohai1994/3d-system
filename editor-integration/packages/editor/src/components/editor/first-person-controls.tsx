@@ -15,7 +15,6 @@ import {
   getElevatorShaftDepth,
   getElevatorShaftWallThickness,
   getElevatorShaftWidth,
-  getLevelDisplayName,
   getLevelElevations,
   getResolvedElevatorDoorStyle,
   openElevatorDoor,
@@ -63,7 +62,9 @@ import {
   Vector3,
 } from 'three'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
-import { useI18n } from '../../i18n'
+import { getLocale, localizedRoomName, useI18n } from '../../i18n'
+import { translateLabel } from '../../i18n/messages'
+import { localizedLevelName } from '../../i18n/level-name'
 import '../../three-types'
 import {
   closeDoorOpenState,
@@ -333,8 +334,8 @@ function resolveFirstPersonHudLabels(worldPoint: Vector3) {
     )
 
     return {
-      floorLabel: getLevelDisplayName(activeLevel),
-      zoneLabel: zone?.type === 'zone' ? zone.name : null,
+      floorLabel: localizedLevelName(getLocale(), activeLevel),
+      zoneLabel: zone?.type === 'zone' ? localizedRoomName(getLocale(), zone.name ?? '') : null,
     }
   }
 
@@ -342,11 +343,12 @@ function resolveFirstPersonHudLabels(worldPoint: Vector3) {
 }
 
 function resolveHudInteract(target: FirstPersonInteractableTarget | null): WalkthroughInteract {
+  const text = (value: string) => translateLabel(getLocale(), value)
   if (!target) return null
   if (target.type === 'elevator') {
     return {
-      label: target.action === 'open-door' ? 'door button' : 'elevator button',
-      verb: 'press',
+      label: text(target.action === 'open-door' ? 'door button' : 'elevator button'),
+      verb: text('press'),
     }
   }
 
@@ -354,14 +356,14 @@ function resolveHudInteract(target: FirstPersonInteractableTarget | null): Walkt
   if (target.type === 'window') {
     if (node?.type !== 'window') return null
     const isOpen = getDisplayedWindowValue(target.id, node.operationState) > 0
-    return { label: node.name || 'window', verb: isOpen ? 'close' : 'open' }
+    return { label: node.name || text('window'), verb: text(isOpen ? 'close' : 'open') }
   }
 
   if (node?.type !== 'door') return null
   const isOpen = isOperationDoorType(node.doorType)
     ? getDisplayedDoorValue(target.id, 'operationState', node.operationState) > 0
     : getDisplayedDoorValue(target.id, 'swingAngle', node.swingAngle) > 0
-  return { label: node.name || 'door', verb: isOpen ? 'close' : 'open' }
+  return { label: node.name || text('door'), verb: text(isOpen ? 'close' : 'open') }
 }
 
 function resolveElevatorButtonTarget(object: Object3D): ElevatorButtonTarget | null {

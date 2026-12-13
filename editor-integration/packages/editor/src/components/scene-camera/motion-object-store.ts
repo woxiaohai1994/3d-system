@@ -4,4 +4,5 @@ import { create } from 'zustand'
 export const useObjectMotion = create<{
   nodeId: string | null
   draft: TransformPose | null
-}>(() => ({ nodeId: null, draft: null }))
+  fromViewport: boolean
+}>(() => ({ nodeId: null, draft: null, fromViewport: false }))

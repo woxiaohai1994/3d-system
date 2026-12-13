@@ -38,7 +38,7 @@ export type InteractionScope =
       driver: 'move-tool' | 'registry-tool'
     }
   // Moving an existing node.
-  | { kind: 'moving'; node: AnyNode; nodeId: string; nodeType: string; view: InteractionView }
+  | { kind: 'moving'; copying?: boolean; node: AnyNode; nodeId: string; nodeType: string; view: InteractionView }
   // Dragging a resize/translate/rotate handle of a selected node.
   | { kind: 'handle-drag'; nodeId: string; handle: string }
   // Editing the internal topology of one block. This scope remains

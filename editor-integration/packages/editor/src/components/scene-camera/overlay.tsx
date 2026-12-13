@@ -26,7 +26,6 @@ import { QuickCameraLens } from './quick-lens'
 import { RigAimControls } from './rig-aim-controls'
 import { RigFrame } from './rig-frame'
 import { CameraRigToolbar } from './rig-toolbar'
-import { RigViewfinderOverlay } from './rig-viewfinder-overlay'
 import { useCameraStudio } from './store'
 import { useFloatingCameraPanel } from './use-floating-camera-panel'
 import { ViewfinderHelpDisclosure } from './viewfinder-help'
@@ -342,12 +341,7 @@ function SceneCameraPhotoOverlay({ projectId }: { projectId?: string | null }) {
                   {studio.error ? t('Camera preview failed') : t('Preparing camera')}
                 </div>
               )}
-              {camera.rig && (
-                <>
-                  <RigViewfinderOverlay node={camera} />
-                  <RigFrame node={camera} aspect={sceneCameraAspect(camera)} />
-                </>
-              )}
+              {camera.rig && <RigFrame node={camera} aspect={sceneCameraAspect(camera)} />}
               {studio.pickingFocus && (
                 <button
                   type="button"

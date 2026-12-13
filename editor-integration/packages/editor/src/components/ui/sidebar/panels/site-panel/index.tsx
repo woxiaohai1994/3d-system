@@ -5,7 +5,6 @@ import {
   DEFAULT_LEVEL_HEIGHT,
   emitter,
   type GuideNode,
-  getDefaultLevelName,
   LevelNode,
   type ScanNode,
   type SiteNode,
@@ -39,6 +38,7 @@ import {
   PopoverTrigger,
 } from './../../../../../components/ui/primitives/popover'
 import { useI18n } from '../../../../../i18n'
+import { localizedLevelName } from '../../../../../i18n/level-name'
 import { editorHostTreeChildrenRegistry } from './../../../../../lib/host-tree-children'
 import {
   buildLevelDuplicateCreateOps,
@@ -738,7 +738,7 @@ const LevelItem = memo(function LevelItem({
   onUploadAsset?: (projectId: string, levelId: string, file: File, type: 'scan' | 'guide') => void
   onDeleteAsset?: (projectId: string, url: string) => void
 }) {
-  const { t: uiText } = useI18n()
+  const { t: uiText, locale } = useI18n()
 
   const [cameraPopoverOpen, setCameraPopoverOpen] = useState(false)
   const [duplicateDialogOpen, setDuplicateDialogOpen] = useState(false)
@@ -861,7 +861,7 @@ const LevelItem = memo(function LevelItem({
             src="/icons/level.webp"
           />
           <InlineRenameInput
-            defaultName={getDefaultLevelName(level.level)}
+            defaultName={localizedLevelName(locale, { level: level.level })}
             isEditing={isEditing}
             nodeId={level.id}
             onStartEditing={() => setIsEditing(true)}

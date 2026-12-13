@@ -501,6 +501,8 @@ export type FloorplanGeometry =
       center: FloorplanPoint
       width: number
       height: number
+      /** Map the non-transparent pixels of a plan sprite to the physical footprint. */
+      fitVisiblePixels?: boolean
       rotation?: number
       preserveAspectRatio?: string
       opacity?: number
@@ -820,6 +822,8 @@ export type FloorplanAffordanceSession = {
     planPoint: FloorplanAffordancePoint
     modifiers: FloorplanAffordanceModifiers
   }): void
+  /** Applied pointer sweep and resulting level-space heading, in radians, for the rotation readout. */
+  rotationReadout?(): { delta: number; heading: number }
   /**
    * Called on pointer-up. Return `true` if the drag should commit;
    * `false` reverts to the snapshot (e.g. wall too short, vertex

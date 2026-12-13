@@ -180,6 +180,7 @@ if (process.env.PASCAL_HOST_AUDIT_ISOLATED !== '1') {
       })
     globalThis.window = new EventTarget() as Window & typeof globalThis
     globalThis.document = {
+      documentElement: { lang: '' },
       body: { style: { cursor: '' } },
       createElement: (tag: string) => {
         if (tag !== 'canvas') throw new Error(`Unexpected DOM element: ${tag}`)

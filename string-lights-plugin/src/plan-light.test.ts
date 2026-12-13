@@ -72,9 +72,9 @@ test('plan bindings match 3D after nested host translation and rotation without 
     planLightContext(node, (id) => nodes[id]),
   ).node
   const expected = resolveLightPoints(node, object, (id) => (id === 'tree_test' ? host : undefined))
-  plan.points.forEach((point, i) =>
-    expect(new Vector3(...point).distanceTo(new Vector3(...expected[i]!))).toBeLessThan(1e-6),
-  )
+  plan.points.forEach((point, i) => {
+    expect(new Vector3(...point).distanceTo(new Vector3(...expected[i]!))).toBeLessThan(1e-6)
+  })
   expect(plan.points[1]).toEqual(node.points[1])
   expect(plan.points[0]).not.toEqual(node.points[0])
   expect(JSON.stringify(nodes)).toBe(saved)
@@ -83,9 +83,9 @@ test('plan bindings match 3D after nested host translation and rotation without 
     snapshot,
     planLightContext(snapshot, (id) => nodes[id]),
   ).node
-  repeated.points.forEach((point, i) =>
-    expect(new Vector3(...point).distanceTo(new Vector3(...expected[i]!))).toBeLessThan(1e-6),
-  )
+  repeated.points.forEach((point, i) => {
+    expect(new Vector3(...point).distanceTo(new Vector3(...expected[i]!))).toBeLessThan(1e-6)
+  })
   expect(JSON.stringify(nodes)).toBe(saved)
   expect(lightPlanDependencies(node, nodes).map(String).sort()).toEqual([
     'group_test',

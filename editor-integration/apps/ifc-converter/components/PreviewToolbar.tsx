@@ -8,6 +8,7 @@
 // Once the editor extracts its toolbar into a reusable shell component,
 // this file can collapse to an import.
 
+import { useConverterText } from '../lib/use-converter-text'
 import { type AnyNode, type LevelNode, useScene } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { Box, Grid2x2, Layers, Layers2, Maximize, ScanLine, Square } from 'lucide-react'
@@ -64,6 +65,7 @@ function ToolButton({
 }
 
 export function PreviewToolbar() {
+  const tr = useConverterText()
   const cameraMode = useViewer((s) => s.cameraMode)
   const setCameraMode = useViewer((s) => s.setCameraMode)
   const showGrid = useViewer((s) => s.showGrid)
@@ -84,7 +86,7 @@ export function PreviewToolbar() {
             <Square className="size-3.5" />
           )
         }
-        label={cameraMode === 'perspective' ? 'Perspective' : 'Orthographic'}
+        label={tr(cameraMode === 'perspective' ? 'Perspective' : 'Orthographic')}
         onClick={() => setCameraMode(cameraMode === 'perspective' ? 'orthographic' : 'perspective')}
       />
 
@@ -95,14 +97,14 @@ export function PreviewToolbar() {
         icon={
           levelMode === 'solo' ? <Layers2 className="size-3.5" /> : <Layers className="size-3.5" />
         }
-        label={`Levels: ${levelLabel[levelMode]}`}
+        label={`${tr('Levels')}: ${tr(levelLabel[levelMode])}`}
         onClick={() => setLevelMode(cycle(levelModes, levelMode))}
       />
 
       <ToolButton
         active={wallMode !== 'up'}
         icon={<ScanLine className="size-3.5" />}
-        label={`Walls: ${wallLabel[wallMode]}`}
+        label={`${tr('Walls')}: ${tr(wallLabel[wallMode])}`}
         onClick={() => setWallMode(cycle(wallModes, wallMode))}
       />
 
@@ -111,7 +113,7 @@ export function PreviewToolbar() {
       <ToolButton
         active={showGrid}
         icon={<Grid2x2 className="size-3.5" />}
-        label="Grid"
+        label={tr('Grid')}
         onClick={() => setShowGrid(!showGrid)}
       />
     </div>
@@ -119,15 +121,16 @@ export function PreviewToolbar() {
 }
 
 export function FitSceneButton({ onFit }: { onFit: () => void }) {
+  const tr = useConverterText()
   return (
     <button
       className="flex h-8 items-center gap-1.5 rounded-xl border border-white/10 bg-black/60 px-3 font-medium text-white/85 text-xs shadow-lg backdrop-blur-md transition-colors hover:bg-black/70 hover:text-white"
       onClick={onFit}
-      title="Fit scene"
+      title={tr('Fit scene')}
       type="button"
     >
       <Maximize className="size-3.5" />
-      <span className="hidden sm:inline">Fit</span>
+      <span className="hidden sm:inline">{tr('Fit')}</span>
     </button>
   )
 }
@@ -140,6 +143,7 @@ export function FitSceneButton({ onFit }: { onFit: () => void }) {
  * has 0 or 1 levels — no point picking from a list of one.
  */
 export function LevelSelector() {
+  const tr = useConverterText()
   const nodes = useScene((s) => s.nodes)
   const selection = useViewer((s) => s.selection)
   const setSelection = useViewer((s) => s.setSelection)
@@ -173,7 +177,9 @@ export function LevelSelector() {
             onClick={() => setSelection({ levelId: level.id })}
             type="button"
           >
-            <span className="truncate">{level.name?.trim() || `Level ${level.level}`}</span>
+            <span className="truncate">
+              {level.name?.trim() || `${tr('Level')} ${level.level}`}
+            </span>
             <span className="shrink-0 text-[10px] text-white/40">L{level.level}</span>
           </button>
         )

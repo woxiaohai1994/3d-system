@@ -8,7 +8,7 @@ import { BATCHED_LAYER, SCENE_LAYER, SHADOW_ONLY_LAYER } from './layers'
  * - `shadow-only` — solo mode: out of the color passes, still casting shadows.
  * - `batched` — a level's merged wall mesh draws this wall now.
  */
-export type HiddenReason = 'isolated' | 'shadow-only' | 'batched' | 'wall-batched'
+export type HiddenReason = 'isolated' | 'shadow-only' | 'roof-cutaway' | 'batched' | 'wall-batched'
 
 /**
  * Single owner of `Object3D.layers` for every feature that hides an object.
@@ -63,11 +63,17 @@ export function showInScene(obj: Object3D, reason: HiddenReason): void {
 export function temporarilyShowShadowOnly(root: Object3D): () => void {
   const masks = new Map<Object3D, number>()
   root.traverse((obj) => {
+    if (obj.name === 'roof-cutaway-walls') {
+      masks.set(obj, obj.layers.mask)
+      obj.layers.disableAll()
+      return
+    }
     const hold = (obj as Holder)[HOLD]
-    if (!hold?.reasons.has('shadow-only')) return
+    if (!hold || !(hold.reasons.has('shadow-only') || hold.reasons.has('roof-cutaway'))) return
     masks.set(obj, obj.layers.mask)
     const reasons = new Set(hold.reasons)
     reasons.delete('shadow-only')
+    reasons.delete('roof-cutaway')
     // A capture needs the original scene geometry, while editor overlays and
     // objects hidden by isolation or batching must retain their own masks.
     if (reasons.size === 0) obj.layers.mask = hold.original
@@ -92,6 +98,9 @@ function applyHold(obj: Object3D, hold: Hold): void {
     return
   }
 
-  if (!hold.reasons.has('isolated') && hold.reasons.has('shadow-only'))
+  if (
+    !hold.reasons.has('isolated') &&
+    (hold.reasons.has('shadow-only') || hold.reasons.has('roof-cutaway'))
+  )
     obj.layers.enable(SHADOW_ONLY_LAYER)
 }

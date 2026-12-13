@@ -18,7 +18,9 @@ export function lightMoveCenter(node: StringLightNode): Vec3 {
   const points = node.points
   if (!points.length) return [0, 0, 0]
   const center = new Vector3()
-  points.forEach((point) => center.add(new Vector3(...point)))
+  points.forEach((point) => {
+    center.add(new Vector3(...point))
+  })
   return center.multiplyScalar(1 / points.length).toArray() as Vec3
 }
 

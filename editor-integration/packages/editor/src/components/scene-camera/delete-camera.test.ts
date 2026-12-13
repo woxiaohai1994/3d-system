@@ -120,6 +120,7 @@ test('read-only scenes and active exports reject deletion without changing scene
 test('keyboard camera deletion reports film impact, preserves selection on cancel, and restores references with undo', () => {
   const { a } = setup()
   useViewer.getState().setSelection({ selectedIds: [a.id] })
+  useSceneAnimation.setState({ playing: true })
   const before = useScene.getState().nodes
   let message = ''
   let confirmed = false
@@ -134,10 +135,12 @@ test('keyboard camera deletion reports film impact, preserves selection on cance
   expect(message).toContain('保留空隙')
   expect(useScene.getState().nodes).toBe(before)
   expect(useViewer.getState().selection.selectedIds).toEqual([a.id])
+  expect(useSceneAnimation.getState().playing).toBe(true)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   confirmed = true
   expect(deleteSelection()).toBe(true)
   expect(useScene.getState().nodes[a.id]).toBeUndefined()
+  expect(useSceneAnimation.getState().playing).toBe(false)
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
   expect(useScene.getState().nodes).toEqual(before)

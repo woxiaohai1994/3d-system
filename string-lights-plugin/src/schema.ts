@@ -1,12 +1,13 @@
 import {
   AssetUrl,
   BaseNode,
-  PointAttachment,
-  PointSetAttachment,
   nodeType,
   objectId,
+  PointAttachment,
+  PointSetAttachment,
 } from '@pascal-app/core'
 import { z } from 'zod'
+import { reachScale } from './photometry'
 
 export const PLUGIN_ID = 'xiaohai:string-lights'
 export const LIGHT_KIND = 'xiaohai:string-light'
@@ -58,6 +59,7 @@ export const LightSettings = z.object({
   sag: finite.min(0).max(20).default(0.45),
   spanSag: z.array(finite.min(0).max(20)).max(MAX_SUPPORTS).default([]),
   closed: z.boolean().default(false),
+  quickMount: z.enum(['column', 'door', 'window', 'fence', 'bush']).optional(),
   surfaceSnap: z.boolean().default(true),
   surfaceTargets: z.array(z.string().min(1)).max(100).default([]),
   blend: z
@@ -88,6 +90,8 @@ export const LightSettings = z.object({
     .default(null),
   depth: finite.min(0.01).max(1).default(0.4),
   minDistance: finite.min(0).max(5).default(0.08),
+  // Surveyed paths can retain uneven mount intervals when count matches.
+  mountsAtPoints: z.boolean().optional(),
   distribution: z.enum(['count', 'spacing', 'density']).default('spacing'),
   count: z.number().int().min(1).max(MAX_BULBS).default(30),
   spacing: finite.min(0.02).max(20).default(0.35),
@@ -132,6 +136,7 @@ export const LightSettings = z.object({
   sway: finite.min(0).max(1).default(0),
   swaySpeed: finite.min(0.05).max(10).default(1),
   brightness: finite.min(0).max(10).default(1.5),
+  reachScale: finite.min(reachScale.min).max(reachScale.max).default(reachScale.default),
   effect: z
     .enum([
       'steady',
@@ -145,6 +150,8 @@ export const LightSettings = z.object({
     ])
     .default('steady'),
   effectSpeed: finite.min(0.05).max(10).default(1),
+  followSun: z.boolean().optional(),
+  blinkShare: finite.min(0).max(1).optional(),
   playbackRate: finite.min(0.1).max(4).default(1),
 })
 export type LightSettings = z.infer<typeof LightSettings>

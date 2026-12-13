@@ -4,7 +4,6 @@ import {
   type AnyNode,
   type AnyNodeId,
   type BuildingNode,
-  getLevelDisplayName,
   type LevelNode,
   useScene,
   type ZoneNode,
@@ -15,6 +14,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useI18n } from '../../i18n'
+import { localizedLevelName } from '../../i18n/level-name'
 import { cn } from '../../lib/utils'
 import { ViewerUnitsPanel } from './viewer-units-panel'
 
@@ -48,7 +48,7 @@ export const ViewerSceneHeader = ({
   backHref = '/',
   stats,
 }: ViewerSceneHeaderProps) => {
-  const { t: uiText } = useI18n()
+  const { t: uiText, locale } = useI18n()
 
   const selection = useViewer((s) => s.selection)
 
@@ -168,7 +168,7 @@ export const ViewerSceneHeader = ({
                     className={`truncate transition-colors ${zone ? 'text-muted-foreground hover:text-foreground' : 'font-medium text-foreground'}`}
                     onClick={() => handleBreadcrumbClick('level')}
                   >
-                    {getLevelDisplayName(level)}
+                    {localizedLevelName(locale, level)}
                   </button>
                 </>
               )}
@@ -227,7 +227,7 @@ export const ViewerSceneHeader = ({
                       <Layers className="h-3.5 w-3.5" />
                     </span>
                     <div className="min-w-0 flex-1 truncate text-left">
-                      {getLevelDisplayName(lvl)}
+                      {localizedLevelName(locale, lvl)}
                     </div>
                   </div>
                 </button>

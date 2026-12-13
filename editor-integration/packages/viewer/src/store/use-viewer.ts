@@ -52,6 +52,8 @@ type ViewerState = {
   setCameraMode: (mode: 'perspective' | 'orthographic') => void
 
   sceneTheme: string
+  /** Temporary illumination independent of material palettes and geometry caches. */
+  lightingTheme: string | null
   setSceneTheme: (id: string) => void
 
   renderContext: RenderContext
@@ -373,7 +375,8 @@ const useViewer = create<ViewerState>()(
       setCameraMode: (mode) => set({ cameraMode: mode }),
 
       sceneTheme: 'studio',
-      setSceneTheme: (id) => set({ sceneTheme: id }),
+      lightingTheme: null,
+      setSceneTheme: (id) => set({ sceneTheme: id, lightingTheme: null }),
 
       renderContext: 'editor',
       setRenderContext: (context) => set({ renderContext: context }),

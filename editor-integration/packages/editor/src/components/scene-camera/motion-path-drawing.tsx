@@ -1,20 +1,24 @@
 import {
+  type AnyNodeId,
   type CameraMotionPoint,
   type CameraMotionPose,
+  findLevelAncestorId,
+  resolveBuildingForLevel,
   type SceneTrack,
   sceneRegistry,
   type TransformPose,
   upsertAnimationTrack,
   useScene,
 } from '@pascal-app/core'
-import { OVERLAY_LAYER } from '@pascal-app/viewer'
+import { groundMotionLevel, OVERLAY_LAYER, useViewer } from '@pascal-app/viewer'
 import { Html } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { BufferGeometry, CubicBezierCurve3, Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { BufferGeometry, CubicBezierCurve3, Matrix4, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { LineBasicNodeMaterial } from 'three/webgpu'
 import { create } from 'zustand'
 import { useI18n } from '../../i18n'
+import useEditor from '../../store/use-editor'
 import useInteractionScope from '../../store/use-interaction-scope'
 import { swallowNextClick } from '../editor/handles/use-handle-drag'
 import { animationData, commitSceneAnimation } from '../scene-animation/document'
@@ -30,6 +34,8 @@ import { createDrawnTrajectory, reshapeDrawnTrajectory } from './motion-trajecto
 type Point = [number, number, number]
 export const usePathDrawing = create<{
   nodeId: string | null
+  view: '2d' | '3d'
+  levelId: string | null
   segmentId: string | null
   points: Point[]
   tangents: Point[]
@@ -41,6 +47,8 @@ export const usePathDrawing = create<{
   error: 'time' | 'overlap' | 'empty' | null
 }>(() => ({
   nodeId: null,
+  view: '3d',
+  levelId: null,
   segmentId: null,
   points: [],
   tangents: [],
@@ -51,6 +59,17 @@ export const usePathDrawing = create<{
   pose: null,
   error: null,
 }))
+
+export function pathDrawingParentToPlan(levelId: string, parentId: string | null) {
+  if (levelId === parentId) return new Matrix4()
+  const level = sceneRegistry.nodes.get(levelId)
+  const parent = parentId ? sceneRegistry.nodes.get(parentId) : null
+  if (!level || (parentId && !parent)) return null
+  level.updateWorldMatrix(true, false)
+  parent?.updateWorldMatrix(true, false)
+  const matrix = level.matrixWorld.clone().invert()
+  return parent ? matrix.multiply(parent.matrixWorld) : matrix
+}
 
 export function drawingCurves(points: Point[], tangents: Point[]): [Point, Point][] {
   return points.slice(1).map((p, i) => {
@@ -64,14 +83,25 @@ export function drawingCurves(points: Point[], tangents: Point[]): [Point, Point
   })
 }
 
-export function startPathDrawing(duration: number) {
-  if (!requestMotionTransition(() => startPathDrawing(duration))) return
+export function startPathDrawing(duration: number, view: '2d' | '3d' = '3d') {
+  if (!requestMotionTransition(() => startPathDrawing(duration, view))) return
   const node = editingPathNode(),
     id = useObjectMotion.getState().nodeId,
     pose = id ? objectPose(id) : motionPreviewPose()
+  const nodes = useScene.getState().nodes
+  const preferredLevelId = node
+    ? findLevelAncestorId(node.id, nodes) ?? useViewer.getState().selection.levelId
+    : null
+  const preferredLevel = preferredLevelId ? nodes[preferredLevelId as AnyNodeId] : null
+  const level = view === '2d'
+    ? preferredLevel?.type === 'level'
+      ? preferredLevel
+      : Object.values(nodes).find((entry) => entry.type === 'level')
+    : null
   if (
     !node ||
     !pose ||
+    (view === '2d' && !level) ||
     usePathDrawing.getState().nodeId ||
     useSceneAnimation.getState().sceneDraft ||
     useSceneAnimation.getState().playing ||
@@ -103,11 +133,17 @@ export function startPathDrawing(duration: number) {
     usePathDrawing.setState({ error: result.error })
     return
   }
+  if (view === '2d' && groundMotionLevel(node, nodes)) {
+    const segment = result.data.segments.find((entry) => entry.id === result.segmentId)
+    if (segment) segment.followGround = true
+  }
   if (!commitPath(result.data)) return
   leaveMotionCameraView()
   useSceneAnimation.setState({ segmentId: result.segmentId, pointId: null })
   usePathDrawing.setState({
     nodeId: node.id,
+    view,
+    levelId: level?.id ?? null,
     originalTrack,
     segmentId: result.segmentId,
     points: [position],
@@ -118,6 +154,18 @@ export function startPathDrawing(duration: number) {
     pose: keyedPose,
     error: null,
   })
+  const editor = useEditor.getState()
+  if (level) {
+    const buildingId = resolveBuildingForLevel(level.id, nodes)
+    const building = buildingId ? nodes[buildingId as AnyNodeId] : null
+    if (building?.type === 'building')
+      useViewer.getState().setSelection({
+        buildingId: building.id,
+        levelId: level.id,
+        selectedIds: [node.id],
+      })
+    if (editor.viewMode === '3d') editor.setViewMode('2d')
+  } else if (editor.viewMode === '2d') editor.setViewMode('3d')
 }
 
 export function savePathDrawing(
@@ -184,6 +232,8 @@ export function cancelPathDrawing() {
 export function endPathDrawing() {
   usePathDrawing.setState({
     nodeId: null,
+    view: '3d',
+    levelId: null,
     segmentId: null,
     points: [],
     tangents: [],
@@ -221,7 +271,7 @@ export function MotionPathDrawing() {
           state.lockedIds.includes(drawing.nodeId) ||
           !drawingExists))
     )
-      usePathDrawing.setState({ nodeId: null, points: [], tangents: [] })
+      endPathDrawing()
   }, [
     state.open,
     state.cameraId,
@@ -240,9 +290,15 @@ export function MotionPathDrawing() {
       style = document.createElement('style'),
       node = editingPathNode()!,
       parent = node.parentId ? sceneRegistry.nodes.get(node.parentId) : null
+    const floorplan = drawing.view === '2d'
+      ? canvas.closest('[data-pascal-viewer-3d]')?.parentElement
+        ?.querySelector<SVGGElement>('[data-floorplan-scene]')
+      : null
+    const surface = drawing.view === '2d' ? floorplan?.ownerSVGElement : canvas
+    if (!surface) return
     style.textContent =
-      'canvas[data-motion-path-drawing] {cursor:crosshair!important} canvas[data-motion-path-drawing="pan"] {cursor:grab!important}'
-    canvas.setAttribute('data-motion-path-drawing', '')
+      '[data-motion-path-drawing], svg[data-motion-path-drawing] * {cursor:crosshair!important} [data-motion-path-drawing="pan"], svg[data-motion-path-drawing="pan"] * {cursor:grab!important}'
+    surface.setAttribute('data-motion-path-drawing', '')
     document.head.append(style)
     parent?.updateWorldMatrix(true, false)
     const origin = new Vector3(...usePathDrawing.getState().points[0]!),
@@ -253,6 +309,18 @@ export function MotionPathDrawing() {
     }
     const plane = new Plane().setFromNormalAndCoplanarPoint(normal, origin)
     const project = (e: PointerEvent) => {
+      if (floorplan) {
+        const levelId = drawing.levelId
+        if (!levelId || floorplan.dataset.motionPathLevel !== levelId) return null
+        const matrix = floorplan.getScreenCTM()
+        const parentToPlan = pathDrawingParentToPlan(levelId, node.parentId)
+        if (!matrix || !parentToPlan) return null
+        const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+        if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null
+        const height = new Vector3(...usePathDrawing.getState().points[0]!)
+          .applyMatrix4(parentToPlan).y
+        return new Vector3(point.x, height, point.y).applyMatrix4(parentToPlan.invert())
+      }
       const box = canvas.getBoundingClientRect(),
         ray = new Raycaster()
       ray.setFromCamera(
@@ -296,7 +364,7 @@ export function MotionPathDrawing() {
           points: [...before.points, point.toArray()],
           tangents: [...before.tangents, [0, 0, 0]],
         })
-      const controls = get().controls as unknown as {
+      const controls = (floorplan ? null : get().controls) as unknown as {
         enabled: boolean
         finishPointerInput?: () => void
       } | null
@@ -354,7 +422,11 @@ export function MotionPathDrawing() {
     }
     beginHandle.current = begin
     const down = (e: PointerEvent) => {
-      if (e.target === canvas) begin(e)
+      if (floorplan && e.target instanceof SVGElement && surface.contains(e.target)) {
+        const { motionPathPoint, motionPathSign } = e.target.dataset
+        begin(e, motionPathPoint === undefined ? undefined : Number(motionPathPoint),
+          motionPathSign === '-1' ? -1 : 1)
+      } else if (!floorplan && e.target === canvas) begin(e)
     }
     const key = (e: KeyboardEvent) => {
       if (useSceneAnimation.getState().sceneDraft) return
@@ -373,7 +445,7 @@ export function MotionPathDrawing() {
       }
       if (e.code === 'Space') {
         space = true
-        canvas.setAttribute('data-motion-path-drawing', 'pan')
+        surface.setAttribute('data-motion-path-drawing', 'pan')
       }
       if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault()
@@ -391,13 +463,13 @@ export function MotionPathDrawing() {
     const keyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         space = false
-        canvas.setAttribute('data-motion-path-drawing', '')
+        surface.setAttribute('data-motion-path-drawing', '')
       }
     }
     const blur = () => {
       space = false
       finishDrag?.(true)
-      canvas.setAttribute('data-motion-path-drawing', '')
+      surface.setAttribute('data-motion-path-drawing', '')
     }
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('keydown', key, true)
@@ -410,10 +482,10 @@ export function MotionPathDrawing() {
       window.removeEventListener('keydown', key, true)
       window.removeEventListener('keyup', keyUp, true)
       window.removeEventListener('blur', blur)
-      canvas.removeAttribute('data-motion-path-drawing')
+      surface.removeAttribute('data-motion-path-drawing')
       style.remove()
     }
-  }, [drawing.nodeId, get])
+  }, [drawing.levelId, drawing.nodeId, drawing.view, get])
   const node = editingPathNode(),
     parent = node?.parentId ? sceneRegistry.nodes.get(node.parentId) : null
   parent?.updateWorldMatrix(true, false)
@@ -448,7 +520,7 @@ export function MotionPathDrawing() {
   )
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => material.dispose(), [material])
-  if (!drawing.nodeId) return null
+  if (!drawing.nodeId || drawing.view !== '3d') return null
   return (
     <group userData={{ cameraHelper: true }}>
       <lineSegments

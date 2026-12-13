@@ -22,6 +22,7 @@ interface SliderControlProps {
   unit?: string
   restoreOnCommit?: boolean
   mixed?: boolean
+  scrubRow?: boolean
 }
 
 function stepPrecision(s: number): number {
@@ -70,6 +71,7 @@ function NumericSliderControl({
   unit = '',
   restoreOnCommit = true,
   mixed = false,
+  scrubRow = false,
 }: SliderControlProps) {
   const { label: localize } = useI18n()
   // Values and bounds stay in meters; gestures and input use the displayed unit.
@@ -86,6 +88,9 @@ function NumericSliderControl({
   const [dragDisplay, setDragDisplay] = useState<number | null>(null)
 
   const dragRef = useRef<{
+    pointerId: number
+    started: boolean
+    editOnTap: boolean
     // Original value at drag start — preserved across modifier re-anchors so
     // undo/redo rolls back to the pre-drag state, not to a mid-drag anchor.
     originValue: number
@@ -93,10 +98,18 @@ function NumericSliderControl({
     // change so the delta calculation continues smoothly from the current
     // position at the new step size.
     anchorX: number
+    lastX: number
+    handle: HTMLDivElement
     anchorValue: number
     stepMultiplier: number
   } | null>(null)
+  const edgeRepeat = useRef<{ direction: number; timer: number } | null>(null)
+  const stopEdgeRepeat = useCallback(() => {
+    if (edgeRepeat.current) window.clearInterval(edgeRepeat.current.timer)
+    edgeRepeat.current = null
+  }, [])
   const labelRef = useRef<HTMLDivElement>(null)
+  const readoutRef = useRef<HTMLDivElement>(null)
   const shown = dragDisplay ?? value
   const valueRef = useRef(shown)
   valueRef.current = shown
@@ -158,38 +171,80 @@ function NumericSliderControl({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isHovered, isEditing, step, applyDisplayDelta, onChange, onCommit])
 
-  const handleLabelPointerDown = useCallback(
+  useEffect(() => () => {
+    stopEdgeRepeat()
+    if (dragRef.current?.started) useScene.temporal.getState().resume()
+    dragRef.current = null
+  }, [stopEdgeRepeat])
+
+  const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (isEditing) return
+      if (isEditing || e.button !== 0 || !e.isPrimary || dragRef.current) return
       e.preventDefault()
       e.currentTarget.setPointerCapture(e.pointerId)
       dragRef.current = {
+        pointerId: e.pointerId,
+        started: false,
+        editOnTap: scrubRow && !!readoutRef.current?.contains(e.target as Node),
         originValue: valueRef.current,
         anchorX: e.clientX,
+        lastX: e.clientX,
+        handle: e.currentTarget,
         anchorValue: valueRef.current,
         stepMultiplier: getStepMultiplier(e),
       }
-      setIsDragging(true)
-      useScene.temporal.getState().pause()
     },
-    [isEditing],
+    [isEditing, scrubRow],
   )
 
-  const handleLabelPointerMove = useCallback(
+  const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragRef.current) return
+      const drag = dragRef.current
+      if (!drag || drag.pointerId !== e.pointerId) return
+      const deltaX = e.clientX - drag.lastX
+      drag.lastX = e.clientX
+      let edge = 0
+      if (scrubRow && e.pointerType === 'mouse' && (e.buttons & 1)) {
+        if (e.clientX >= window.innerWidth - 2 && deltaX >= 0) edge = 1
+        else if (e.clientX <= 1 && deltaX <= 0) edge = -1
+      }
+      if (!drag.started) {
+        if (scrubRow && Math.abs(e.clientX - drag.anchorX) < 4 && !(edge && deltaX)) return
+        drag.started = true
+        setIsDragging(true)
+        useScene.temporal.getState().pause()
+      }
       const multiplier = getStepMultiplier(e)
+      if (edge !== (edgeRepeat.current?.direction ?? 0)) {
+        stopEdgeRepeat()
+        if (edge) {
+          const since = performance.now()
+          const timer = window.setInterval(() => {
+            const s = step * drag.stepMultiplier
+            const ticks = Math.min(5, 1 + Math.floor((performance.now() - since) / 500))
+            const next = applyDisplayDelta(valueRef.current, edge * ticks * s, s)
+            // Re-anchor so dragging back from the edge starts at the repeated value.
+            drag.anchorX = drag.lastX
+            drag.anchorValue = next
+            if (next === valueRef.current) return
+            valueRef.current = next
+            setDragDisplay(next)
+            onChange(next)
+          }, 50)
+          edgeRepeat.current = { direction: edge, timer }
+        }
+      }
       // If modifier keys changed mid-drag, re-anchor from the current pointer
       // position and value — otherwise the accumulated dx would be applied
       // with a new step size and jump the value (e.g. pressing Cmd while
       // already far from the starting point would snap back toward it).
-      if (multiplier !== dragRef.current.stepMultiplier) {
-        dragRef.current.anchorX = e.clientX
-        dragRef.current.anchorValue = valueRef.current
-        dragRef.current.stepMultiplier = multiplier
+      if (multiplier !== drag.stepMultiplier) {
+        drag.anchorX = e.clientX
+        drag.anchorValue = valueRef.current
+        drag.stepMultiplier = multiplier
         return
       }
-      const { anchorX, anchorValue } = dragRef.current
+      const { anchorX, anchorValue } = drag
       const dx = e.clientX - anchorX
       const s = step * multiplier
       // 4 px per step at default sensitivity
@@ -200,17 +255,32 @@ function NumericSliderControl({
         onChange(newValue)
       }
     },
-    [step, applyDisplayDelta, onChange],
+    [step, applyDisplayDelta, onChange, scrubRow, stopEdgeRepeat],
   )
 
-  const handleLabelPointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragRef.current) return
-      const { originValue } = dragRef.current
+  const finishPointer = useCallback(
+    (e?: React.PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current
+      if (!drag || (e && drag.pointerId !== e.pointerId)) return
+      stopEdgeRepeat()
+      const { originValue } = drag
       const finalVal = valueRef.current
       dragRef.current = null
       setIsDragging(false)
-      e.currentTarget.releasePointerCapture(e.pointerId)
+      if (drag.handle.hasPointerCapture(drag.pointerId)) {
+        drag.handle.releasePointerCapture(drag.pointerId)
+      }
+      if (!drag.started) {
+        if (
+          drag.editOnTap &&
+          e?.type === 'pointerup' &&
+          readoutRef.current?.contains(document.elementFromPoint(e.clientX, e.clientY))
+        ) {
+          setInputValue(toDisplay(finalVal).toFixed(precision))
+          setIsEditing(true)
+        }
+        return
+      }
 
       if (originValue !== finalVal && restoreOnCommit) {
         onChange(originValue)
@@ -223,8 +293,15 @@ function NumericSliderControl({
       }
       setDragDisplay(null)
     },
-    [onChange, onCommit, restoreOnCommit],
+    [onChange, onCommit, restoreOnCommit, precision, toDisplay, stopEdgeRepeat],
   )
+
+  useEffect(() => {
+    if (!scrubRow || !isDragging) return
+    const finish = () => finishPointer()
+    window.addEventListener('blur', finish)
+    return () => window.removeEventListener('blur', finish)
+  }, [scrubRow, isDragging, finishPointer])
 
   const handleValueClick = useCallback(() => {
     setIsEditing(true)
@@ -299,16 +376,25 @@ function NumericSliderControl({
   )
 
   const displayValue = toDisplay(shown)
+  const dragHandlers = {
+    onPointerDown: handlePointerDown,
+    onPointerMove: handlePointerMove,
+    onPointerUp: finishPointer,
+    onPointerCancel: finishPointer,
+    onLostPointerCapture: finishPointer,
+  }
 
   return (
     <div
       className={cn(
         'group flex h-7 w-full select-none items-center rounded-lg px-2 transition-colors',
+        scrubRow && !isEditing && 'cursor-ew-resize touch-none',
         isDragging ? 'bg-white/5' : 'hover:bg-white/5',
         className,
       )}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
+      {...(scrubRow && dragHandlers)}
     >
       {/* Label — drag handle */}
       <div
@@ -316,9 +402,7 @@ function NumericSliderControl({
           'flex shrink-0 cursor-ew-resize items-center gap-1.5 text-xs transition-colors',
           isDragging ? 'text-foreground' : 'text-muted-foreground hover:text-foreground/80',
         )}
-        onPointerDown={handleLabelPointerDown}
-        onPointerMove={handleLabelPointerMove}
-        onPointerUp={handleLabelPointerUp}
+        {...(!scrubRow && dragHandlers)}
         ref={labelRef}
       >
         {/* Grip dots — 2×3 grid */}
@@ -338,7 +422,7 @@ function NumericSliderControl({
       <div className="flex-1" />
 
       {/* Value — click to edit */}
-      <div className="flex items-center text-xs">
+      <div className="flex items-center text-xs" ref={readoutRef}>
         {isEditing ? (
           <>
             {hint && (
@@ -368,15 +452,15 @@ function NumericSliderControl({
           </>
         ) : mixed && !isDragging ? (
           <div
-            className="flex cursor-text items-center text-muted-foreground transition-colors hover:text-foreground"
-            onClick={handleValueClick}
+            className={cn('flex items-center text-muted-foreground transition-colors hover:text-foreground', !scrubRow && 'cursor-text')}
+            onClick={scrubRow ? undefined : handleValueClick}
           >
             <span className="font-mono tracking-tight">{localize('Mixed')}</span>
           </div>
         ) : (
           <div
-            className="flex cursor-text items-center text-foreground/60 transition-colors hover:text-foreground"
-            onClick={handleValueClick}
+            className={cn('flex items-center text-foreground/60 transition-colors hover:text-foreground', !scrubRow && 'cursor-text')}
+            onClick={scrubRow ? undefined : handleValueClick}
           >
             <span className="font-mono tabular-nums tracking-tight" suppressHydrationWarning>
               {Number(displayValue.toFixed(precision)).toFixed(precision)}

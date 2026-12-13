@@ -1,3 +1,4 @@
+import { builtinPlugin } from '@pascal-app/nodes'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   ItemNode,
@@ -11,8 +12,6 @@ import {
   useScene,
   type FloorplanGeometry,
 } from '@pascal-app/core'
-import { roofDefinition } from '../../packages/nodes/src/roof/definition'
-import { itemDefinition } from '../../packages/nodes/src/item/definition'
 import { act, create } from '@react-three/test-renderer'
 import { createElement } from 'react'
 import {
@@ -48,7 +47,7 @@ const transforms = useLiveTransforms.getState().transforms
 const overrides = useLiveNodeOverrides.getState().overrides
 beforeEach(() => {
   restore = nodeRegistry._snapshot()
-  if (!nodeRegistry.has('item')) registerNode(itemDefinition)
+  if (!nodeRegistry.has('item')) registerNode(builtinPlugin.nodes!.find((d) => d.kind === 'item')!)
   if (!nodeRegistry.has(LIGHT_KIND)) registerNode(stringLightDefinition as never)
   useLiveTransforms.getState().clearAll()
   useLiveNodeOverrides.setState({ overrides: new Map() })
@@ -216,7 +215,7 @@ test('live parent movement carries a bound nested host exactly once', () => {
 })
 
 test('generic positioned roof hosts also resolve live poses without a floor-placement capability', () => {
-  if (!nodeRegistry.has('roof')) registerNode(roofDefinition)
+  if (!nodeRegistry.has('roof')) registerNode(builtinPlugin.nodes!.find((d) => d.kind === 'roof')!)
   const roof = RoofNode.parse({ parentId: level.id, position: [0, 2, 0] })
   const { args, draw } = fixture()
   args.node = { ...light, anchors: [{ ...light.anchors[0]!, nodeId: roof.id }] } as never

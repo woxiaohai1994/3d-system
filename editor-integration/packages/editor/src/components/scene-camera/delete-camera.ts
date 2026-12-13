@@ -3,8 +3,9 @@ import { useViewer } from '@pascal-app/viewer'
 import { animationData, animationSite } from '../scene-animation/document'
 import { useSceneAnimation } from '../scene-animation/store'
 import { requestMotionTransition } from './motion-edit-session'
-import { useObjectMotion } from './motion-object-store'
 import { motionCameras } from './motion-state'
+import { stopRigAimPick } from './rig-aim-picker'
+import { useRigEditor } from './rig-state'
 import { useCameraStudio } from './store'
 
 export function cameraDeletionBlocked() {
@@ -12,29 +13,20 @@ export function cameraDeletionBlocked() {
   return !!(
     useScene.getState().readOnly ||
     state.exporting ||
-    state.playing ||
     state.previewing ||
-    state.draft ||
-    state.sceneDraft ||
-    state.pickingAnchor ||
-    useObjectMotion.getState().draft
+    state.renderingFilm ||
+    state.sceneDraft
   )
 }
 
 export function deleteSceneCamera(id: string) {
-  if (!requestMotionTransition(() => deleteSceneCamera(id))) return false
   const scene = useScene.getState()
   const node = scene.nodes[id as AnyNodeId]
   if (node?.type !== 'scene-camera' || cameraDeletionBlocked()) return false
-  const state = useSceneAnimation.getState()
-  const cameras = motionCameras()
-  const index = cameras.findIndex((camera) => camera.id === id)
-  const next = cameras[index + 1] ?? cameras[index - 1]
-  const site = animationSite()
-  const animation = animationData()
-  const shot = animation.shots.find((s) => s.cameraId === id)
-  const sources = new Set(animation.sources.filter((s) => s.shotId === shot?.id).map((s) => s.id))
-  const count = animation.sequence.tracks
+  const before = animationData()
+  const shotId = before.shots.find((s) => s.cameraId === id)?.id
+  const sources = new Set(before.sources.filter((s) => s.shotId === shotId).map((s) => s.id))
+  const count = before.sequence.tracks
     .flatMap((t) => t.clips)
     .filter((c) => sources.has(c.sourceId)).length
   if (
@@ -44,6 +36,21 @@ export function deleteSceneCamera(id: string) {
     )
   )
     return false
+  if (!requestMotionTransition(() => deleteSceneCamera(id))) return false
+  const state = useSceneAnimation.getState()
+  const cameras = motionCameras()
+  const index = cameras.findIndex((camera) => camera.id === id)
+  const next = cameras[index + 1] ?? cameras[index - 1]
+  const site = animationSite()
+  const animation = animationData()
+  const rig = useRigEditor.getState()
+  if (rig.aimCameraId === id) stopRigAimPick()
+  if (rig.poseCameraId === id || rig.selectionCameraId === id) {
+    useRigEditor.setState({
+      ...(rig.poseCameraId === id ? { poseCameraId: null } : {}),
+      ...(rig.selectionCameraId === id ? { selectionCameraId: null, selectedControls: null } : {}),
+    })
+  }
   if (state.cameraId === id) {
     state.finishCameraEdit?.(false)
     useSceneAnimation.setState({
@@ -53,6 +60,8 @@ export function deleteSceneCamera(id: string) {
       viewCameraId: null,
       pointId: null,
       segmentId: null,
+      pathSelected: false,
+      playing: false,
       navigating: false,
       pickingAnchor: null,
     })
@@ -80,7 +89,7 @@ export function deleteSceneCamera(id: string) {
             {
               id: site.id,
               data: {
-                animation: shot ? removeFilmShot(animation, shot.id) : animation,
+                animation: shotId ? removeFilmShot(animation, shotId) : animation,
               },
             },
           ]

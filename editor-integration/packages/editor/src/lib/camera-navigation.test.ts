@@ -584,6 +584,130 @@ describe('shared camera navigation', () => {
       for (const [id, object] of registered) sceneRegistry.nodes.set(id, object)
     }
   })
+
+  test('right drag keeps the surface under the press fixed on screen and reuses it on empty space', () => {
+    const saved = useScene.getState()
+    const registered = new Map(sceneRegistry.nodes)
+    const subject = ItemNode.parse({
+      asset: {
+        id: 'orbit-subject',
+        name: 'Orbit subject',
+        category: 'furniture',
+        thumbnail: '',
+        src: '/test.glb',
+      },
+    })
+    const helper = ItemNode.parse({ ...subject, id: undefined })
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 2), new THREE.MeshBasicMaterial())
+    mesh.position.set(0, 2, 3)
+    mesh.updateMatrixWorld()
+    const cameraHelper = mesh.clone()
+    cameraHelper.position.z = 5
+    cameraHelper.userData.cameraHelper = true
+    sceneRegistry.nodes.clear()
+    sceneRegistry.nodes.set(subject.id, mesh)
+    sceneRegistry.nodes.set(helper.id, cameraHelper)
+    useScene.setState({ nodes: { [subject.id]: subject, [helper.id]: helper } })
+    try {
+      for (const camera of [
+        new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 100),
+        new THREE.OrthographicCamera(-4, 4, 3, -3, 0.1, 100),
+      ]) {
+        const surface = new Surface()
+        const control = new EditorCameraControls(camera, surface as unknown as HTMLElement)
+        Object.assign(control, cameraNavigationSettings)
+        control.setLookAt(0, 2, 8, 0, 2, 0, false)
+        control.update(0)
+        camera.updateMatrixWorld()
+        const ray = new THREE.Raycaster()
+        ray.setFromCamera(new THREE.Vector2(-0.25, 1 / 3), camera)
+        const anchor = ray.intersectObject(mesh)[0]!.point
+        const pivots: (THREE.Vector3 | null)[] = []
+        const unbind = bindCameraNavigation({
+          control,
+          element: surface as unknown as HTMLElement,
+          mode: { orthographic: camera instanceof THREE.OrthographicCamera },
+          keys: keys(),
+          begin() {},
+          end() {},
+          wheel() {},
+          onOrbitPivot: (pivot) => pivots.push(pivot),
+        })
+        const right = { pointerId: 1, pointerType: 'mouse', button: 2, buttons: 2 }
+        const release = () =>
+          documentTarget.dispatchEvent(event('pointerup', { ...right, buttons: 0 }))
+        const expectOrbit = (startX: number, startY: number) => {
+          const position = camera.position.clone()
+          const radius = position.distanceTo(anchor)
+          const orientation = camera.quaternion.clone()
+          const screen = anchor.clone().project(camera)
+          surface.dispatchEvent(
+            event('pointerdown', { ...right, clientX: startX, clientY: startY }),
+          )
+          expect(pivots.at(-1)?.distanceTo(anchor)).toBeLessThan(1e-7)
+          control.update(1 / 60)
+          expect(camera.position.distanceTo(position)).toBeLessThan(1e-7)
+          expect(camera.quaternion.angleTo(orientation)).toBeLessThan(1e-7)
+
+          for (const [dx, dy] of [
+            [12, 8],
+            [32, 24],
+          ] as const) {
+            documentTarget.dispatchEvent(
+              event('pointermove', { ...right, clientX: startX + dx, clientY: startY + dy }),
+            )
+            control.update(1 / 60)
+            camera.updateMatrixWorld()
+            expect(anchor.clone().project(camera).distanceTo(screen)).toBeLessThan(1e-7)
+            expect(camera.position.distanceTo(anchor)).toBeCloseTo(radius, 7)
+          }
+          expect(camera.position.distanceTo(position)).toBeGreaterThan(0.1)
+          release()
+          expect(pivots.at(-1)).toBeNull()
+        }
+        try {
+          expectOrbit(150, 100)
+          const blank = (
+            [
+              [4, 4],
+              [396, 4],
+              [4, 296],
+              [396, 296],
+            ] as const
+          ).find(([x, y]) => {
+            ray.setFromCamera(new THREE.Vector2(x / 200 - 1, 1 - y / 150), camera)
+            return ray.intersectObject(mesh).length === 0
+          })
+          if (!blank) throw new Error('Expected an empty corner for the second orbit')
+          expectOrbit(blank[0], blank[1])
+
+          control.setLookAt(0, 2, 8, 0, 2, 0, false)
+          control.update(0)
+          surface.dispatchEvent(event('pointerdown', { ...right, clientX: 250, clientY: 100 }))
+          expect(pivots.at(-1)?.x).toBeGreaterThan(0)
+          release()
+
+          control.setLookAt(50, 2, 8, 50, 2, 0, false)
+          control.update(0)
+          surface.dispatchEvent(event('pointerdown', { ...right, clientX: 4, clientY: 4 }))
+          expect(pivots.at(-1)).toBeNull()
+          documentTarget.dispatchEvent(event('pointermove', { ...right, clientX: 34, clientY: 24 }))
+          control.update(1 / 60)
+          expect(control.getTarget(new THREE.Vector3()).toArray()).toEqual([50, 2, 0])
+          release()
+        } finally {
+          unbind()
+          control.dispose()
+        }
+      }
+    } finally {
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+      useScene.setState(saved)
+      sceneRegistry.nodes.clear()
+      for (const [id, object] of registered) sceneRegistry.nodes.set(id, object)
+    }
+  })
   test('immediate gestures emit rest so pending transitions and history can finish', async () => {
     const { surface, control } = setup()
     let rests = 0

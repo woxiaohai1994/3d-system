@@ -31,6 +31,7 @@ export default function BlendPreview() {
     }
   })
   useLayoutEffect(() => {
+    if (!preview.nodes.length) return
     group.current?.traverse((object) => {
       object.raycast = () => {}
     })

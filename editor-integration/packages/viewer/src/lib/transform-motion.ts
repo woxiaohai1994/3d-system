@@ -221,22 +221,10 @@ export function createTransformMotionEvaluator(
     return (at - 1 + (span > 1e-10 ? (distance - lengths[at - 1]!) / span : 0)) / 128
   }
   const pathOrientation = createPathOrientation(points, segments, path, options.forwardAxis ?? 1)
-  const sampleState = (time: number) => {
-    if (!points.length) return null
-    const t = Math.max(points[0]!.time, Math.min(duration, Number.isFinite(time) ? time : 0))
-    const index = Math.max(
-      0,
-      Math.min(
-        points.length - 2,
-        points.findIndex((p) => p.time > t) - 1 < 0
-          ? points.length - 2
-          : points.findIndex((p) => p.time > t) - 1,
-      ),
-    )
+  const sampleSegment = (index: number, u: number) => {
     const a = points[index]!,
       b = points[index + 1] ?? a
     const segment = segments[index]
-    const u = a === b ? 0 : clamp((t - a.time) / (b.time - a.time))
     const progress =
       segment?.rhythm === 'hold'
         ? u === 1
@@ -286,7 +274,17 @@ export function createTransformMotionEvaluator(
       },
     }
   }
+  const sampleState = (time: number) => {
+    if (!points.length) return null
+    const t = Math.max(points[0]!.time, Math.min(duration, Number.isFinite(time) ? time : 0))
+    const next = points.findIndex((p) => p.time > t)
+    const index = Math.max(0, next < 0 ? points.length - 2 : next - 1)
+    const start = points[index]!.time
+    const end = points[index + 1]?.time ?? start
+    return sampleSegment(index, end === start ? 0 : clamp((t - start) / (end - start)))
+  }
   return {
+    sampleSegment,
     sample: (time: number) => sampleState(time)?.pose ?? null,
     sampleState,
     duration,

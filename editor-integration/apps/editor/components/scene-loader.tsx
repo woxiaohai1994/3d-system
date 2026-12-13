@@ -3,26 +3,19 @@
 // Node registry bootstrap is loaded once at the root via
 // `<ClientBootstrap>` in `app/layout.tsx` — no per-page side-effect
 // import here.
-import {
-  applySceneGraphToEditor,
-  Editor,
-  type SceneGraph,
-  type SidebarTab,
-} from '@pascal-app/editor'
-import { AIPreview2D, AIPreview3D } from '@pascal-app/editor/ai/host'
+import { useScene } from '@pascal-app/core'
+import { applySceneGraphToEditor, type SceneGraph } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
-import { Bot, Hammer, Layers, Package, Settings } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AIPanel, AIProvider } from '@/components/ai-panel'
+import { AIProvider } from '@/components/ai-panel'
+import { upgradeHomes } from '@/lib/backlot/edit'
 import { countGraphNodes, isEmptyGraphOverwrite } from '@/lib/empty-graph-guard'
 import { SceneSaveSession } from '@/lib/scene-save-session'
 import { type PersistedSceneGraph, sceneGraphSignature } from '@/lib/scene-signature'
 import { sceneThumbnailUrl } from '@/lib/scene-thumbnail'
 import { cn } from '@/lib/utils'
-import { BuildTab } from './build-tab'
-import { ModelLibraryPanel } from './model-library-panel'
-import { CommunityViewerToolbarLeft, CommunityViewerToolbarRight } from './viewer-toolbar'
+import { EditorShell } from './editor-shell'
 
 export interface SceneMeta {
   id: string
@@ -36,49 +29,6 @@ export interface SceneMeta {
   sizeBytes: number
   nodeCount: number
 }
-
-const SIDEBAR_TABS: (SidebarTab & { component: React.ComponentType })[] = [
-  {
-    id: 'site',
-    label: 'Scene',
-    component: () => null, // Built-in SitePanel handles this
-    mobileDefaultSnap: 0.5,
-    mobileIcon: <Layers className="h-5 w-5" />,
-    icon: <Layers className="h-6 w-6" strokeWidth={1.75} />,
-  },
-  {
-    id: 'build',
-    label: 'Build',
-    component: BuildTab,
-    mobileDefaultSnap: 0.5,
-    mobileIcon: <Hammer className="h-5 w-5" />,
-    icon: <Hammer className="h-6 w-6" strokeWidth={1.75} />,
-  },
-  {
-    id: 'items',
-    label: 'Items',
-    component: ModelLibraryPanel,
-    mobileDefaultSnap: 0.5,
-    mobileIcon: <Package className="h-5 w-5" />,
-    icon: <Package className="h-6 w-6" strokeWidth={1.75} />,
-  },
-  {
-    id: 'ai',
-    label: 'AI Assistant',
-    component: AIPanel,
-    mobileDefaultSnap: 0.8,
-    mobileIcon: <Bot className="h-5 w-5" />,
-    icon: <Bot className="h-6 w-6" strokeWidth={1.75} />,
-  },
-  {
-    id: 'settings',
-    label: 'Settings',
-    component: () => null,
-    mobileDefaultSnap: 0.5,
-    mobileIcon: <Settings className="h-5 w-5" />,
-    icon: <Settings className="h-6 w-6" strokeWidth={1.75} />,
-  },
-]
 
 interface SceneLoaderProps {
   initialScene: SceneGraph
@@ -116,24 +66,26 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
   // store must never overwrite a populated server copy.
   const serverNodeCountRef = useRef(meta.nodeCount)
   const lastRemoteGraphJsonRef = useRef<string | null>(null)
-  const suppressRemoteSaveUntilRef = useRef(0)
+  const edits = useRef(0)
+  const savedEdits = useRef(0)
+  const blocked = useRef(false)
   const [conflict, setConflict] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const lightPreview = isLightPreviewQuery(searchParams)
 
-  const handleLoad = useCallback(async () => initialScene, [initialScene])
+  const handleLoad = useCallback(async () => upgradeHomes(initialScene), [initialScene])
 
   const handleSave = useCallback(
     async (graph: SceneGraph, options?: { keepalive?: boolean }) => {
+      if (blocked.current) return
+      const generation = edits.current
       const graphJson = sceneGraphSignature(graph)
-      const isRecentRemoteApply = Date.now() < suppressRemoteSaveUntilRef.current
       if (lastRemoteGraphJsonRef.current === graphJson) {
-        lastRemoteGraphJsonRef.current = null
-        suppressRemoteSaveUntilRef.current = 0
+        savedEdits.current = generation
         return
       }
-      if (isRecentRemoteApply) return
+      lastRemoteGraphJsonRef.current = null
 
       // Wipe guard: never PUT an empty graph over a populated server copy.
       // An empty serialization here means the editor store was not hydrated
@@ -156,7 +108,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
               'Content-Type': 'application/json',
               'If-Match': String(version),
             },
-            body: JSON.stringify({ name: meta.name, graph }),
+            body: JSON.stringify({ graph }),
             // `keepalive` lets the request outlive a page unload (the autosave
             // flush on refresh/close). Browsers cap keepalive bodies at 64KB, so
             // only the unload flush opts in — normal debounced saves omit it and
@@ -175,6 +127,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
               setSaveError(t('Autosave blocked: the editor tried to save an empty scene'))
               return
             }
+            blocked.current = true
             setConflict(true)
             return
           }
@@ -185,6 +138,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
           }
 
           const next = (await response.json()) as SceneMeta
+          savedEdits.current = Math.max(savedEdits.current, generation)
           savedMetaRef.current = next
           saveSessionRef.current.acknowledge(next.version)
           serverNodeCountRef.current = next.nodeCount
@@ -194,7 +148,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
         }
       })
     },
-    [meta.id, meta.name, t],
+    [meta.id, t],
   )
 
   useEffect(() => {
@@ -207,10 +161,19 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
       } catch {
         return
       }
-      if (payload.sceneId !== meta.id) return
+      if (payload.sceneId !== meta.id || blocked.current) return
       const signature = sceneGraphSignature(payload.graph)
-      const origin = saveSessionRef.current.observe(payload.version, signature)
+      const origin = saveSessionRef.current.observe(
+        payload.version,
+        signature,
+        edits.current !== savedEdits.current,
+      )
       if (origin === 'old') return
+      if (origin === 'conflict') {
+        blocked.current = true
+        setConflict(true)
+        return
+      }
       serverNodeCountRef.current = countGraphNodes(payload.graph)
       if (origin === 'own') {
         // A self echo can arrive before the PUT response. Reloading it resets
@@ -219,9 +182,9 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
         setSaveError(null)
         return
       }
-      lastRemoteGraphJsonRef.current = signature
-      suppressRemoteSaveUntilRef.current = Date.now() + 2500
-      applySceneGraphToEditor(payload.graph)
+      applySceneGraphToEditor(upgradeHomes(payload.graph))
+      lastRemoteGraphJsonRef.current = sceneGraphSignature(useScene.getState())
+      savedEdits.current = edits.current
       setConflict(false)
       setSaveError(null)
     })
@@ -255,19 +218,46 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
             <div className="mt-3 flex items-center gap-2">
               <button
                 className="rounded-md border border-border bg-accent px-3 py-1.5 font-medium text-xs hover:bg-accent/80"
-                onClick={() => router.refresh()}
+                onClick={() => window.location.reload()}
                 type="button"
               >
                 {t('Reload')}
               </button>
               <button
                 className="rounded-md border border-border bg-background px-3 py-1.5 font-medium text-xs hover:bg-accent/40"
-                onClick={() => setConflict(false)}
+                onClick={async () => {
+                  const name = window.prompt(t('New scene name'), meta.name)
+                  if (!name?.trim()) return
+                  const { nodes, rootNodeIds, collections, materials, installedPlugins } =
+                    useScene.getState()
+                  try {
+                    const response = await fetch('/api/scenes', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        name,
+                        graph: { nodes, rootNodeIds, collections, materials, installedPlugins },
+                      }),
+                    })
+                    if (!response.ok)
+                      throw Error(t('Save-as failed ({status})', { status: response.status }))
+                    window.location.assign(
+                      '/scene/' + encodeURIComponent((await response.json()).id),
+                    )
+                  } catch (error) {
+                    setSaveError(error instanceof Error ? error.message : t('Save failed'))
+                  }
+                }}
                 type="button"
               >
-                {t('Dismiss')}
+                {t('Save as…')}
               </button>
             </div>
+            {saveError && (
+              <p role="alert" className="mt-2 text-xs text-destructive">
+                {saveError}
+              </p>
+            )}
           </div>
         )}
         {saveError && !conflict && (
@@ -293,18 +283,15 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
             {t('Light preview')}
           </button>
         </div>
-        <Editor
-          viewerSceneSlot={<AIPreview3D />}
-          floorplanSceneSlot={<AIPreview2D />}
+        <EditorShell
           disablePostFx={lightPreview}
-          layoutVersion="v2"
           onLoad={handleLoad}
+          onDirty={() => {
+            edits.current++
+          }}
           onSave={handleSave}
           onThumbnailCapture={handleThumb}
           projectId={meta.projectId ?? 'default'}
-          sidebarTabs={SIDEBAR_TABS}
-          viewerToolbarLeft={<CommunityViewerToolbarLeft />}
-          viewerToolbarRight={<CommunityViewerToolbarRight />}
         />
       </div>
     </AIProvider>

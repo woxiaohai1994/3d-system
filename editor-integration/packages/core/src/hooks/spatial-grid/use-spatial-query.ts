@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import type { CeilingNode, LevelNode, WallNode } from '../../schema'
+import type { CeilingNode, FloorAsset, LevelNode, WallNode } from '../../schema'
 import { spatialGridManager } from './spatial-grid-manager'
 
 export function useSpatialQuery() {
@@ -10,8 +10,9 @@ export function useSpatialQuery() {
       dimensions: [number, number, number],
       rotation: [number, number, number],
       ignoreIds?: string[],
+      candidate?: FloorAsset,
     ) => {
-      return spatialGridManager.canPlaceOnFloor(levelId, position, dimensions, rotation, ignoreIds)
+      return spatialGridManager.canPlaceOnFloor(levelId, position, dimensions, rotation, ignoreIds, candidate)
     },
     [],
   )

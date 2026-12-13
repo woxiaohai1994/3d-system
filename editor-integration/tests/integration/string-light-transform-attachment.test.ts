@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { ItemNode, LevelNode, nodeRegistry, registerNode, useScene } from '@pascal-app/core'
 import { Group, Vector3 } from 'three'
@@ -58,7 +59,7 @@ afterEach(() => {
   globalThis.cancelAnimationFrame = caf
 })
 function current() {
-  return useScene.getState().nodes[light.id] as unknown as StringLightNode
+  return sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
 }
 function hostObject() {
   const node = useScene.getState().nodes[host.id] as typeof host
@@ -78,13 +79,15 @@ function rendered() {
   const points = resolveLightPoints(node, object, (id) => (id === host.id ? model : undefined))
   const nodes = useScene.getState().nodes
   const plan = planLightContext(node, (id) => nodes[id as keyof typeof nodes]).points!(node)
-  points.forEach((p, i) =>
-    expect(new Vector3(...p).distanceTo(new Vector3(...plan[i]!))).toBeLessThan(1e-7),
-  )
+  points.forEach((p, i) => {
+    expect(new Vector3(...p).distanceTo(new Vector3(...plan[i]!))).toBeLessThan(1e-7)
+  })
   return points.map((p) => object.localToWorld(new Vector3(...p)))
 }
 function close(actual: Vector3[], expected: Vector3[]) {
-  actual.forEach((p, i) => expect(p.distanceTo(expected[i]!)).toBeLessThan(1e-7))
+  actual.forEach((p, i) => {
+    expect(p.distanceTo(expected[i]!)).toBeLessThan(1e-7)
+  })
 }
 
 test('native whole-string move after host rotation rebases offsets, then follows further rotation with one undo and JSON reload', () => {

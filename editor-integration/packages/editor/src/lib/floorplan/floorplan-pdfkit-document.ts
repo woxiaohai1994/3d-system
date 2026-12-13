@@ -18,10 +18,15 @@ export class FloorplanPdfDocument {
     }
   }
 
+  private currentFont = 'Helvetica'
   private currentFontSize = 12
   private readonly defaultPageSize: readonly [number, number]
 
-  constructor(raw: PdfKitDocumentInstance, defaultPageSize: readonly [number, number]) {
+  constructor(
+    raw: PdfKitDocumentInstance,
+    defaultPageSize: readonly [number, number],
+    private readonly unicodeFont?: string,
+  ) {
     this.raw = raw
     this.defaultPageSize = defaultPageSize
     this.internal = {
@@ -65,7 +70,8 @@ export class FloorplanPdfDocument {
     const normalizedWeight = weight.toLocaleLowerCase()
     const bold = normalizedWeight === 'bold' || Number.parseInt(normalizedWeight, 10) >= 500
     const base = normalizedFamily.includes('courier') ? 'Courier' : 'Helvetica'
-    this.raw.font(bold ? `${base}-Bold` : base)
+    this.currentFont = bold ? `${base}-Bold` : base
+    this.raw.font(this.currentFont)
     return this
   }
 
@@ -75,7 +81,12 @@ export class FloorplanPdfDocument {
     return this
   }
 
+  fontForText(value: string, latinFont = this.currentFont): string {
+    return this.unicodeFont && /[^\u0000-\u00ff]/u.test(value) ? this.unicodeFont : latinFont
+  }
+
   getTextWidth(value: string): number {
+    this.raw.font(this.fontForText(value))
     return this.raw.widthOfString(value, { lineBreak: false })
   }
 
@@ -168,14 +179,19 @@ export class FloorplanPdfDocument {
 }
 
 export async function createFloorplanPdfDocument(defaultPageSize: readonly [number, number]) {
-  const [{ default: PDFDocument }, { default: blobStream }] = await Promise.all([
+  const [{ default: PDFDocument }, { default: blobStream }, font] = await Promise.all([
     import('pdfkit/js/pdfkit.standalone'),
     import('blob-stream'),
+    fetch(new URL('./fonts/NotoSansSC-Regular.woff', import.meta.url)).then(async (response) => {
+      if (!response.ok) throw new Error('Could not load the floor plan font.')
+      return response.arrayBuffer()
+    }),
   ])
   const raw = new PDFDocument({ autoFirstPage: false, compress: true, margin: 0 })
+  raw.registerFont('PlanUnicode', font)
   const stream = raw.pipe(blobStream())
   return {
-    doc: new FloorplanPdfDocument(raw, defaultPageSize),
+    doc: new FloorplanPdfDocument(raw, defaultPageSize, 'PlanUnicode'),
     save: async (filename: string) => {
       const blob = await new Promise<Blob>((resolve, reject) => {
         stream.on('finish', () => resolve(stream.toBlob('application/pdf')))

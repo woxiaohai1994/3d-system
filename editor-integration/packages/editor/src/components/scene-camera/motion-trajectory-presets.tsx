@@ -9,6 +9,7 @@ import { Check, Circle, CornerDownLeft, PenTool, Play, Square, Undo2, X } from '
 import { useState } from 'react'
 import { Vector3 } from 'three'
 import { useI18n } from '../../i18n'
+import useEditor from '../../store/use-editor'
 import { animationData, commitSceneAnimation } from '../scene-animation/document'
 import { useSceneAnimation } from '../scene-animation/store'
 import { CameraNumber } from './inspector'
@@ -302,7 +303,8 @@ export function MotionTrajectoryPresets({ onComplete }: { onComplete: () => void
             className={`${button} w-full bg-primary text-primary-foreground hover:bg-primary/90`}
             onClick={() => {
               usePathDrawing.setState({ error: null })
-              if (preset === 'draw') startPathDrawing(drawing.duration)
+              if (preset === 'draw')
+                startPathDrawing(drawing.duration, useEditor.getState().viewMode === '2d' ? '2d' : '3d')
               else if (createTrajectory(preset, radius, drawing.duration)) onComplete()
             }}
           >

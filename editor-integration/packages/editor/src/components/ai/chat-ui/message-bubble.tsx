@@ -5,6 +5,7 @@ import { memo } from 'react'
 import { getLocale } from '../../../i18n'
 import { cn } from '../../../lib/utils'
 import { useAIChat } from '../ai-chat-store'
+import { UserMessageBubble } from '../harness-ui/UserMessageBubble'
 import { AIMarkdown } from '../ai-markdown'
 import type { ChatMessage } from '../types'
 import { BeforeAfterComparison, OperationSummary } from './operation-cards'
@@ -50,11 +51,11 @@ export const MessageBubble = memo(function MessageBubble({ message }: { message:
       <div
         className={cn(
           'max-w-[85%] rounded-lg px-3 py-2 font-barlow text-sm',
-          isUser ? 'bg-sidebar-primary text-white' : 'bg-accent/30',
+          isUser ? 'p-0' : 'bg-accent/30',
         )}
       >
         {isUser ? (
-          <p className="whitespace-pre-wrap break-words">{message.content}</p>
+          <UserMessageBubble>{message.content}</UserMessageBubble>
         ) : hasContent ? (
           <AIMarkdown content={message.content} />
         ) : null}

@@ -445,7 +445,9 @@ export const ItemRenderer = ({ node: storeNode }: { node: ItemNode }) => {
   // effect via its URL key) so the replacement load is awaited too.
   const setSettled = useCallback((value: boolean) => {
     const group = ref.current as (Group & { userData: Record<string, unknown> }) | null
-    if (group) group.userData.itemModelSettled = value
+    if (!group || group.userData.itemModelSettled === value) return
+    group.userData.itemModelSettled = value
+    useViewer.getState().bumpGeometryRevision()
   }, [])
 
   // Merge live drag overrides so the mesh transforms in real time during a
@@ -480,12 +482,15 @@ export const ItemRenderer = ({ node: storeNode }: { node: ItemNode }) => {
     </group>
   )
 
-  // A floor-exit override is still mounted beneath the stored block until commit.
+  // NodeRenderer passes the effective pose. During a floor exit the mesh is
+  // still under its committed face wrapper until the scene reparents it.
+  const sceneNodes = useScene.getState().nodes
+  const committed = sceneNodes[node.id]
   const faceNode =
     liveOverrides?.parentId &&
-    useScene.getState().nodes[liveOverrides.parentId as AnyNodeId]?.type === 'level' &&
-    useScene.getState().nodes[storeNode.parentId as AnyNodeId]?.type === 'block'
-      ? storeNode
+    sceneNodes[liveOverrides.parentId as AnyNodeId]?.type === 'level' &&
+    committed?.type === 'item' && committed.blockFaceId
+      ? committed
       : node
   if (faceNode.blockFaceId && faceNode.parentId) {
     return (

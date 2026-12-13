@@ -64,12 +64,17 @@ export default function Handles({
       }
     group.current.updateMatrixWorld(true)
   })
-  useEffect(() => () => cleanup.current?.(), [input.id])
+  useEffect(() => {
+    if (input.id) return () => cleanup.current?.()
+  }, [input.id])
   if (!isStringLight(candidate) || readOnly || candidate.mode !== 'path' || view === '2d')
     return null
   const node = candidate
   const current = currentSupportPath(node)
   const shown = (override?.points as Vec3[] | undefined) ?? current.points
+  // A surveyed strand or spiral may have hundreds of sampled vertices.
+  // Keep the ends and the inspector's current support reachable on dense runs.
+  const dense = shown.length > 16 && (node.quickMount || node.mountsAtPoints)
   const begin = (e: ReactPointerEvent<HTMLButtonElement>, index: number, kind: DragKind) => {
     if (e.button !== 0) return
     e.preventDefault()
@@ -236,44 +241,49 @@ export default function Handles({
   }
   return (
     <group ref={group} matrixAutoUpdate={false}>
-      {shown.map((point, index) => (
-        <group key={`point-${index}`} position={point} userData={{ supportIndex: index }}>
-          <Html center zIndexRange={[40, 30]}>
-            <div className="relative flex items-center" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                data-light-support={index + 1}
-                aria-label={t(
-                  `挂点 ${index + 1}：拖动调整位置`,
-                  `Support ${index + 1}: drag to move`,
-                )}
-                title={t('拖动换位置 · Shift 仅调高度', 'Drag to move · Shift for height only')}
-                onPointerDown={(e) => begin(e, index, 'point')}
-                className={`flex h-6 w-6 touch-none items-center justify-center rounded-full border-2 border-background text-xs font-semibold shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected === index ? 'bg-primary text-primary-foreground' : 'bg-foreground text-background'}`}
-              >
-                {index + 1}
-              </button>
-              {selected === index && (
+      {Array.from(shown.entries(), ([index, point]) =>
+        dense && index !== 0 && index !== shown.length - 1 && index !== selected ? null : (
+          <group key={`point-${index}`} position={point} userData={{ supportIndex: index }}>
+            <Html center zIndexRange={[40, 30]}>
+              <div className="relative flex items-center">
                 <button
                   type="button"
-                  data-light-height={index + 1}
+                  onClick={(e) => e.stopPropagation()}
+                  data-light-support={index + 1}
                   aria-label={t(
-                    `挂点 ${index + 1}：仅调整高度`,
-                    `Support ${index + 1}: height only`,
+                    `挂点 ${index + 1}：拖动调整位置`,
+                    `Support ${index + 1}: drag to move`,
                   )}
-                  title={t('上下拖动，仅调整高度', 'Drag vertically to change height')}
-                  onPointerDown={(e) => begin(e, index, 'height')}
-                  className="absolute left-8 flex h-8 w-8 touch-none items-center justify-center rounded-md border border-border bg-background text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title={t('拖动换位置 · Shift 仅调高度', 'Drag to move · Shift for height only')}
+                  onPointerDown={(e) => begin(e, index, 'point')}
+                  className={`flex h-6 w-6 touch-none items-center justify-center rounded-full border-2 border-background text-xs font-semibold shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected === index ? 'bg-primary text-primary-foreground' : 'bg-foreground text-background'}`}
                 >
-                  <MoveVertical size={16} />
+                  {index + 1}
                 </button>
-              )}
-            </div>
-          </Html>
-        </group>
-      ))}
+                {selected === index && (
+                  <button
+                    type="button"
+                    onClick={(e) => e.stopPropagation()}
+                    data-light-height={index + 1}
+                    aria-label={t(
+                      `挂点 ${index + 1}：仅调整高度`,
+                      `Support ${index + 1}: height only`,
+                    )}
+                    title={t('上下拖动，仅调整高度', 'Drag vertically to change height')}
+                    onPointerDown={(e) => begin(e, index, 'height')}
+                    className="absolute left-8 flex h-8 w-8 touch-none items-center justify-center rounded-md border border-border bg-background text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <MoveVertical size={16} />
+                  </button>
+                )}
+              </div>
+            </Html>
+          </group>
+        ),
+      )}
       {current.curve === 'sag' &&
-        shown.slice(0, current.closed ? undefined : -1).map((a, index) => {
+        Array.from(shown.slice(0, current.closed ? undefined : -1).entries(), ([index, a]) => {
+          if (dense && index !== selected) return null
           const b = shown[(index + 1) % shown.length]!
           const sag =
             (override?.spanSag as number[] | undefined)?.[index] ??

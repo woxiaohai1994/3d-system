@@ -1,4 +1,5 @@
 import { type FloorplanGeometry, type FloorplanPoint, loadAssetUrl } from '@pascal-app/core'
+import { fitFloorplanImage, floorplanImageBounds } from './image-footprint'
 import {
   type ArchitecturalDimensionLayout,
   computeArchitecturalDimensionLayout,
@@ -607,7 +608,7 @@ function drawNativeText(
   raw.save().translate(options.x, options.y)
   if (options.angleDeg) raw.rotate(options.angleDeg)
   raw
-    .font(bold ? `${family}-Bold` : family)
+    .font(doc.fontForText(options.text, bold ? `${family}-Bold` : family))
     .fontSize(options.fontSize)
     .fillColor(options.fill)
   raw.fillOpacity(options.opacity ?? 1)
@@ -641,15 +642,17 @@ async function drawImage(
   raw.save().translate(geometry.center[0], geometry.center[1])
   if (geometry.rotation) raw.rotate((geometry.rotation * 180) / Math.PI)
   raw.opacity(geometry.opacity ?? 1)
+  const bounds = geometry.fitVisiblePixels ? await floorplanImageBounds(source) : null
+  const box = fitFloorplanImage(geometry.width, geometry.height, bounds)
   const options =
-    geometry.preserveAspectRatio === 'none'
-      ? { width: geometry.width, height: geometry.height }
+    bounds || geometry.preserveAspectRatio === 'none'
+      ? { width: box.width, height: box.height }
       : {
           fit: [geometry.width, geometry.height] as [number, number],
           align: 'center' as const,
           valign: 'center' as const,
         }
-  raw.image(dataUrl, -geometry.width / 2, -geometry.height / 2, options)
+  raw.image(dataUrl, box.x, box.y, options)
   raw.restore()
 }
 

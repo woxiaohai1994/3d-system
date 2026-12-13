@@ -693,7 +693,19 @@ export interface AlignOpeningToNearestToolCall {
   axis?: 'horizontal' | 'vertical' | 'both'
 }
 
+export type RoomTaskTool =
+  | { tool: 'inspect_room'; levelId?: string; roomId?: string; offset?: number }
+  | {
+      tool: 'set_room_goal'
+      levelId?: string
+      roomId: string
+      purpose: string
+      quantity: number
+      status: 'planned' | 'abandoned'
+    }
+
 export type AIToolCall =
+  | RoomTaskTool
   | import('../plugin-tools').PluginToolCall
   | AddItemToolCall
   | RemoveItemToolCall

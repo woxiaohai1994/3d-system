@@ -1,0 +1,121 @@
+'use client'
+
+import { useI18n } from '@pascal-app/editor/i18n'
+import { useCallback } from 'react'
+
+const chinese: Record<string, string> = {
+  'Convert IFC building models into Pascal scene-graph JSON.':
+    '将 IFC 建筑模型转换为 Pascal 场景 JSON 文件。',
+  'IFC → Pascal Converter': 'IFC 转 Pascal 转换器',
+  'Early alpha — conversion limitations': '早期版本的转换限制',
+  'Contributions welcome': '参与改进',
+  'Drop an IFC file here or': '将 IFC 文件拖到此处，或',
+  'browse to upload': '选择文件上传',
+  Examples: '示例',
+  'Error:': '错误：',
+  nodes: '个节点',
+  types: '种类型',
+  'Download IFC': '下载 IFC',
+  'Download Pascal JSON': '下载 Pascal JSON',
+  'Preview JSON': '预览 JSON',
+  Types: '类型',
+  All: '全部',
+  Levels: '楼层',
+  None: '全不选',
+  'No results': '没有找到匹配项',
+  'Showing first 50 results': '显示前 50 条结果',
+  'Navigation help': '视图操作说明',
+  'Orbit (left drag) · Pan (right drag) · Zoom (scroll) · Click an element to inspect':
+    '左键拖动环绕，右键拖动平移，滚轮缩放。点击构件可查看属性。',
+  Type: '类型',
+  'Type Name': '类型名称',
+  'IFC Type': 'IFC 类型',
+  'Global ID': '全局标识',
+  'Express ID': 'Express 标识',
+  Level: '楼层',
+  Geometry: '几何信息',
+  Start: '起点',
+  End: '终点',
+  Thickness: '厚度',
+  Height: '高度',
+  Width: '宽度',
+  Position: '位置',
+  Elevation: '标高',
+  'Sill Height': '窗台高度',
+  Polygon: '多边形',
+  Material: '材质',
+  Name: '名称',
+  'Copy to clipboard': '复制到剪贴板',
+  'Close JSON preview': '关闭 JSON 预览',
+  'Search elements by name, type, material, property...': '按名称、类型、材质或属性搜索构件…',
+  Grid: '网格',
+  'Fit scene': '适配场景',
+  Fit: '适配',
+  Walls: '墙体',
+  Stack: '叠层',
+  Solo: '单层',
+  Exploded: '分解',
+  Manual: '手动',
+  Full: '完整墙高',
+  Cutaway: '剖切',
+  Down: '低墙',
+  Translucent: '半透明',
+  Perspective: '透视',
+  Orthographic: '正交',
+  points: '个顶点',
+  'Loading file...': '正在加载文件…',
+  'Converting to Pascal': '正在转换为 Pascal 场景',
+  'Starting conversion...': '正在开始转换…',
+  'Conversion complete!': '转换完成',
+  'Conversion failed': '转换失败',
+  'Failed to load file': '文件加载失败',
+  'Please drop a valid IFC file': '请拖入有效的 IFC 文件',
+  'Initializing IFC parser...': '正在初始化 IFC 解析器…',
+  'Opening IFC model...': '正在打开 IFC 模型…',
+  'Analyzing spatial relationships...': '正在分析空间关系…',
+  'Processing sites...': '正在处理场地…',
+  'Processing buildings...': '正在处理建筑…',
+  'Processing levels...': '正在处理楼层…',
+  'Processing walls...': '正在处理墙体…',
+  'Processing beams...': '正在处理梁…',
+  'Simplifying converted scene...': '正在简化场景…',
+  'Building scene graph...': '正在构建场景结构…',
+  'Complete!': '完成',
+  'Duplex Apartment': '复式公寓',
+  'Multi-level apartment from IFC Tools Project': 'IFC Tools Project 的多层公寓模型',
+  'Dutch apartment complex (buildingSMART)': '荷兰公寓建筑群（buildingSMART）',
+  'Very large — may slow down or crash the browser when rendered.':
+    '模型较大，渲染时浏览器可能变慢或崩溃。',
+  'RAC Sample Project': 'RAC 示例项目',
+  'Revit commercial office building': 'Revit 商业办公楼',
+  'IFC Open House': 'IFC 开放住宅示例',
+  'Small residential house (IFC4)': '小型住宅（IFC4）',
+  'Paris Building': '巴黎建筑',
+  'Sample Castle': '城堡示例',
+  'Historic architecture demo model': '历史建筑演示模型',
+  'Revit Architectural': 'Revit 建筑',
+  'Autodesk Revit Architecture model': 'Autodesk Revit 建筑模型',
+  'Revit MEP': 'Revit 机电',
+  'Building systems from Revit MEP': 'Revit 机电系统模型',
+  'Revit Structural': 'Revit 结构',
+  'Structural engineering from Revit': 'Revit 结构工程模型',
+  'Sample House': '住宅示例',
+  'Complete residential house model': '完整住宅模型',
+  'IFC is a sprawling, loosely-followed standard and real-world exports vary a lot, so expect rough edges — misplaced or missing elements, default-height walls, skipped items.':
+    '不同软件导出的 IFC 文件存在差异，转换后可能出现构件错位、缺失、墙体采用默认高度或物品被跳过。',
+  '— a sample IFC that converts badly, or a PR improving the conversion, both help a lot.':
+    '。欢迎提交转换异常的 IFC 示例或改进转换功能的代码。',
+}
+
+export function useConverterText() {
+  const { locale, label } = useI18n()
+  return useCallback(
+    (value: string) => {
+      if (locale === 'en') return value
+      const loadError = /^Could not load (.*) \((\d+)\)$/.exec(value)
+      if (loadError) return `无法加载 ${loadError[1]}（HTTP ${loadError[2]}）`
+      return chinese[value] ?? label(value)
+    },
+    [locale, label],
+  )
+}

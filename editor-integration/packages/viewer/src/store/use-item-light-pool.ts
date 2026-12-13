@@ -11,6 +11,27 @@ export type LightRegistration = {
   hasSlider: boolean
 }
 
+export function itemLightRegistration(
+  nodeId: AnyNodeId,
+  effect: LightEffect,
+  interactive: Interactive,
+): LightRegistration {
+  const toggleIndex = interactive.controls.findIndex((c) => c.kind === 'toggle')
+  const sliderIndex = interactive.controls.findIndex((c) => c.kind === 'slider')
+  const sliderControl =
+    sliderIndex >= 0 ? (interactive.controls[sliderIndex] as SliderControl) : null
+
+  return {
+    nodeId,
+    effect,
+    toggleIndex,
+    sliderIndex,
+    hasSlider: sliderControl !== null,
+    sliderMin: sliderControl?.min ?? 0,
+    sliderMax: sliderControl?.max ?? 1,
+  }
+}
+
 type ItemLightPoolStore = {
   registrations: Map<string, LightRegistration>
   register: (key: string, nodeId: AnyNodeId, effect: LightEffect, interactive: Interactive) => void
@@ -21,21 +42,7 @@ export const useItemLightPool = create<ItemLightPoolStore>((set) => ({
   registrations: new Map(),
 
   register: (key, nodeId, effect, interactive) => {
-    const toggleIndex = interactive.controls.findIndex((c) => c.kind === 'toggle')
-    const sliderIndex = interactive.controls.findIndex((c) => c.kind === 'slider')
-    const sliderControl =
-      sliderIndex >= 0 ? (interactive.controls[sliderIndex] as SliderControl) : null
-
-    const registration: LightRegistration = {
-      nodeId,
-      effect,
-      toggleIndex,
-      sliderIndex,
-      hasSlider: sliderControl !== null,
-      sliderMin: sliderControl?.min ?? 0,
-      sliderMax: sliderControl?.max ?? 1,
-    }
-
+    const registration = itemLightRegistration(nodeId, effect, interactive)
     set((s) => {
       const next = new Map(s.registrations)
       next.set(key, registration)

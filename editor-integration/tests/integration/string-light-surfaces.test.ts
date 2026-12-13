@@ -1,3 +1,4 @@
+import { sceneNode } from './plugin-scene'
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
   ItemNode,
@@ -79,7 +80,9 @@ afterEach(() => {
   useScene.temporal.getState().clear()
   useScene.setState(saved)
   sceneRegistry.nodes.clear()
-  registered.forEach((o, id) => sceneRegistry.nodes.set(id, o))
+  registered.forEach((o, id) => {
+    sceneRegistry.nodes.set(id, o)
+  })
   restore()
   globalThis.requestAnimationFrame = raf
   globalThis.cancelAnimationFrame = cancelRaf
@@ -94,14 +97,16 @@ test('surface drag previews without history, commits one transaction and retains
   const patch = moveLightSupport(light, object, 0, new Vector3(...hit.point), lookup, hit.targetId)
   useLiveNodeOverrides.getState().set(light.id, patch)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   const next = updateLight(light.id, patch)
   useLiveNodeOverrides.getState().clear(light.id)
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useScene.temporal.getState().redo()
-  const loaded = JSON.parse(JSON.stringify(useScene.getState().nodes[light.id])) as StringLightNode
+  const loaded = JSON.parse(
+    JSON.stringify(sceneNode(useScene.getState().nodes, light.id)),
+  ) as StringLightNode
   expect(loaded).toEqual(next)
   mesh.position.x = 2
   expect(resolveLightPoints(loaded, object, lookup)[0]).toEqual([3, 0.3, 0.2])
@@ -110,14 +115,16 @@ test('surface drag previews without history, commits one transaction and retains
 test('2D retains the original surface nearby, previews the moved host position and detaches on Alt', () => {
   mesh.position.x = 2
   const drag = pointAffordance.start({
+    nodes: useScene.getState().nodes,
     node: light,
     payload: { index: 0 },
     initialPlanPoint: [3, 0],
     gridSnapStep: 0,
-  } as Parameters<typeof pointAffordance.start>[0])
-  drag.apply({ planPoint: [3, 0.2], modifiers: { altKey: false } } as Parameters<
-    typeof drag.apply
-  >[0])
+  })
+  drag.apply({
+    planPoint: [3, 0.2],
+    modifiers: { altKey: false, shiftKey: false, ctrlKey: false, metaKey: false },
+  })
   expect(useLiveNodeOverrides.getState().get(light.id)).toMatchObject({
     points: [
       [3, 0, 0.2],
@@ -125,20 +132,24 @@ test('2D retains the original surface nearby, previews the moved host position a
     ],
     anchors: [{ nodeId: host.id }],
   })
+  if (!drag.commit) throw new Error('Expected live-preview commit')
   drag.commit()
-  const next = useScene.getState().nodes[light.id] as unknown as StringLightNode
+  const next = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
   expect(resolveLightPoints(next, object, lookup)[0]).toEqual([3, 0, 0.2])
   const free = pointAffordance.start({
+    nodes: useScene.getState().nodes,
     node: next,
     payload: { index: 0 },
     initialPlanPoint: [3, 0.2],
     gridSnapStep: 0,
-  } as Parameters<typeof pointAffordance.start>[0])
-  free.apply({ planPoint: [3, 0.3], modifiers: { altKey: true } } as Parameters<
-    typeof free.apply
-  >[0])
+  })
+  free.apply({
+    planPoint: [3, 0.3],
+    modifiers: { altKey: true, shiftKey: false, ctrlKey: false, metaKey: false },
+  })
+  if (!free.commit) throw new Error('Expected live-preview commit')
   free.commit()
-  expect(useScene.getState().nodes[light.id]).toMatchObject({ anchors: [] })
+  expect(sceneNode(useScene.getState().nodes, light.id)).toMatchObject({ anchors: [] })
 })
 
 test('floorplan renderer follows committed host poses and undo without a mounted 3D scene', () => {
@@ -146,7 +157,7 @@ test('floorplan renderer follows committed host poses and undo without a mounted
   light = updateLight(light.id, { curve: 'straight' })
   const draw = () =>
     stringLightDefinition.floorplan!(light, {
-      resolve: (id) => useScene.getState().nodes[id] as never,
+      resolve: (id: string) => sceneNode(useScene.getState().nodes, id) as never,
       parent: level,
       children: [],
       siblings: [],
@@ -188,21 +199,24 @@ test('2D-only support editing rebases untouched anchors and commits one undo ste
   useScene.getState().updateNode(host.id, { position: [2, 0, 0], rotation: [0, Math.PI / 2, 0] })
   useScene.temporal.getState().clear()
   const drag = pointAffordance.start({
+    nodes: useScene.getState().nodes,
     node: light,
     payload: { index: 1 },
     initialPlanPoint: [4, 0],
     gridSnapStep: 0,
-  } as Parameters<typeof pointAffordance.start>[0])
-  drag.apply({ planPoint: [4, 0.5], modifiers: { altKey: true } } as Parameters<
-    typeof drag.apply
-  >[0])
+  })
+  drag.apply({
+    planPoint: [4, 0.5],
+    modifiers: { altKey: true, shiftKey: false, ctrlKey: false, metaKey: false },
+  })
   const preview = useLiveNodeOverrides.getState().get(light.id) as Partial<StringLightNode>
   expect(preview.points![0]![0]).toBeCloseTo(2)
   expect(preview.points![0]![2]).toBeCloseTo(-1)
   expect(preview.points![1]).toEqual([4, 0, 0.5])
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
+  if (!drag.commit) throw new Error('Expected live-preview commit')
   drag.commit()
-  const next = useScene.getState().nodes[light.id] as unknown as StringLightNode
+  const next = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
   const draw = (n: StringLightNode) =>
     resolveLightNode(
       n,
@@ -212,7 +226,7 @@ test('2D-only support editing rebases untouched anchors and commits one undo ste
   expect(next.anchors).toHaveLength(1)
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useScene.temporal.getState().redo()
   useScene.getState().updateNode(host.id, { position: [3, 0, 0] })
   expect(draw(next).points[0]![0]).toBeCloseTo(3)
@@ -243,7 +257,7 @@ test('2D-only batch insertion uses the visible path and preserves bindings throu
   ])
   expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
 })
 
 test('batch supports snapshot moved hosts, preview without history and preserve product settings through undo/reload', () => {
@@ -254,7 +268,7 @@ test('batch supports snapshot moved hosts, preview without history and preserve 
   useLiveNodeOverrides.getState().set(light.id, result.patch)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   useLiveNodeOverrides.getState().clear(light.id)
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   const next = updateLight(light.id, result.patch)
   expect(next.points).toHaveLength(5)
   expect([next.spacing, next.bulbSize, next.colors]).toEqual([
@@ -268,9 +282,9 @@ test('batch supports snapshot moved hosts, preview without history and preserve 
   mesh.position.y += 1
   expect(resolveLightPoints(loaded, object, lookup)[0]).toEqual([1, 3, 0])
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[light.id]).toEqual(light as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useScene.temporal.getState().redo()
-  expect(useScene.getState().nodes[light.id]).toEqual(next as never)
+  expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(next as never)
 })
 
 test('new supports bind only to the chosen surface within range and survive neighbouring removal', () => {

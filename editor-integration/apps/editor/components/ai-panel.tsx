@@ -1,17 +1,10 @@
 'use client'
 
-import { useSidebarStore } from '@pascal-app/editor'
-import {
-  bindAIProject,
-  resetAIExecutionMode,
-  setAIConnection,
-  stopAI,
-  useAIChat,
-} from '@pascal-app/editor/ai/host'
-import { type AIThinking, getThinkingOptions } from '@pascal-app/editor/ai/profiles'
+import { useSidebarStore } from '@pascal-app/editor/ui/sidebar'
 import { AIChatPanel } from '@pascal-app/editor/ai/ui'
+import { bindAIProject, setAIConnection, useAIChat } from '@pascal-app/editor/ai/host'
 import { type MessageId, useI18n } from '@pascal-app/editor/i18n'
-import { RefreshCw, Settings } from 'lucide-react'
+import { Settings } from 'lucide-react'
 import {
   createContext,
   type ReactNode,
@@ -22,12 +15,13 @@ import {
   useState,
 } from 'react'
 import {
-  type ChatSelection,
   chatModelOptions,
+  type ChatSelection,
   readChatSelection,
   resolveChatSelection,
 } from './ai-chat-selection'
-import { AIConfigSelect } from './ai-config-select'
+import { FloorPlanImport } from './ai-reference'
+import { useHarnessWeb } from './harness-web-panel'
 import { readModelCache, replaceModelCache } from './ai-model-cache'
 import { type AIPreferences, preferencesRequest } from './ai-preferences-client'
 import { AISettings, type ProfileList } from './ai-settings'
@@ -50,7 +44,12 @@ function useConfiguration(projectId: string) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<MessageId | null>(null)
   const [settings, setSettings] = useState(false)
-  const [draft, setDraft] = useState('')
+  const [opened, setOpened] = useState(false)
+  const [shared, setShared] = useState(false)
+  useEffect(() => {
+    setShared(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname))
+  }, [])
+  const harness = useHarnessWeb(projectId, selection, opened && !loading && !shared, data.revision)
   const revision = useRef(0)
   const lifetime = useRef<AbortController | null>(null)
   const savingRef = useRef(false)
@@ -103,12 +102,10 @@ function useConfiguration(projectId: string) {
     }
   }
   useEffect(() => {
-    setDraft('')
     setLoading(true)
     setSaving(false)
     savingRef.current = false
     setError(null)
-    resetAIExecutionMode()
     setAIConnection({ profileId: '', locale: 'zh-CN' })
     const cleanup = bindAIProject(projectId)
     useAIChat.getState().setProjectContext(projectId)
@@ -142,8 +139,6 @@ function useConfiguration(projectId: string) {
       })
     return () => {
       load.abort()
-      stopAI()
-      resetAIExecutionMode()
       cleanup()
     }
   }, [projectId, apply])
@@ -152,8 +147,9 @@ function useConfiguration(projectId: string) {
   }, [selection, locale, loading])
   return {
     data,
-    draft,
-    setDraft,
+    harness,
+    shared,
+    setOpened,
     selection,
     catalogs,
     loading,
@@ -171,7 +167,6 @@ function useConfiguration(projectId: string) {
       setSettings(false)
     },
     onProfiles: (next: ProfileList, selected?: string) => {
-      stopAI()
       setData(next)
       const cache = readModelCache()
       setCatalogs(cache)
@@ -197,122 +192,63 @@ export function AIProvider({ projectId, children }: { projectId: string; childre
 export function AIPanel() {
   const ai = useContext(AIContext)
   const { t } = useI18n()
-  const busy = useAIChat(
-    (s) => s.isAIProcessing || s.isStreaming || !!s.pendingQuestion || s.loopState === 'paused',
-  )
+  const setOpened = ai?.setOpened
   useEffect(() => {
+    setOpened?.(true)
     const sidebar = useSidebarStore.getState()
-    if (window.matchMedia('(min-width: 768px)').matches && sidebar.width < 440)
-      sidebar.setWidth(440)
-  }, [])
+    if (window.matchMedia('(min-width: 768px)').matches && sidebar.width < 480)
+      sidebar.setWidth(480)
+  }, [setOpened])
   if (!ai) return null
-  if (ai.settings)
+  if (!ai.shared && (ai.settings || (!ai.loading && !ai.error && !ai.selection.profileId)))
     return <AISettings data={ai.data} onChange={ai.onProfiles} onClose={ai.onCloseSettings} />
-  const options = chatModelOptions(ai.data.profiles, ai.catalogs)
-  const profile = ai.data.profiles.find((p) => p.id === ai.selection.profileId)
-  const thinkingOptions = profile
-    ? getThinkingOptions({ ...profile, model: ai.selection.model })
-    : (['auto'] as const)
-  const openSettings = () => {
-    stopAI()
-    ai.setSettings(true)
-  }
   return (
-    <section
-      aria-label={t('AI Assistant')}
-      className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
-    >
-      <div className="flex h-[53px] shrink-0 items-center justify-between border-b border-border/50 px-4">
-        <h2 className="text-sm font-semibold">{t('AI Assistant')}</h2>
-        <div className="ml-auto flex items-center gap-1">
+    <section aria-label={t('AI Assistant')} className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/50 px-3 py-1">
+        <span className="mr-auto text-xs font-medium text-muted-foreground">{ai.shared ? t('AI Assistant') : 'DeepSeek Harness'}</span>
+        <FloorPlanImport
+          models={chatModelOptions(ai.data.profiles, ai.catalogs)}
+          selected={JSON.stringify([ai.selection.profileId, ai.selection.model])}
+          disabled={ai.loading || ai.saving}
+        />
+        {!ai.shared && <button
+          type="button"
+          aria-label={t('API settings')}
+          title={t('API settings')}
+          className="rounded p-1.5 hover:bg-accent"
+          onClick={() => ai.setSettings(true)}
+        >
+          <Settings className="h-4 w-4" />
+        </button>}
+      </div>
+      {ai.error || ai.harness.error ? (
+        <div role="alert" className="p-4 text-sm">
+          {ai.error ? t(ai.error) : ai.harness.error}
           <button
             type="button"
-            aria-label={t('Reload configurations')}
-            title={t('Reload configurations')}
-            disabled={ai.loading || ai.saving || busy}
-            onClick={() => void ai.reload()}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent disabled:opacity-40"
+            className="ml-2 underline"
+            onClick={() => (ai.error ? void ai.reload() : ai.harness.retry())}
           >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-          <button
-            aria-label={t('API settings')}
-            title={t('API settings')}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-primary/40"
-            onClick={openSettings}
-            type="button"
-          >
-            <Settings className="h-4 w-4" />
+            重试
           </button>
         </div>
-      </div>
-      {(ai.saving || ai.error) && (
-        <p
-          role={ai.error ? 'alert' : 'status'}
-          className="shrink-0 border-b border-border/50 px-4 py-2 text-xs text-muted-foreground"
-        >
-          {t(ai.error ?? 'Saving AI preferences…')}
+      ) : ai.shared ? (
+        ai.loading ? <p className="p-4 text-sm">{t('Loading…')}</p> :
+        ai.selection.profileId ? <AIChatPanel useSharedProvider /> :
+        <p className="p-4 text-sm">{t('Configure a model on the host computer, then refresh this page.')}</p>
+      ) : ai.harness.url ? (
+        <iframe
+          title="DeepSeek Harness"
+          src={ai.harness.url}
+          allow="clipboard-write"
+          referrerPolicy="no-referrer"
+          className="min-h-0 w-full flex-1 border-0"
+        />
+      ) : (
+        <p role="status" className="p-4 text-sm text-muted-foreground">
+          正在连接 Harness…
         </p>
       )}
-      <AIChatPanel
-        configured={!ai.loading && !!profile}
-        draft={ai.draft}
-        onDraftChange={ai.setDraft}
-        onConfigure={openSettings}
-        composerControls={
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">
-            <div className="min-w-0 flex-1">
-              <AIConfigSelect
-                label={t('Model')}
-                compact
-                value={JSON.stringify([ai.selection.profileId, ai.selection.model])}
-                disabled={ai.loading || ai.saving || busy}
-                options={options}
-                emptyMessage={t('Add an API configuration to start using AI.')}
-                placeholder={t(ai.loading ? 'Loading…' : 'Choose a model')}
-                action={{ label: t('API settings'), onSelect: openSettings }}
-                onChange={(value) => {
-                  const option = options.find((o) => o.value === value)
-                  if (
-                    option &&
-                    value !== JSON.stringify([ai.selection.profileId, ai.selection.model])
-                  )
-                    ai.select({
-                      profileId: option.profileId,
-                      model: option.model,
-                      thinking: 'auto',
-                    })
-                }}
-              />
-            </div>
-            <div className="max-w-[45%] shrink-0">
-              <AIConfigSelect
-                label={t('Thinking effort')}
-                compact
-                value={ai.selection.thinking}
-                disabled={ai.loading || ai.saving || busy || !profile || thinkingOptions.length < 2}
-                options={thinkingOptions.map((value) => ({
-                  value,
-                  label: t(
-                    (
-                      {
-                        auto: 'Model default',
-                        off: 'Thinking off',
-                        on: 'Thinking on',
-                        low: 'Low effort',
-                        medium: 'Medium effort',
-                        high: 'High effort',
-                        max: 'Maximum effort',
-                      } as const
-                    )[value],
-                  ),
-                }))}
-                onChange={(value) => ai.select({ ...ai.selection, thinking: value as AIThinking })}
-              />
-            </div>
-          </div>
-        }
-      />
     </section>
   )
 }

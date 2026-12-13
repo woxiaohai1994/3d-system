@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { LightSettings, parseLightSettings, type Vec3 } from './schema'
 
+export type QuickMode = 'auto' | 'straight' | 'sag'
 export const useLightDraft = create<{
   settings: LightSettings
   points: Vec3[]
@@ -9,6 +10,7 @@ export const useLightDraft = create<{
   elevation: number
   error: string
   finish: (() => void) | null
+  quick: QuickMode | null
   guideOnly: boolean
   feedback: { point: Vec3; height: number; targetId: string | null } | null
 }>(() => ({
@@ -19,6 +21,7 @@ export const useLightDraft = create<{
   elevation: 2.5,
   error: '',
   finish: null,
+  quick: null,
   guideOnly: false,
   feedback: null,
 }))

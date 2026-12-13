@@ -1,7 +1,7 @@
 'use client'
-import { PanelToggle } from './panel-toggle'
 import { type AnyNode, type AnyNodeId, useScene } from '@pascal-app/core'
 import {
+  ToggleControl,
   ActionButton,
   ActionGroup,
   FloorplanPreview,
@@ -97,7 +97,7 @@ export function BlendControls({
   if (node.mode !== 'path') return null
   const warning = resolveLightNode(node, liveLightContext(nodes)).warning
   const toggle = (label: string, value: boolean, set: (value: boolean) => void) => (
-    <PanelToggle label={label} checked={value} onChange={set} />
+    <ToggleControl label={label} checked={value} onChange={set} />
   )
   return (
     <PanelSection title={t('混合布置', 'Blend layout')}>
@@ -173,7 +173,6 @@ export function BlendControls({
               setOpen(true)
             }}
           />
-
         </>
       )}
       {error && (
@@ -196,9 +195,8 @@ export function BlendControls({
               )}
             </DialogDescription>
           </DialogHeader>
-          <div
-            className="max-h-36 space-y-1 overflow-y-auto"
-            role="group"
+          <fieldset
+            className="max-h-36 min-w-0 space-y-1 overflow-y-auto border-0 p-0"
             aria-label={t('另一侧边界', 'Opposite boundary')}
           >
             {candidates.map((candidate) => (
@@ -220,7 +218,7 @@ export function BlendControls({
                 )}
               </p>
             )}
-          </div>
+          </fieldset>
           <div className="flex flex-col gap-1.5">
             <SliderControl
               label={t('中间灯串数量', 'Intermediate strings')}

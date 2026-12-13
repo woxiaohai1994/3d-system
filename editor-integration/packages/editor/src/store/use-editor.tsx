@@ -1095,7 +1095,9 @@ const useEditor = create<EditorState>()(
           else selectDefaultBuildingAndLevel()
         }
         if (next.mode === 'material-paint') get().primeMaterialPaintFromSelection()
-        if (next.mode === 'terrain-sculpt') {
+        if (next.mode === 'pan' && phase === 'site') {
+          useViewer.getState().setSelection({ buildingId: null })
+        } else if (next.mode === 'pan' || next.mode === 'terrain-sculpt') {
           useViewer.getState().setSelection({ selectedIds: [], zoneId: null })
         }
         syncBrushModeScope(next.mode)
@@ -1183,7 +1185,11 @@ const useEditor = create<EditorState>()(
           return
         }
         const targetNode = node
-        const isNew = Boolean((targetNode as { metadata?: { isNew?: boolean } }).metadata?.isNew)
+        // An item duplicate is an uninserted prototype. A picked scene item
+        // keeps its identity even if an older document retained the draft flag.
+        const isNew =
+          Boolean((targetNode as { metadata?: { isNew?: boolean } }).metadata?.isNew) &&
+          !(targetNode.type === 'item' && useScene.getState().nodes[targetNode.id])
         if (isNew) {
           scope.begin({
             kind: 'placing',

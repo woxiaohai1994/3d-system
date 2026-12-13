@@ -1,7 +1,12 @@
 'use client'
-import { PanelToggle } from './panel-toggle'
 import { useLiveNodeOverrides, useScene } from '@pascal-app/core'
-import { ActionButton, ActionGroup, PanelSection, SliderControl } from '@pascal-app/editor'
+import {
+  ToggleControl,
+  ActionButton,
+  ActionGroup,
+  PanelSection,
+  SliderControl,
+} from '@pascal-app/editor'
 import {
   Dialog,
   DialogContent,
@@ -43,7 +48,7 @@ export function SurfaceLayoutControls({
     [error, setError] = useState('')
   const set = (patch: Partial<SurfaceLayoutOptions>) => setOptions((o) => ({ ...o, ...patch }))
   const preview = useMemo(() => {
-    if (!open || !parentId) return null
+    if (!open || !parentId || !nodes[parentId as keyof typeof nodes]) return null
     try {
       return { result: prepareSurfaceLayout(value, parentId, options) }
     } catch (e) {
@@ -166,10 +171,7 @@ export function SurfaceLayoutControls({
                 : t('沿挂点贴合', 'Follow supports')}
             </DialogTitle>
             <DialogDescription>
-              {t(
-                '应用路径后可继续调整挂点。',
-                'Supports remain editable after applying the path.',
-              )}
+              {t('应用路径后可继续调整挂点。', 'Supports remain editable after applying the path.')}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
@@ -194,7 +196,7 @@ export function SurfaceLayoutControls({
                 />
                 {number('range', t('表面搜索范围', 'Search distance'), 0.02, 10, 0.05)}
                 {number('step', t('路径采样间距', 'Path sample spacing'), 0.02, 2, 0.02)}
-                <PanelToggle
+                <ToggleControl
                   label={t('允许跨越模型空隙', 'Bridge surface gaps')}
                   checked={allowGaps}
                   onChange={setAllowGaps}
@@ -253,7 +255,7 @@ export function SurfaceLayoutControls({
                     })
                   }
                 />
-                <PanelToggle
+                <ToggleControl
                   label={t('反向缠绕', 'Reverse winding')}
                   checked={options.clockwise}
                   onChange={(clockwise) => set({ clockwise })}

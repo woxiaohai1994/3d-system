@@ -186,7 +186,7 @@ export function CameraRigObjectGizmo({ node }: { node: SceneCameraNode }) {
       () => context?.axes ?? new Matrix4(),
       (target) =>
         target === viewfinderCanvas && viewfinderCanvas
-          ? rigViewfinderSurface(node, viewfinderCanvas, true)
+          ? rigViewfinderSurface(node, viewfinderCanvas)
           : { canvas: gl.domElement, camera, rect: () => gl.domElement.getBoundingClientRect() },
       undefined,
       () => context?.axes ?? new Matrix4(),

@@ -3,7 +3,7 @@ import {
   BlockNode,
   type GridEvent,
   ItemNode,
-  type LevelNode,
+  LevelNode,
   type NodeEvent,
   useScene,
   type WallEvent,
@@ -23,6 +23,7 @@ beforeEach(() => {
     ...state,
     nodes: {
       ...state.nodes,
+      [LEVEL_ID]: LevelNode.parse({ id: LEVEL_ID }),
       [BLOCK_ID]: BlockNode.parse({ id: BLOCK_ID, parentId: LEVEL_ID }),
     },
   }))
@@ -268,10 +269,13 @@ describe('faceHostStrategy', () => {
   })
 
   test('restores floor-local position and rotation when an item leaves a block face', () => {
+    useScene.setState(({ nodes }) => ({
+      nodes: { ...nodes, [BLOCK_ID]: BlockNode.parse({ ...nodes[BLOCK_ID], rotation: Math.PI / 2 }) },
+    }))
     const context = floorItemContext()
     context.state.surface = 'block-face'
     context.state.blockId = BLOCK_ID
-    context.currentCursorRotationY = Math.PI / 4
+    context.currentCursorRotationY = 0
     context.gridPosition.set(1, -0.5, 2)
     context.draftItem = ItemNode.parse({
       id: 'item_moving-potted-plant',
@@ -282,12 +286,15 @@ describe('faceHostStrategy', () => {
       blockFaceId: 'f-top',
     })
 
-    expect(faceHostStrategy.leave(context)).toMatchObject({
+    const result = faceHostStrategy.leave(context)
+    if (!result) throw new Error('Expected a transition to the floor')
+    expect(result.cursorRotationY).toBeCloseTo((3 * Math.PI) / 4)
+    expect(result).toMatchObject({
       nodeUpdate: {
         parentId: LEVEL_ID,
         blockFaceId: undefined,
         position: [1, 0, 2],
-        rotation: [0, Math.PI / 4, 0],
+        rotation: [0, result.cursorRotationY, 0],
       } satisfies Partial<ItemNode>,
       gridPosition: [1, 0, 2],
       cursorPosition: [1, 0, 2],

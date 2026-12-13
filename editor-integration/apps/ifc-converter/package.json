@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@pascal-app/core": "*",
+    "@pascal-app/editor": "*",
     "@pascal-app/ifc-converter": "*",
     "@pascal-app/nodes": "*",
     "@pascal-app/viewer": "*",

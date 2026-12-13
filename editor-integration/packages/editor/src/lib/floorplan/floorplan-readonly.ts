@@ -5,6 +5,7 @@ import {
 } from './floorplan-extension'
 
 export type FloorplanViewState = {
+  locale?: 'en' | 'zh-CN'
   automaticDimensions?: boolean
   selected: boolean
   unit: 'metric' | 'imperial'
@@ -56,6 +57,7 @@ export function buildFloorplanContext(
     levelData,
     sceneNodes: nodes,
     extensions: createFloorplanContextExtensions({
+      locale: viewState.locale,
       automaticDimensions: viewState.automaticDimensions,
       metricNotation: viewState.metricNotation ?? 'meters',
       purpose: viewState.purpose ?? 'edit',

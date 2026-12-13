@@ -1,0 +1,117 @@
+--- a/src/panel.tsx
++++ b/src/panel.tsx
+@@ -1,6 +1,6 @@
+ 'use client'
+ 
+-import { useI18n } from '@pascal-app/editor/i18n'
++import { pluginDiagnostic, useI18n } from '@pascal-app/editor/i18n'
+ import { type AnyNode, type AnyNodeId, useScene } from '@pascal-app/core'
+ import { SegmentedControl, SliderControl, useEditor } from '@pascal-app/editor'
+ import { useViewer } from '@pascal-app/viewer'
+@@ -115,7 +115,7 @@
+   framingNode: (FramingNode & { id: string }) | undefined
+   result: ReturnType<typeof computeLevel> | null
+ }) {
+-  const { t: uiText, label: uiLabel } = useI18n()
++  const { locale, t: uiText, label: uiLabel } = useI18n()
+ 
+   // Client-only guess: the timezone differs between SSR and browser, which
+   // would desync hydration — render a stable label first, fill in on mount.
+@@ -298,18 +298,18 @@
+               <div className="mt-0.5 flex flex-col gap-0.5 pl-1">
+                 {warningLines.map((line) =>
+                   line.kind === 'single' ? (
+-                    <span className="block text-amber-500/80" key={line.text}>
+-                      {line.text}
++                    <span className="block text-amber-500/80" key={pluginDiagnostic(locale, line.text)}>
++                      {pluginDiagnostic(locale, line.text)}
+                     </span>
+                   ) : (
+                     <details key={line.message}>
+                       <summary className="cursor-pointer text-amber-500/80">
+-                        {line.label} ({line.warnings.length}): {line.message}
++                        {pluginDiagnostic(locale, line.label)} ({line.warnings.length}): {pluginDiagnostic(locale, line.message)}
+                       </summary>
+                       <div className="mt-0.5 flex flex-col gap-0.5 pl-2">
+                         {line.warnings.map((warning) => (
+                           <span className="block text-amber-500/60" key={warning}>
+-                            {warning}
++                            {pluginDiagnostic(locale, warning)}
+                           </span>
+                         ))}
+                       </div>
+@@ -326,7 +326,7 @@
+ }
+ 
+ function TakeoffSection({ result }: { result: NonNullable<ReturnType<typeof computeLevel>> }) {
+-  const { t: uiText, label: uiLabel } = useI18n()
++  const { locale, t: uiText, label: uiLabel } = useI18n()
+ 
+   const rows = useMemo(
+     () => computeTakeoff(result.members, result.fixtures, result.areas),
+@@ -384,16 +384,16 @@
+               {sectionRows.map((row) => (
+                 <div
+                   className="flex items-baseline justify-between gap-2 text-[11px]"
+-                  key={`${uiLabel(row.item)}-${uiLabel(row.detail)}`}
+-                  title={`${uiLabel(row.item)} — ${uiLabel(row.detail)}`}
++                  key={`${pluginDiagnostic(locale, row.item)}-${pluginDiagnostic(locale, row.detail)}`}
++                  title={`${pluginDiagnostic(locale, row.item)} — ${pluginDiagnostic(locale, row.detail)}`}
+                 >
+                   <span
+                     className={`min-w-0 flex-1 text-sidebar-foreground/70 ${
+                       section === 'Flags' ? 'whitespace-normal break-words' : 'truncate'
+                     }`}
+                   >
+-                    {uiLabel(row.item)}
+-                    <span className="text-sidebar-foreground/40"> {uiLabel(row.detail)}</span>
++                    {pluginDiagnostic(locale, row.item)}
++                    <span className="text-sidebar-foreground/40"> {pluginDiagnostic(locale, row.detail)}</span>
+                   </span>
+                   <span className="shrink-0 tabular-nums text-sidebar-foreground/90">
+                     {row.quantity} {row.unit}
+@@ -430,7 +430,7 @@
+ }: {
+   result: NonNullable<ReturnType<typeof computeLevel>>
+ }) {
+-  const { t: uiText, label: uiLabel } = useI18n()
++  const { locale, t: uiText, label: uiLabel } = useI18n()
+ 
+   const c = result.characteristics
+   if (!c || result.members.length === 0) return null
+@@ -468,7 +468,7 @@
+           )
+         })}
+         <p className="mt-1 text-[10px] text-sidebar-foreground/40 leading-relaxed">
+-          {c.notes.join(' · ')}
++          {c.notes.map(note => pluginDiagnostic(locale, note)).join(' · ')}
+         </p>
+       </div>
+     </details>
+@@ -633,7 +633,7 @@
+   codeName: string
+   notes: string[]
+ }) {
+-  const { t: uiText, label: uiLabel } = useI18n()
++  const { locale, t: uiText, label: uiLabel } = useI18n()
+ 
+   const [query, setQuery] = useState('')
+   const [open, setOpen] = useState(false)
+@@ -680,7 +680,7 @@
+               className="block w-full px-2 py-1.5 text-left text-xs hover:bg-sidebar-accent"
+               onClick={() => pick('AUTO')}
+             >
+-              {guess ? uiText("Auto — {arg0} ({arg1})", {arg0: guess.code, arg1: guess.reason}) : uiText("Auto")}
++              {guess ? uiText("Auto — {arg0} ({arg1})", {arg0: guess.code, arg1: pluginDiagnostic(locale, guess.reason)}) : uiText("Auto")}
+             </button>
+             {filtered.map((o) => (
+               <button
+@@ -719,7 +719,7 @@
+           notes paragraph. */}
+       {notes.length > 0 && (
+         <p className="text-[10px] text-sidebar-foreground/40 leading-relaxed">
+-          {notes.join(' · ')}
++          {notes.map(note => pluginDiagnostic(locale, note)).join(' · ')}
+         </p>
+       )}
+     </div>

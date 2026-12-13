@@ -2,24 +2,42 @@
 
 import {
   type AnyNodeId,
+  getScenePlaybackTime,
+  registerScenePlaybackSampler,
   sceneRegistry,
   useLiveNodeOverrides,
   useLiveTransforms,
   useRegistry,
   useScene,
-  getScenePlaybackTime,
-  registerScenePlaybackSampler,
 } from '@pascal-app/core'
-import { useAssetUrl, useGLTFKTX2, useNodeEvents, useViewer } from '@pascal-app/viewer'
-import { useFrame } from '@react-three/fiber'
-import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Group, Mesh, type Object3D } from 'three'
-import { buildLightGeometry, type LightGeometry } from './geometry'
+import {
+  registerEmitters,
+  useAssetUrl,
+  useGLTFKTX2,
+  useNodeEvents,
+  useViewer,
+} from '@pascal-app/viewer'
+import { useFrame, useThree } from '@react-three/fiber'
+import {
+  Component,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { Group, Matrix4, Mesh, type Object3D } from 'three'
 import { setAssetError, setAssetMaterials } from './assets'
-import { LIGHT_KIND, type StringLightNode, type Vec3 } from './schema'
-import { liveLightContext, resolveLightNode } from './resolved-light'
-import { applyLightShading } from './shading'
+import { bulbHead } from './appearance'
+import { bulbEmitters } from './emitters'
 import { registerEffectPlayback } from './effect-playback'
+import { buildLightGeometry, geometryKey, type LightGeometry } from './geometry'
+import { createLightFade, lampLevel } from './light-fade'
+import { liveLightContext, resolveLightNode } from './resolved-light'
+import { LIGHT_KIND, type StringLightNode, type Vec3 } from './schema'
+import { applyLightShading } from './shading'
 
 class AssetBoundary extends Component<
   { children: ReactNode; fallback: ReactNode; src: string },
@@ -41,19 +59,53 @@ function Geometry({ node, model }: { node: StringLightNode; model?: Object3D }) 
     textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset),
     sceneTheme = useViewer((s) => s.sceneTheme)
+  const timed = useViewer((s) => s.lightingTheme)
+  const target = lampLevel(node.followSun === false ? null : timed) * node.brightness
+  const fade = useRef(createLightFade(target))
+  const intensity = useRef(target)
   const effectTime = useRef(0)
   const animationTime = useRef(0)
-  const previous = useRef<LightGeometry | null>(null)
+  const previous = useRef<{ geometry: LightGeometry; shape: string; model?: Object3D } | null>(null)
+  const shape = useMemo(() => geometryKey(node), [node])
+  // Palette/brightness/effect changes reuse GPU resources. Use the latest node
+  // only when the layout or the loaded model changes.
   const geometry = useMemo(() => {
+    const last = previous.current
+    if (last && last.shape === shape && last.model === model) return last.geometry
     const next = buildLightGeometry(node, model)
-    if (previous.current) next.transitionColors(previous.current.colors(), animationTime.current)
-    next.animate(animationTime.current, effectTime.current)
+    if (previous.current)
+      next.transitionColors(previous.current.geometry.colors(), animationTime.current)
+    next.animate(animationTime.current, effectTime.current, false, intensity.current)
     return next
-  }, [node, model])
+  }, [shape, model, node])
+  useLayoutEffect(() => {
+    if (previous.current?.geometry === geometry) {
+      geometry.updateLighting(node, animationTime.current, effectTime.current)
+      geometry.animate(animationTime.current, effectTime.current, false, intensity.current)
+    }
+  }, [node, geometry])
+  const depth = useViewer((s) => s.depthMode)
+  const head = bulbHead(node)
+  const diameter = node.bulbSize
+  const source = useMemo(
+    () => bulbEmitters(geometry, head, diameter, node.reachScale),
+    [geometry, head, diameter, node.reachScale],
+  )
+  const scene = useThree((s) => s.scene)
+  const illuminate =
+    textures &&
+    !depth &&
+    shading === 'rendered' &&
+    node.visible !== false &&
+    !node.metadata?.lightDraft
+  useEffect(
+    () => (illuminate && source ? registerEmitters(scene, source) : undefined),
+    [scene, source, illuminate],
+  )
   useEffect(() => {
-    previous.current = geometry
+    previous.current = { geometry, shape, model }
     return () => geometry.dispose()
-  }, [geometry])
+  }, [geometry, shape, model])
   useEffect(
     () => applyLightShading(geometry.group, shading, textures, colorPreset, sceneTheme),
     [geometry, shading, textures, colorPreset, sceneTheme],
@@ -77,20 +129,39 @@ function Geometry({ node, model }: { node: StringLightNode; model?: Object3D }) 
     if (getScenePlaybackTime() !== null) return
     animationTime.current = clock.elapsedTime
     effectTime.current += delta * (node.effectSpeed ?? 1) * (node.playbackRate ?? 1)
-    if (node.sway || node.effect !== 'steady' || geometry.isTransitioning())
-      geometry.animate(clock.elapsedTime, effectTime.current)
-  })
-  useEffect(() => registerScenePlaybackSampler((time) => {
-    geometry.animate(time ?? animationTime.current, time === null ? effectTime.current : time * (node.effectSpeed ?? 1) * (node.playbackRate ?? 1), time !== null)
-  }), [geometry, node.effectSpeed, node.playbackRate])
+    const next = fade.current(target, delta)
+    if (
+      next !== intensity.current ||
+      node.sway ||
+      node.effect !== 'steady' ||
+      geometry.isTransitioning()
+    )
+      geometry.animate(clock.elapsedTime, effectTime.current, false, next)
+    intensity.current = next
+  }, -0.1)
+  useEffect(
+    () =>
+      registerScenePlaybackSampler((time) => {
+        geometry.animate(
+          time ?? animationTime.current,
+          time === null
+            ? effectTime.current
+            : time * (node.effectSpeed ?? 1) * (node.playbackRate ?? 1),
+          time !== null,
+          time !== null ? target : intensity.current,
+        )
+      }),
+    [geometry, node.effectSpeed, node.playbackRate, target],
+  )
   return <primitive object={geometry.group} dispose={null} />
 }
 function Loaded({ node, url }: { node: StringLightNode; url: string }) {
   const model = useGLTFKTX2(url)
   const root = (Array.isArray(model) ? model[0]! : model).scene
+  const src = node.asset?.src
   useEffect(() => {
-    if (!node.asset) return
-    setAssetError(node.asset.src, false)
+    if (!src) return
+    setAssetError(src, false)
     const names: string[] = []
     root.traverse((object) => {
       const mesh = object as Mesh
@@ -100,8 +171,8 @@ function Loaded({ node, url }: { node: StringLightNode; url: string }) {
           names.push(material.name)
       }
     })
-    setAssetMaterials(node.asset.src, names)
-  }, [node.asset?.src, root])
+    setAssetMaterials(src, names)
+  }, [src, root])
   return <Geometry node={node} model={root} />
 }
 export function LightVisual({ node }: { node: StringLightNode }) {
@@ -122,6 +193,14 @@ export default function LightRenderer({ node }: { node: StringLightNode }) {
   const transform = useLiveTransforms((s) => s.get(node.id as AnyNodeId))
   const [boundPath, setBoundPath] = useState<Partial<StringLightNode> | null>(null)
   const signature = useRef('')
+  const previousPose = useRef<{
+    node: StringLightNode
+    host: Object3D
+    nodes: unknown
+    overrides: unknown
+    surface: Matrix4
+    light: Matrix4
+  } | null>(null)
   const effective = useMemo(
     () => ({ ...node, ...boundPath, ...override }),
     [node, override, boundPath],
@@ -129,8 +208,8 @@ export default function LightRenderer({ node }: { node: StringLightNode }) {
   useRegistry(node.id as never, LIGHT_KIND as never, ref)
   const handlers = useNodeEvents(node as never, LIGHT_KIND as never)
   useEffect(() => {
-    useScene.getState().clearDirty(node.id as AnyNodeId)
-  }, [node, effective])
+    useScene.getState().clearDirty(effective.id as AnyNodeId)
+  }, [effective])
   useFrame(() => {
     if (
       !ref.current ||
@@ -138,6 +217,43 @@ export default function LightRenderer({ node }: { node: StringLightNode }) {
       override?.points
     )
       return
+    // Auto-fit spirals may hold hundreds of attachments on one post. The
+    // settled model and its pose are unchanged during camera movement.
+    const target =
+      (node.quickMount === 'column' || node.mountsAtPoints) &&
+      !node.blend &&
+      node.surfaceTargets.length === 1
+        ? node.surfaceTargets[0]
+        : null
+    const host = target ? sceneRegistry.nodes.get(target) : null
+    if (host && target) {
+      host.updateWorldMatrix(true, false)
+      ref.current.updateWorldMatrix(true, false)
+      const nodes = useScene.getState().nodes,
+        overrides = useLiveNodeOverrides.getState().overrides
+      const prev = previousPose.current
+      if (
+        signature.current &&
+        prev &&
+        prev.node === node &&
+        prev.host === host &&
+        prev.nodes === nodes &&
+        prev.overrides === overrides &&
+        prev.surface.equals(host.matrixWorld) &&
+        prev.light.equals(ref.current.matrixWorld)
+      )
+        return
+      previousPose.current = node.anchors.every((a) => a.nodeId === target)
+        ? {
+            node,
+            host,
+            nodes,
+            overrides,
+            surface: host.matrixWorld.clone(),
+            light: ref.current.matrixWorld.clone(),
+          }
+        : null
+    } else previousPose.current = null
     const resolved = resolveLightNode(node, liveLightContext()).node
     const path = {
       points: resolved.points,
@@ -159,19 +275,11 @@ export default function LightRenderer({ node }: { node: StringLightNode }) {
     }
   })
   useEffect(() => {
+    if (node.anchors.length || node.blend || node.scatterAttachment) return
     signature.current = ''
     setBoundPath(null)
     if (ref.current) delete ref.current.userData.lightSupportPoints
-  }, [
-    node.points,
-    node.anchors,
-    node.blend,
-    node.sag,
-    node.spanSag,
-    node.curve,
-    node.scatterFrame,
-    node.scatterAttachment,
-  ])
+  }, [node.anchors, node.blend, node.scatterAttachment])
   const rotation =
     transform?.rotation === undefined
       ? effective.rotation

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { type FloorplanGeometry, type GeometryContext, ZoneNode } from '@pascal-app/core'
-import { readFloorplanGeometryMetadata } from '@pascal-app/editor'
+import { createFloorplanContextExtensions, readFloorplanGeometryMetadata } from '@pascal-app/editor'
 import { buildZoneFloorplan } from './floorplan'
 
 const context = {
@@ -59,6 +59,14 @@ describe('buildZoneFloorplan room documentation', () => {
       'FL: Timber · WL: Paint · CL: ACT',
       'CH: 2.7m · Business',
     ])
+    const chinese = buildZoneFloorplan(room, {
+      ...context,
+      extensions: createFloorplanContextExtensions({ locale: 'zh-CN' }),
+    })
+    expect(textChildren(chinese).map(label => label.text)).toEqual([
+      '办公室', '101', '地面饰面：Timber · 墙面饰面：Paint · 顶棚饰面：ACT', '净高：2.7m · Business',
+    ])
+    expect(room.name).toBe('Office')
     expect(labels.every((label) => label.kind === 'text' && label.upright)).toBe(true)
     expect(
       labels.every((label) => readFloorplanGeometryMetadata(label).annotationRole === 'room-label'),

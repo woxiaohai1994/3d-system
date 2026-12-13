@@ -1,3 +1,4 @@
+import { SceneLighting } from '../../systems/item-light/scene-lighting'
 import { getScenePlaybackTime, registerScenePlaybackSampler, sceneRegistry } from '@pascal-app/core'
 import { type RootState, useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
@@ -8,6 +9,8 @@ import type {
   OrthographicCamera,
 } from 'three/webgpu'
 import * as THREE from 'three/webgpu'
+import { isNavigating } from '../../lib/camera-activity'
+import { getEnvironmentBrightness } from '../../lib/environment-brightness'
 import { SHADOW_ONLY_LAYER } from '../../lib/layers'
 import { getSceneTheme } from '../../lib/scene-themes'
 import useViewer from '../../store/use-viewer'
@@ -76,7 +79,7 @@ const SHADOW_BACKOFF = 10
 const SHADOW_FALLBACK_RADIUS = 30
 
 export function Lights() {
-  const sceneTheme = useViewer((state) => state.sceneTheme)
+  const sceneTheme = useViewer((state) => state.lightingTheme ?? state.sceneTheme)
   const theme = getSceneTheme(sceneTheme)
   const shadows = useViewer((state) => state.shadows)
   const atmosphere = useSceneAtmosphere()
@@ -93,10 +96,13 @@ export function Lights() {
   // Building bounds the shadow frustum is fit to, recomputed on an interval.
   const shadowFocus = useRef(new THREE.Vector3()) // sphere centre
   const shadowRadius = useRef(SHADOW_FALLBACK_RADIUS) // sphere radius
+  const animatedSun = useRef(new THREE.Vector3())
   const shadowDir = useRef(new THREE.Vector3()) // scratch: key-light direction
   const boundsBox = useRef(new THREE.Box3()) // scratch: union AABB
   const boundsSphere = useRef(new THREE.Sphere()) // scratch: fitted sphere
   const lastBoundsTime = useRef(-1) // last refresh timestamp (-1 = never)
+  const lastShadowDraw = useRef(-Infinity)
+  const cachedDirection = useRef(new THREE.Vector3())
   const shadowHelpers = useRef<Array<THREE.CameraHelper | null>>([])
 
   const hemiRef = useRef<HemisphereLight>(null)
@@ -118,7 +124,8 @@ export function Lights() {
   const update = useCallback(
     (state: RootState, delta: number, deterministic = false) => {
       // Clamp delta to avoid huge jumps on tab switch.
-      const dt = Math.min(delta, 0.1) * 4
+      const timed = useViewer.getState().lightingTheme != null
+      const dt = timed ? 1 - Math.exp(-Math.min(delta, 0.07) * 2.65) : Math.min(delta, 0.1) * 4
 
       // Atmosphere directions are stable mutable vectors. Keep both light
       // resources mounted and move them imperatively so time/angle changes never
@@ -137,6 +144,28 @@ export function Lights() {
       // Fit the single key-light shadow frustum to the BUILDING geometry rather
       // than the camera. The source controls its direction; only its distance and
       // frustum extents are derived here.
+      // This sun map is world-aligned. A camera-only orbit/pan/zoom does
+      // not change it. Periodic refresh still picks up late assets and edits.
+      const sun = lightRefs.current[0]
+      if (sun) {
+        const viewer = useViewer.getState()
+        const now = state.clock.elapsedTime
+        const reuse =
+          shadows &&
+          !deterministic &&
+          isNavigating(viewer.cameraDragging, state.controls) &&
+          (!atmosphere ||
+            atmosphere.sunDirection.distanceToSquared(cachedDirection.current) < 1e-8) &&
+          !viewer.inputDragging &&
+          !!sun.shadow.map &&
+          now >= lastShadowDraw.current &&
+          now - lastShadowDraw.current < 0.25
+        sun.shadow.autoUpdate = !reuse
+        if (!reuse) {
+          lastShadowDraw.current = now
+          if (atmosphere) cachedDirection.current.copy(atmosphere.sunDirection)
+        }
+      }
       if (shadows) {
         const now = state.clock.elapsedTime
         if (deterministic || now - lastBoundsTime.current >= BOUNDS_REFRESH_INTERVAL) {
@@ -181,7 +210,10 @@ export function Lights() {
             shadowDir.current.set(0, 1, 0)
           }
           if (shadowDir.current.lengthSq() === 0) shadowDir.current.set(0, 1, 0)
-          shadowDir.current.normalize().multiplyScalar(distance)
+          if (!atmosphere && timed && !deterministic && animatedSun.current.lengthSq() > 0) {
+            animatedSun.current.lerp(shadowDir.current, dt)
+          } else animatedSun.current.copy(shadowDir.current)
+          shadowDir.current.copy(animatedSun.current).normalize().multiplyScalar(distance)
           light.position.copy(focus).add(shadowDir.current)
           light.target.position.copy(focus)
           light.target.updateMatrixWorld()
@@ -247,10 +279,12 @@ export function Lights() {
         }
       }
 
-      const hemiIntensity = atmosphere ? atmosphere.hemisphereIntensity : theme.hemi?.intensity
+      const fill = getEnvironmentBrightness()
+      const hemiIntensity =
+        (atmosphere ? atmosphere.hemisphereIntensity : (theme.hemi?.intensity ?? 0)) * fill
       const hemiSky = atmosphere ? atmosphere.skyColor : theme.hemi?.sky
       const hemiGround = atmosphere ? atmosphere.groundColor : theme.hemi?.ground
-      if (hemiRef.current && hemiIntensity !== undefined && hemiSky && hemiGround) {
+      if (hemiRef.current && hemiSky && hemiGround) {
         if (deterministic || atmosphere || !initialized.current) {
           hemiRef.current.intensity = hemiIntensity
           hemiRef.current.color.set(hemiSky)
@@ -269,7 +303,8 @@ export function Lights() {
       }
 
       if (ambientRef.current) {
-        const ambientIntensity = atmosphere ? atmosphere.ambientIntensity : theme.ambient.intensity
+        const ambientIntensity =
+          (atmosphere ? atmosphere.ambientIntensity : theme.ambient.intensity) * fill
         const ambientColor = atmosphere ? '#ffffff' : theme.ambient.color
         if (deterministic || atmosphere || !initialized.current) {
           ambientRef.current.intensity = ambientIntensity
@@ -300,6 +335,7 @@ export function Lights() {
 
   return (
     <>
+      <SceneLighting />
       {lightSlots.map((index) => {
         const themeLight = theme.lights[index]
         const direction =

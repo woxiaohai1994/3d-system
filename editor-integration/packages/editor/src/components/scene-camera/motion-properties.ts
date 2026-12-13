@@ -13,10 +13,12 @@ import {
   useScene,
 } from '@pascal-app/core'
 import { animationData, animationSite } from '../scene-animation/document'
+import useEditor from '../../store/use-editor'
 import { useSceneAnimation } from '../scene-animation/store'
 import { cameraFov } from './camera-math'
 import { stageMotionProperties, useMotionEdits } from './motion-edit-session'
 import { useObjectMotion } from './motion-object-store'
+import { useMotionReferences } from './motion-references'
 import { changeMotionDraft, motionData } from './motion-state'
 import { sampleRigPropertyAnimation, useRigPropertyEdits } from './rig-property-animation'
 
@@ -157,12 +159,33 @@ export function bindMotionDrafts() {
       updates.some((u) => u.id === site.id && 'animation' in u.data)
     )
       return updates
+    const object = useObjectMotion.getState()
+    const references = useMotionReferences.getState()
+    const movingInPlan = useEditor.getState().movingNodeOrigin === '2d'
+    if (
+      object.nodeId &&
+      state.workspace === 'shot' &&
+      (movingInPlan || (object.fromViewport && references.visible && references.pinnedIds.length > 0))
+    ) {
+      const tracks = animationData().tracks
+      const hasReference = tracks.some((track) => {
+        const node = useScene.getState().nodes[track.nodeId as AnyNodeId]
+        return (
+          node?.parentId === track.parentId &&
+          track.points.length > 0 &&
+          references.pinnedIds.includes(track.nodeId)
+        )
+      })
+      // Unanimated scene objects can be arranged against a pinned path without creating keys.
+      if ((movingInPlan || hasReference) && !tracks.some((track) => track.nodeId === object.nodeId))
+        return updates
+    }
     const rest: NodeUpdate[] = []
     for (const update of updates) {
       const node = useScene.getState().nodes[update.id]
       if (
         !node ||
-        node.id !== (useObjectMotion.getState().nodeId ?? state.cameraId) ||
+        node.id !== (object.nodeId ?? state.cameraId) ||
         ['site', 'building', 'level'].includes(node.type)
       ) {
         rest.push(update)

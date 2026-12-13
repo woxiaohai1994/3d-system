@@ -1,9 +1,9 @@
 'use client'
 
-import type { SceneGraph } from '@pascal-app/editor'
+import { loadSceneFromLocalStorage, type SceneGraph } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
 import { useRouter } from 'next/navigation'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 const EMPTY_GRAPH: SceneGraph = {
   nodes: {},
@@ -20,21 +20,32 @@ interface SaveButtonProps {
 /**
  * Creates a new empty scene and navigates the user to it.
  */
-export function CreateSceneButton({ label = 'Create new scene' }: { label?: string } = {}) {
+export function CreateSceneButton({
+  fromDraft = false,
+  label = fromDraft ? 'Share browser draft' : 'Create new scene',
+}: { fromDraft?: boolean; label?: string } = {}) {
   const { t, label: tr } = useI18n()
 
   const router = useRouter()
   const [isCreating, setIsCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [draft, setDraft] = useState<SceneGraph | null>(null)
+  useEffect(() => {
+    if (fromDraft) setDraft(loadSceneFromLocalStorage())
+  }, [fromDraft])
 
   const handleCreate = useCallback(async () => {
+    if (fromDraft && !draft) return
     setIsCreating(true)
     setError(null)
     try {
       const response = await fetch('/api/scenes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: t('Untitled scene'), graph: EMPTY_GRAPH }),
+        body: JSON.stringify({
+          name: t(fromDraft ? 'Browser draft' : 'Untitled scene'),
+          graph: draft ?? EMPTY_GRAPH,
+        }),
       })
       if (!response.ok) {
         setError(t('Failed to create scene ({status})', { status: response.status }))
@@ -47,7 +58,9 @@ export function CreateSceneButton({ label = 'Create new scene' }: { label?: stri
     } finally {
       setIsCreating(false)
     }
-  }, [router, t])
+  }, [router, t, fromDraft, draft])
+
+  if (fromDraft && !draft?.rootNodeIds?.length) return null
 
   return (
     <div className="flex items-center gap-3">

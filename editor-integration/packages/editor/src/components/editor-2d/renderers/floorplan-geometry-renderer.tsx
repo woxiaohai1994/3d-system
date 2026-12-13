@@ -3,6 +3,7 @@
 import { type FloorplanGeometry, loadAssetUrl } from '@pascal-app/core'
 import { memo, useEffect, useState } from 'react'
 import { readFloorplanGeometryMetadata } from '../../../lib/floorplan/floorplan-extension'
+import { fitFloorplanImage, floorplanImageBounds } from '../../../lib/floorplan/image-footprint'
 import {
   floorplanAnnotationObstacleMode,
   isFloorplanAnnotationObstacleGeometry,
@@ -546,6 +547,7 @@ function renderNode(
       return (
         <FloorplanImage
           center={g.center}
+          fitVisiblePixels={g.fitVisiblePixels}
           height={g.height}
           key={keyHint}
           opacity={g.opacity}
@@ -615,6 +617,7 @@ function formatTransform(t?: {
  * metres. While the resolution is in flight, renders nothing.
  */
 function FloorplanImage({
+  fitVisiblePixels,
   url,
   center,
   width,
@@ -623,6 +626,7 @@ function FloorplanImage({
   preserveAspectRatio,
   opacity,
 }: {
+  fitVisiblePixels?: boolean
   url: string
   center: readonly [number, number]
   width: number
@@ -631,22 +635,23 @@ function FloorplanImage({
   preserveAspectRatio: string
   opacity?: number
 }) {
-  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null)
+  const [image, setImage] = useState<{ source: string; url: string; bounds: Awaited<ReturnType<typeof floorplanImageBounds>> } | null>(null)
   useEffect(() => {
     if (!url) {
-      setResolvedUrl(null)
+      setImage(null)
       return
     }
     let cancelled = false
-    setResolvedUrl(null)
-    loadAssetUrl(url).then((next) => {
-      if (!cancelled) setResolvedUrl(next)
+    loadAssetUrl(url).then(async (next) => {
+      if (!next || cancelled) return
+      const bounds = fitVisiblePixels ? await floorplanImageBounds(next) : null
+      if (!cancelled) setImage({ source: url, url: next, bounds })
     })
     return () => {
       cancelled = true
     }
-  }, [url])
-  if (!resolvedUrl) return null
+  }, [url, fitVisiblePixels])
+  if (!image || image.source !== url) return null
   const rotationDeg = (rotation * 180) / Math.PI
   return (
     <g
@@ -654,13 +659,10 @@ function FloorplanImage({
       transform={`translate(${center[0]} ${center[1]}) rotate(${rotationDeg})`}
     >
       <image
-        height={height}
-        href={resolvedUrl}
+        {...fitFloorplanImage(width, height, image.bounds)}
+        href={image.url}
         opacity={opacity}
-        preserveAspectRatio={preserveAspectRatio}
-        width={width}
-        x={-width / 2}
-        y={-height / 2}
+        preserveAspectRatio={image.bounds ? 'none' : preserveAspectRatio}
       />
     </g>
   )

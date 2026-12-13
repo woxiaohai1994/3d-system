@@ -2,6 +2,7 @@
 
 import { type AnyNodeId, emitter, useScene, type ZoneNode } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
+import { localizedRoomName, useI18n } from '../../../i18n'
 import { Check, Pencil } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -14,6 +15,7 @@ import useInteractionScope from '../../../store/use-interaction-scope'
 // ─── Per-zone label editor ────────────────────────────────────────────────────
 
 function ZoneLabelEditor({ zoneId }: { zoneId: ZoneNode['id'] }) {
+  const { locale } = useI18n()
   const zone = useScene((s) => s.nodes[zoneId] as ZoneNode | undefined)
   const updateNode = useScene((s) => s.updateNode)
   const deleteNode = useScene((s) => s.deleteNode)
@@ -281,7 +283,7 @@ function ZoneLabelEditor({ zoneId }: { zoneId: ZoneNode['id'] }) {
         }}
         type="button"
       >
-        <span>{zone?.name}</span>
+        <span>{localizedRoomName(locale, zone?.name ?? '')}</span>
         {isSelected && (
           <span
             onClick={(e) => {

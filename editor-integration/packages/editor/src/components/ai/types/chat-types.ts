@@ -38,6 +38,7 @@ export interface AIOperationLog {
   afterSnapshot?: Record<string, AnyNode | null>
   resourceSnapshot?: Pick<import('@pascal-app/core').SceneSnapshot, 'collections' | 'materials'>
   resourceAfter?: Pick<import('@pascal-app/core').SceneSnapshot, 'collections' | 'materials'>
+  operationNodeIds?:AnyNodeId[][]
   requestId?: string
   affectedNodeIds: AnyNodeId[]
   /** Node IDs that were newly created (for undo: delete these) */

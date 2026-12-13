@@ -4,6 +4,7 @@ import { nanoid } from 'nanoid'
 import { create } from 'zustand'
 import type { PreparedSceneEdits } from '../../integrations/contracts/scene-edit'
 import { SceneEditAdapter } from '../../integrations/pascal/scene-edit-adapter'
+import { placementScope, unchangedPlacementScope } from './placement-scope'
 import { invalidateCatalogCache } from './ai-catalog-resolver'
 import { buildMutationCommands } from './preview/confirm-operations'
 import type { AIOperationLog, ValidatedOperation } from './types'
@@ -14,6 +15,8 @@ export const useAIPreview = create<{ preview: PreparedSceneEdits | null }>(() =>
 let adapter: SceneEditAdapter | null = null
 let catalogProjectId: string | null = null
 let activeOperations: ValidatedOperation[] | null = null
+let operationTargets = new Map<ValidatedOperation, AnyNodeId[]>()
+let preparedScope: ReturnType<typeof placementScope> | null = null
 let selectionAfter: `level_${string}` | null = null
 let unsubscribe: (() => void) | null = null
 
@@ -27,7 +30,15 @@ export function bindAIProject(projectId: string) {
   adapter = new SceneEditAdapter(projectId)
   unsubscribe = useScene.subscribe(() => {
     const pending = useAIPreview.getState().preview
-    if (pending && adapter?.read().sceneRevision !== pending.sceneRevision) clearGhostPreview()
+    if (pending && adapter?.read().sceneRevision !== pending.sceneRevision) {
+      if (
+        preparedScope &&
+        activeOperations &&
+        unchangedPlacementScope(preparedScope, activeOperations)
+      )
+        return
+      clearGhostPreview()
+    }
   })
   return () => {
     cleanupPreviewManager()
@@ -41,7 +52,10 @@ export function getAIAdapter() {
   return adapter
 }
 
-export function applyGhostPreview(operations: ValidatedOperation[]): AnyNodeId[] {
+export function applyGhostPreview(
+  operations: ValidatedOperation[],
+  requestId = nanoid(),
+): AnyNodeId[] {
   clearGhostPreview()
   const host = getAIAdapter()
   const read = host.read()
@@ -53,10 +67,12 @@ export function applyGhostPreview(operations: ValidatedOperation[]): AnyNodeId[]
   if (!result.commands.length) return []
   const preview = host.prepare({
     ...read,
-    requestId: nanoid(),
+    requestId,
     operations: result.commands,
     resources: result.resources,
   })
+  preparedScope = placementScope()
+  operationTargets = result.targets
   activeOperations = operations
   selectionAfter = result.selectedLevelId
   useAIPreview.setState({ preview })
@@ -66,6 +82,14 @@ export function applyGhostPreview(operations: ValidatedOperation[]): AnyNodeId[]
 export function confirmGhostPreview(operations: ValidatedOperation[]): AIOperationLog {
   const host = getAIAdapter()
   const preview = useAIPreview.getState().preview
+  // Keep the prepared IDs while the adapter checks all affected nodes and resources again.
+  const revalidateRevision = !!(
+    preview &&
+    preparedScope &&
+    activeOperations &&
+    host.read().sceneRevision !== preview.sceneRevision &&
+    unchangedPlacementScope(preparedScope, activeOperations)
+  )
   if (
     !preview ||
     !activeOperations ||
@@ -75,7 +99,7 @@ export function confirmGhostPreview(operations: ValidatedOperation[]): AIOperati
   const before = host.read().scene
   const nextLevel = selectionAfter
   useAIPreview.setState({ preview: null })
-  const receipt = host.commit(preview)
+  const receipt = host.commit(preview, revalidateRevision)
   activeOperations = null
   if (nextLevel && useScene.getState().nodes[nextLevel])
     useViewer.getState().setSelection({ levelId: nextLevel })
@@ -90,6 +114,7 @@ export function confirmGhostPreview(operations: ValidatedOperation[]): AIOperati
     messageId: '',
     timestamp: Date.now(),
     operations,
+    operationNodeIds: operations.map((op) => operationTargets.get(op) ?? []),
     status: 'confirmed',
     affectedNodeIds: changed,
     createdNodeIds: changed.filter((id) => !before.nodes[id] && after.nodes[id]),
@@ -150,6 +175,7 @@ export function undoConfirmedOperation(log: AIOperationLog): void {
 
 export function clearGhostPreview() {
   adapter?.cancel()
+  preparedScope = null
   activeOperations = null
   selectionAfter = null
   useAIPreview.setState({ preview: null })

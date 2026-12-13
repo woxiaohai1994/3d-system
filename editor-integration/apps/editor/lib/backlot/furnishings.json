@@ -1,0 +1,482 @@
+{
+  "sofa": {
+    "name": "Sofa",
+    "category": "furniture",
+    "dimensions": [
+      2.06,
+      0.74,
+      1.01
+    ],
+    "offset": [
+      -0.0023,
+      0.009,
+      0.0459
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "coffee-table": {
+    "name": "Coffee Table",
+    "category": "furniture",
+    "dimensions": [
+      1.72,
+      0.3,
+      1.04
+    ],
+    "offset": [
+      0,
+      0,
+      0.0089
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "rectangular-carpet": {
+    "name": "Rectangular Carpet",
+    "category": "decor",
+    "dimensions": [
+      2.78,
+      0.04,
+      1.81
+    ],
+    "offset": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "double-bed": {
+    "name": "Double Bed",
+    "category": "furniture",
+    "dimensions": [
+      1.52,
+      0.71,
+      2
+    ],
+    "offset": [
+      0.0042,
+      0,
+      -0.0277
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "bedside-table": {
+    "name": "Bedside Table",
+    "category": "furniture",
+    "dimensions": [
+      0.45,
+      0.48,
+      0.46
+    ],
+    "offset": [
+      0.0005,
+      0,
+      -0.0062
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "kitchen": {
+    "name": "Kitchen",
+    "category": "kitchen",
+    "dimensions": [
+      2.38,
+      1.03,
+      0.84
+    ],
+    "offset": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "dining-table": {
+    "name": "Dining Table",
+    "category": "furniture",
+    "dimensions": [
+      2.16,
+      0.7,
+      0.95
+    ],
+    "offset": [
+      0,
+      0,
+      -0.0077
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "dining-chair": {
+    "name": "Dining Chair",
+    "category": "furniture",
+    "dimensions": [
+      0.47,
+      0.87,
+      0.5
+    ],
+    "offset": [
+      0,
+      0,
+      0.0016
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "indoor-plant": {
+    "name": "Indoor Plant",
+    "category": "decor",
+    "dimensions": [
+      0.69,
+      1.63,
+      0.83
+    ],
+    "offset": [
+      -0.0506,
+      0,
+      0.0664
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "floor-lamp": {
+    "name": "Floor Lamp",
+    "category": "lighting",
+    "dimensions": [
+      0.7,
+      1.86,
+      0.69
+    ],
+    "offset": [
+      0.0341,
+      0.0045,
+      0.0219
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "bookshelf": {
+    "name": "Bookshelf",
+    "category": "furniture",
+    "dimensions": [
+      0.93,
+      1.99,
+      0.33
+    ],
+    "offset": [
+      0,
+      0,
+      0.0032
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "lounge-chair": {
+    "name": "Lounge Chair",
+    "category": "furniture",
+    "dimensions": [
+      0.68,
+      1.03,
+      1.26
+    ],
+    "offset": [
+      0,
+      0.0034,
+      0.0894
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "tv-stand": {
+    "name": "TV Stand",
+    "category": "furniture",
+    "dimensions": [
+      1.86,
+      0.35,
+      0.32
+    ],
+    "offset": [
+      0,
+      0.2066,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "television": {
+    "name": "Television",
+    "category": "appliance",
+    "dimensions": [
+      1.62,
+      1.07,
+      0.38
+    ],
+    "offset": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "small-indoor-plant": {
+    "name": "Small Plant",
+    "category": "decor",
+    "dimensions": [
+      0.4,
+      0.67,
+      0.38
+    ],
+    "offset": [
+      -0.0106,
+      0,
+      0.0067
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "office-table": {
+    "name": "Office Table",
+    "category": "office",
+    "dimensions": [
+      1.51,
+      0.76,
+      0.62
+    ],
+    "offset": [
+      -0.0001,
+      0,
+      -0.0052
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "table-lamp": {
+    "name": "Table Lamp",
+    "category": "lighting",
+    "dimensions": [
+      0.29,
+      0.74,
+      0.67
+    ],
+    "offset": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "ceiling-lamp": {
+    "name": "Ceiling Lamp",
+    "category": "lighting",
+    "dimensions": [
+      0.55,
+      0.86,
+      0.55
+    ],
+    "offset": [
+      0,
+      0.8545,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "office-chair": {
+    "name": "Office Chair",
+    "category": "office",
+    "dimensions": [
+      0.66,
+      1.16,
+      0.69
+    ],
+    "offset": [
+      0.0024,
+      0.0015,
+      0.0332
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "picture": {
+    "name": "Picture",
+    "category": "decor",
+    "dimensions": [
+      1.47,
+      0.82,
+      0.06
+    ],
+    "offset": [
+      0,
+      0.41,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  }
+}

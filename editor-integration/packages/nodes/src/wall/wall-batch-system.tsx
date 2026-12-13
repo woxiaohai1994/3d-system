@@ -164,7 +164,7 @@ function toCandidate(
 
   const mesh = sceneRegistry.nodes.get(nodeId) as Mesh | undefined
   if (!mesh?.visible) return null
-  if (mesh.userData.wallHidden === true) return null
+  if (mesh.userData.wallHidden === true || mesh.userData.wallCutawayPartial === true) return null
   // Solo's shadow-caster-only pass and the viewer's isolation filter both
   // hide a wall by taking it off the scene layer. Sewing it in would put it
   // back on screen through the merged mesh, which neither asked for.
@@ -461,7 +461,8 @@ export function runBatchFrame(
   if (useViewer.getState().wallMode === 'cutaway') {
     for (const nodeId of wallIds) {
       const mesh = sceneRegistry.nodes.get(nodeId)
-      if (mesh?.userData.wallHidden === true) cutawayHiddenWalls.add(nodeId)
+      if (mesh?.userData.wallHidden === true || mesh?.userData.wallCutawayPartial === true)
+        cutawayHiddenWalls.add(nodeId)
     }
   }
   for (const nodeId of cutawayHiddenWalls) {

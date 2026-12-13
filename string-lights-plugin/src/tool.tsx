@@ -1,35 +1,37 @@
 'use client'
-import { MAX_SUPPORTS } from './schema'
 import {
+  type AnyNodeId,
   emitter,
   type GridEvent,
   type NodeEvent,
-  type AnyNodeId,
   sceneRegistry,
-  useScene,
   useLiveNodeOverrides,
+  useScene,
 } from '@pascal-app/core'
 import {
+  markToolCancelConsumed,
   useEditor,
   useInteractionScope,
   usePlacementPreview,
-  markToolCancelConsumed,
 } from '@pascal-app/editor'
-import { useViewer } from '@pascal-app/viewer'
 import { createSceneSurfaceQuery } from '@pascal-app/editor/surfaces'
+import { useViewer } from '@pascal-app/viewer'
 import { useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import { Matrix4, Raycaster, Vector2, Vector3 } from 'three'
-import { lightHeightPlanePoint, lightPointerSurface } from './placement'
-import { finishLightDrawing } from './drawing-session'
-import { DrawingFeedback } from './drawing-feedback'
-import { commitLight } from './commands'
+import { commitLight, updateLights } from './commands'
 import { appendLightPoint, endLightPath } from './drafting'
+import { DrawingFeedback } from './drawing-feedback'
+import { finishLightDrawing } from './drawing-session'
+import { buildingFor, groupsFor, linkedGroups } from './groups'
+import { lightHeightPlanePoint, lightPointerSurface } from './placement'
+import { installOnHost } from './quick-install'
+import { mountKind, ropeSag } from './quick-layout'
 import { LightVisual } from './renderer'
-import { LIGHT_KIND, StringLightNode, type Vec3 } from './schema'
+import { LIGHT_KIND, MAX_SUPPORTS, StringLightNode, type Vec3 } from './schema'
+import { clearLightSnapFeedback, snapLightWorldPoint } from './snapping'
 import { useLightDraft } from './store'
 import { lightSurfaceScope } from './surface-scope'
-import { snapLightWorldPoint, clearLightSnapFeedback } from './snapping'
 
 export default function LightTool() {
   const levelId = useViewer((s) => s.selection.levelId),
@@ -141,12 +143,45 @@ export default function LightTool() {
       const stamp = event.nativeEvent?.timeStamp ?? performance.now()
       if (stamp === lastClick) return
       lastClick = stamp
-      if (useLightDraft.getState().points.length && event.nativeEvent?.detail >= 2) {
+      if (
+        !useLightDraft.getState().quick &&
+        useLightDraft.getState().points.length &&
+        event.nativeEvent?.detail >= 2
+      ) {
         complete()
         return
       }
+      const current = useLightDraft.getState()
+      const automatic = current.quick === 'auto' && !current.points.length
+      const tryMount = (targetId?: string | null) => {
+        if (!automatic || !targetId) return false
+        try {
+          const nodes = useScene.getState().nodes
+          const host = nodes[targetId as AnyNodeId]
+          let id = targetId
+          if (mountKind(host)) id = installOnHost(targetId).id
+          else {
+            const keys = linkedGroups(host)
+            if (!keys.length) return false
+            const groups = groupsFor(nodes, buildingFor(nodes, targetId)?.id)
+            const linked = keys.flatMap((key) => groups.get(key) ?? [])
+            if (!linked.length) return false
+            updateLights(
+              linked.map((l) => l.id),
+              {},
+              !linked.some((l) => l.visible),
+            )
+          }
+          complete()
+          useViewer.getState().setSelection({ selectedIds: [id as AnyNodeId] })
+        } catch (error) {
+          useLightDraft.setState({ error: error instanceof Error ? error.message : String(error) })
+        }
+        return true
+      }
+      if ('node' in event && tryMount(event.node.id)) return
       const resolved = point(event)
-      if (!resolved) return
+      if (!resolved || tryMount(resolved.hit?.targetId)) return
       clearLightSnapFeedback()
       const { p, world, hit } = resolved,
         state = useLightDraft.getState()
@@ -188,7 +223,11 @@ export default function LightTool() {
         if (hit) useLightDraft.setState({ elevation: p[1] })
         setCursor(null)
         const completed = useLightDraft.getState()
-        if (completed.guideOnly && completed.points.length === 2 && completed.nodeId) {
+        if (
+          (completed.quick || completed.guideOnly) &&
+          completed.points.length === 2 &&
+          completed.nodeId
+        ) {
           complete()
           return
         }
@@ -235,7 +274,8 @@ export default function LightTool() {
       unsubscribe()
       window.removeEventListener('keydown', key)
       clearLightSnapFeedback()
-      endLightPath()
+      // React can remount the tool while the very same session is active.
+      if (useEditor.getState().tool !== LIGHT_KIND) endLightPath()
       useLightDraft.setState({ finish: null })
       usePlacementPreview.getState().clear()
       useInteractionScope.getState().endIf((s) => s.kind === 'drafting' && s.tool === LIGHT_KIND)
@@ -255,13 +295,14 @@ export default function LightTool() {
       : [end, [end[0] + 0.01, end[1], end[2]] as Vec3]
     return StringLightNode.parse({
       ...draft.settings,
+      ...(draft.quick && { sag: ropeSag(points, draft.quick) }),
       points,
       metadata: { lightDraft: true },
       position: draft.settings.mode === 'path' ? [0, 0, 0] : end,
       rotation: [0, 0, 0],
       parentId: levelId,
     })
-  }, [cursor, draft.settings, draft.points, levelId])
+  }, [cursor, draft.settings, draft.points, draft.quick, levelId])
   const level = levelId ? sceneRegistry.nodes.get(levelId) : undefined
   useEffect(() => {
     if (draft.nodeId) {

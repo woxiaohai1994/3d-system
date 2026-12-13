@@ -1,12 +1,16 @@
 import type { Object3D } from 'three'
 
-export function hideSceneCameraHelpers(scene: Object3D) {
+export function hideSceneCameraHelpers(
+  scene: Object3D,
+  { keepMotionReferences = false }: { keepMotionReferences?: boolean } = {},
+) {
   const visibility = new Map<Object3D, boolean>()
   const raycasts = new Map<Object3D, Object3D['raycast']>()
   // Invisible camera bodies still intercept scene selection in Three's raycaster.
   const blockedRaycast: Object3D['raycast'] = () => {}
   scene.traverse((object) => {
     if (!object.userData.cameraHelper) return
+    if (keepMotionReferences && object.userData.motionReference) return
     visibility.set(object, object.visible)
     object.visible = false
     object.traverse((child) => {

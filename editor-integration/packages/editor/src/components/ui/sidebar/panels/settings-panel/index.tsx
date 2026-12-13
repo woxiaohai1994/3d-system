@@ -266,7 +266,7 @@ export function SettingsPanel({
   const [includedPresentationIds, setIncludedPresentationIds] = useState<string[]>([])
   const [activeModelExport, setActiveModelExport] = useState<ModelExportFormat | null>(null)
   const [modelExportError, setModelExportError] = useState<string | null>(null)
-  const [modelExportWarning, setModelExportWarning] = useState<string | null>(null)
+  const [modelExportWarning, setModelExportWarning] = useState<string[] | null>(null)
   const sendToBlenderStep = useSendToApp((state) => state.step)
   const sendToBlenderMessage = useSendToApp((state) => state.message)
   const setSendToBlenderStep = useSendToApp((state) => state.setStep)
@@ -510,7 +510,7 @@ export function SettingsPanel({
       if (!artifact) {
         throw new Error(t('Model export did not produce a file'))
       }
-      if (artifact.warnings?.length) setModelExportWarning(artifact.warnings.join(' '))
+      if (artifact.warnings?.length) setModelExportWarning([...artifact.warnings])
     } catch (error) {
       setModelExportError(
         error instanceof Error
@@ -595,7 +595,7 @@ export function SettingsPanel({
     } catch (error) {
       setFloorplanExportError(
         t('Couldn’t export the floor plan. {detail}', {
-          detail: error instanceof Error ? error.message : t('Try again.'),
+          detail: error instanceof Error ? tr(error.message) : t('Try again.'),
         }),
       )
     } finally {
@@ -865,7 +865,7 @@ export function SettingsPanel({
           ) : null}
           {modelExportWarning ? (
             <p className="text-foreground text-xs" role="status">
-              {t('Warning: {message}', { message: modelExportWarning })}
+              {t('Warning: {message}', { message: modelExportWarning.map(tr).join(' ') })}
             </p>
           ) : null}
 

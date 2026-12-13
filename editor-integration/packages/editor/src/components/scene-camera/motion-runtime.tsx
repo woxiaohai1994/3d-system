@@ -28,6 +28,7 @@ import { MotionPath, SinglePathNode } from './motion-path'
 import { usePathDrawing } from './motion-path-drawing'
 import { deletePathSelection } from './motion-path-nodes'
 import { bindMotionDrafts } from './motion-properties'
+import { usePassiveMotionReference } from './motion-references'
 import {
   cameraPoseAt,
   endSceneAnimation,
@@ -36,8 +37,9 @@ import {
   resolveMotionTarget,
   selectMotionCamera,
 } from './motion-state'
-import { useCameraStudio } from './store'
 import { bindRigPropertyEdits } from './rig-property-animation'
+import { rigIsPoseMode } from './rig-state'
+import { useCameraStudio } from './store'
 
 export function CameraMotionRuntime() {
   useMotionAnchorPicker()
@@ -65,12 +67,17 @@ export function CameraMotionRuntime() {
         return
       }
       if (e.key !== 'Delete' && e.key !== 'Backspace') return
+      if (!(e.target instanceof Element)) return
+      const pathSelected = !!(state.segmentId && state.pathSelected)
+      // Seeking to a key can set pointId even when the camera has keyboard focus.
       if (
-        !(e.target instanceof Element) ||
-        !e.target.closest('canvas,[data-path-node],[data-motion-path]')
+        !e.target.closest('[data-path-node],[data-motion-path]') &&
+        (!pathSelected ||
+          !e.target.closest('canvas') ||
+          (state.cameraId && rigIsPoseMode(state.cameraId)))
       )
         return
-      if (!state.pointId && !(state.segmentId && state.pathSelected)) return
+      if (!state.pointId && !pathSelected) return
       e.preventDefault()
       e.stopImmediatePropagation()
       if (!e.repeat) deletePathSelection()
@@ -119,7 +126,7 @@ export function CameraMotionRuntime() {
         )
           selectMotionCamera(id)
         else if (canAnimateObject(node) && useObjectMotion.getState().nodeId !== id)
-          selectMotionObject(id)
+          selectMotionObject(id, true)
       }),
     [],
   )
@@ -127,6 +134,7 @@ export function CameraMotionRuntime() {
   const drawing = usePathDrawing((s) => s.nodeId)
   const activeId = useCameraStudio((s) => s.activeId)
   const node = useScene((s) => (state.cameraId ? s.nodes[state.cameraId] : null))
+  const passive = usePassiveMotionReference(state.cameraId)
   const previous = useRef<number | null>(null)
   useEffect(() => () => endSceneAnimation(true), [])
   useEffect(() => {
@@ -176,7 +184,7 @@ export function CameraMotionRuntime() {
     return null
   if (state.cameraView || node?.type !== 'scene-camera') return <MotionObjectPath />
   const data = motionData(node)
-  if (!data?.points.length)
+  if (passive || !data?.points.length)
     return (
       <>
         <MotionCameraMarker />

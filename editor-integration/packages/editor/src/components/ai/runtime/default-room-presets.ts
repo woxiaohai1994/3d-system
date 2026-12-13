@@ -16,6 +16,7 @@ const UNAVAILABLE_MESSAGE = 'Room presets are not available in this deployment.'
 
 export function createDefaultRoomPresetProvider(): RoomPresetProvider {
   return {
+    available: false,
     list: () => [],
     save: async () => ({ ok: false, message: UNAVAILABLE_MESSAGE }),
     insert: async () => ({ ok: false, message: UNAVAILABLE_MESSAGE }),
