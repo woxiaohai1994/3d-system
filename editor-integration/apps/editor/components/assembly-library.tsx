@@ -1,6 +1,7 @@
 'use client'
 
 import { emitter, type GridEvent, sceneRegistry, useScene } from '@pascal-app/core'
+import type { BuildingNode } from '@pascal-app/core/schema'
 import { useEditor, useViewer } from '@pascal-app/editor'
 import { buildingFor } from '@xiaohai/pascal-string-lights/groups'
 import { isStringLight } from '@xiaohai/pascal-string-lights/schema'
@@ -16,19 +17,37 @@ import {
 } from '@/lib/assemblies'
 import { buildHomes } from '@/lib/backlot/build'
 import { districts, makePlan } from '@/lib/backlot/catalog'
+import { oakAssembly, oakScenes } from '@/lib/backlot/oak-scenes'
+import oakViews from '../public/backlot/oak/parts/views.json'
 import { AssemblyProperties, AssetShelf } from './assembly-properties'
-import { modelRequest } from './model-library-provider'
+import { modelRequest, useModelLibrary } from './model-library-provider'
 import { useVisit } from './room-visit'
 
 const url = '/api/model-assets/assemblies'
 const builtins = [
   ...districts.flatMap((d) => [
-    ...d.homes.map((h, index) => ({ name: d.name + ' · ' + h.name, district: d.key, index })),
-    { name: d.name + ' · 整街', district: d.key, index: undefined },
+    ...d.homes.map((h, index) => ({ name: `${d.name} · ${h.name}`, district: d.key, index })),
+    { name: `${d.name} · 整街`, district: d.key, index: undefined },
   ]),
   { name: '橡树庄园', district: undefined, index: undefined },
 ]
 const button = 'rounded-md bg-primary px-2 py-2 text-primary-foreground'
+function focusSet(b: BuildingNode) {
+  const key = b.metadata.oakScene
+  if (typeof key !== 'string' || !Object.hasOwn(oakViews, key)) return
+  const view = oakViews[key as keyof typeof oakViews]
+  const world = (p: number[]) =>
+    new Vector3()
+      .fromArray(p)
+      .applyAxisAngle(new Vector3(0, 1, 0), b.rotation[1])
+      .add(new Vector3(...b.position))
+      .toArray()
+  emitter.emit('camera-controls:apply-pose', {
+    projection: 'perspective',
+    position: world(view.eye),
+    target: world(view.target),
+  })
+}
 function PlanPreview({ asset, angle }: { asset: Assembly; angle: number }) {
   const { paths, x: cx, z: cz, size } = useMemo(() => assemblyFootprint(asset), [asset])
   return (
@@ -44,7 +63,7 @@ function PlanPreview({ asset, angle }: { asset: Assembly; angle: number }) {
           stroke="currentColor"
           strokeWidth={size / 120}
           strokeLinecap="round"
-          transform={'rotate(' + -angle + ') translate(' + -cx + ' ' + -cz + ')'}
+          transform={`rotate(${-angle}) translate(${-cx} ${-cz})`}
         >
           {paths.map((line, i) =>
             line.length === 1 ? (
@@ -63,6 +82,8 @@ function PlanPreview({ asset, angle }: { asset: Assembly; angle: number }) {
 }
 
 export default function AssemblyLibrary() {
+  const { records } = useModelLibrary()
+  const [section, setSection] = useState('全部')
   const nodes = useScene((s) => s.nodes)
   const readOnly = useScene((s) => s.readOnly)
   const sel = useViewer((s) => s.selection)
@@ -215,7 +236,8 @@ export default function AssemblyLibrary() {
                   } else {
                     const ids = placeAssembly(draft.asset, pose)
                     const b = useScene.getState().nodes[ids[0]!]
-                    if (b?.type === 'building')
+                    if (b?.type === 'building') {
+                      if (useEditor.getState().viewMode === '3d') focusSet(b)
                       useViewer.getState().setSelection({
                         buildingId: b.id,
                         levelId:
@@ -224,6 +246,7 @@ export default function AssemblyLibrary() {
                           ) ?? null,
                         selectedIds: [],
                       })
+                    }
                   }
                   setDraft(null)
                 })
@@ -245,6 +268,29 @@ export default function AssemblyLibrary() {
         </fieldset>
       ) : (
         <>
+          {Object.values(nodes).map((b) =>
+            b.type === 'building' && typeof b.metadata.oakScene === 'string' && b.visible ? (
+              <button
+                type="button"
+                key={b.id}
+                className="w-full truncate text-left"
+                onClick={() => {
+                  look(null)
+                  useEditor.getState().setViewMode('3d')
+                  useViewer.getState().setSelection({
+                    buildingId: b.id,
+                    levelId:
+                      b.children.find((id): id is `level_${string}` => id.startsWith('level_')) ??
+                      null,
+                    selectedIds: [],
+                  })
+                  requestAnimationFrame(() => focusSet(b))
+                }}
+              >
+                定位 · {b.name}
+              </button>
+            ) : null,
+          )}
           {building && <AssemblyProperties buildingId={building.id} />}
           <fieldset disabled={busy || readOnly} className="space-y-3">
             <h3 className="font-medium">保存到模型库</h3>
@@ -291,6 +337,51 @@ export default function AssemblyLibrary() {
               value={query}
               onChange={(e) => search(e.target.value)}
             />
+            <h3 className="font-medium">栎庭场景</h3>
+            <div className="flex flex-wrap gap-1">
+              {['全部', ...new Set(oakScenes.map((row) => row.section))].map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  aria-pressed={section === x}
+                  className="aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                  onClick={() => setSection(x)}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {oakScenes
+                .filter(
+                  (row) =>
+                    (section === '全部' || row.section === section) &&
+                    matches([row.name, row.section, row.key, row.info].join(' ')),
+                )
+                .map((row) => (
+                  <button
+                    type="button"
+                    key={row.key}
+                    className="min-w-0 text-left"
+                    title={row.name}
+                    onClick={() =>
+                      run(async () => {
+                        const response = await fetch(`/backlot/oak/parts/${row.key}.json`)
+                        if (!response.ok) throw Error('场景加载失败，请重试。')
+                        start(oakAssembly(row.key, await response.json(), records), row.name)
+                      })
+                    }
+                  >
+                    <img
+                      alt=""
+                      loading="lazy"
+                      className="aspect-[4/3] w-full rounded object-cover"
+                      src={`/backlot/oak/${row.key}.webp`}
+                    />
+                    <span className="mt-1 block truncate">{row.name}</span>
+                  </button>
+                ))}
+            </div>
             {items.length > 0 && <h3>我的组合</h3>}
             {items
               .filter((i) => matches(i.name))
@@ -301,7 +392,7 @@ export default function AssemblyLibrary() {
                   key={item.id}
                   onClick={() =>
                     run(async () =>
-                      start((await modelRequest(url + '?id=' + item.id)).graph, item.name),
+                      start((await modelRequest(`${url}?id=${item.id}`)).graph, item.name),
                     )
                   }
                 >

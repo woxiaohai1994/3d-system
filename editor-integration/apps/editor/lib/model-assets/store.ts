@@ -16,7 +16,6 @@ import {
   initialTaxonomy,
   type ModelCategory,
   type ModelTaxonomy,
-  oakCategories,
   validateTaxonomy,
 } from './taxonomy'
 
@@ -29,10 +28,6 @@ export class ModelAssetStore {
     const file = path.join(this.directory, 'taxonomy.json')
     if (!existsSync(file)) return structuredClone(initialTaxonomy)
     const saved: ModelTaxonomy = JSON.parse(readFileSync(file, 'utf8'))
-    // Existing libraries own their folder order and names. Add the pack once, in memory.
-    if (!saved.nodes.some((node) => node.id.startsWith('oak-'))) {
-      saved.nodes.unshift(...structuredClone(oakCategories))
-    }
     return saved
   }
   saveTaxonomy(revision: number, nodes: ModelCategory[]) {

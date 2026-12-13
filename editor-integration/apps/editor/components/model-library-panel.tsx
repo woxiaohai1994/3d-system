@@ -1,5 +1,6 @@
 'use client'
 
+import { type AnyNodeId, useScene } from '@pascal-app/core'
 import { useEditor } from '@pascal-app/editor'
 import { catalogDisplayName, catalogMatchesSearch } from '@pascal-app/editor/catalog-label'
 import { useI18n } from '@pascal-app/editor/i18n'
@@ -19,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { replaceComponent } from '@/lib/backlot/replace-component'
 import { MODEL_MAX_BYTES, type ModelRecord } from '@/lib/model-assets/contracts'
 import { categoryPath, categoryPathLabel } from '@/lib/model-assets/taxonomy'
 import { ModelCategoryBrowser } from './model-category-browser'
@@ -61,12 +63,24 @@ export function ModelLibraryPanel() {
   }, [filterKey])
   const [managing, setManaging] = useState(false)
   const selectedItem = useEditor((s) => s.selectedItem)
+  const targetId = useViewer((s) =>
+    s.selection.selectedIds.length === 1 ? s.selection.selectedIds[0] : undefined,
+  )
+  const target = useScene((s) =>
+    targetId && !s.readOnly ? s.nodes[targetId as AnyNodeId] : undefined,
+  )
+  const [swapId, setSwapId] = useState<string>()
+  const canSwap =
+    target?.type === 'item' && !!target.metadata.oakScene && section === 'published' && !managing
+  const swapping = canSwap && swapId === target.id
+  const action = section === 'published' && !managing ? (swapping ? '替换为' : '放置') : '查看资料'
   const counts = (status: ModelRecord['status']) =>
     library.records.filter((r) => r.status === status).length
   const nameOf = (record: ModelRecord) => catalogDisplayName(locale, record.asset)
   const records = library.records.filter(
     (r) =>
       r.status === section &&
+      (!swapping || !r.baseAsset?.tool) &&
       ((query && !searchCurrent) ||
         category === 'all' ||
         categoryPath(library.taxonomy.nodes, r.metadata.category).some((n) => n.id === category)) &&
@@ -135,6 +149,17 @@ export function ModelLibraryPanel() {
     }
   }
   function place(record: ModelRecord) {
+    if (swapping) {
+      try {
+        replaceComponent(useScene.getState(), target.id, record)
+        setSwapId(undefined)
+        setError('')
+        setExpanded(false)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '替换失败。')
+      }
+      return
+    }
     setExpanded(false)
     useViewer.getState().setSelection({ selectedIds: [], zoneId: null })
     const editor = useEditor.getState()
@@ -248,6 +273,23 @@ export function ModelLibraryPanel() {
             )}
           </div>
         )}
+        {canSwap && (
+          <button
+            type="button"
+            className="w-full truncate rounded-lg border border-primary px-3 py-2 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            aria-pressed={swapping}
+            onClick={() => {
+              setSwapId(swapping ? undefined : target.id)
+              setError('')
+              if (!swapping) {
+                setCategory(target.asset.category)
+                setSearch('')
+              }
+            }}
+          >
+            {swapping ? '选择替换模型 · 取消' : `替换「${target.name || target.asset.name}」`}
+          </button>
+        )}
         <ModelCategoryBrowser selected={category} onSelect={setCategory} status={section} />
       </header>
       {(error || library.error) && (
@@ -296,8 +338,8 @@ export function ModelLibraryPanel() {
                 >
                   <button
                     type="button"
-                    title={`${section === 'published' && !managing ? '放置' : '查看资料'}：${nameOf(record)}`}
-                    aria-label={`${section === 'published' && !managing ? '放置' : '查看资料'}：${nameOf(record)}`}
+                    title={`${action}：${nameOf(record)}`}
+                    aria-label={`${action}：${nameOf(record)}`}
                     disabled={busy || section === 'deleted'}
                     onClick={() =>
                       section === 'published' && !managing ? place(record) : setDraft(record)

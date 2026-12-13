@@ -1,6 +1,8 @@
 import { CATALOG_ITEMS } from '@pascal-app/editor/catalog'
 import { catalogDisplayName } from '@pascal-app/editor/catalog-label'
 import oakModels from '../../public/backlot/oak/catalog.json'
+import categories from '../../public/backlot/oak/parts/categories.json'
+import pieces from '../../public/backlot/oak/parts/pieces.json'
 import { type ModelRecord, modelMetadataSchema, modelTransform } from './contracts'
 import { residentialCategory } from './residential-categories'
 
@@ -57,7 +59,7 @@ const surfaces = new Set([
 for (const {
   key,
   name,
-  category,
+  category: originalCategory,
   info,
   min,
   max,
@@ -65,9 +67,13 @@ for (const {
   bytes,
   hash,
   ...counts
-} of oakModels) {
+} of [...oakModels, ...pieces]) {
+  const piece = key.startsWith('piece-')
+  const category = piece ? originalCategory : (categories as Record<string, string>)[key]
+  if (!category) continue
+  const path = `/backlot/oak/${piece ? 'parts/' : ''}${key}`
   const id = `oak-${key}`
-  const tags = ['栎庭', key, info]
+  const tags = ['栎庭', key, ...(piece ? info.split(' ').slice(0, 28) : [info])]
   const mounting = ceiling.has(key) ? 'ceiling' : wall.has(key) ? 'wall-side' : 'floor'
   const metadata = modelMetadataSchema.parse({ name, category, tags, mounting, description: info })
   const facts: ModelRecord['facts'] = {
@@ -85,11 +91,13 @@ for (const {
     category,
     tags,
     source: 'library',
-    src: `/backlot/oak/${key}.glb`,
-    thumbnail: `/backlot/oak/${key}.webp`,
+    src: `${path}.glb`,
+    thumbnail: `${path}.webp`,
     ...modelTransform(facts, metadata),
     ...(mounting === 'floor' ? {} : { attachTo: mounting }),
-    ...(surfaces.has(key) ? { surface: { height: dimensions[1]! } } : {}),
+    ...(surfaces.has(key) || /^(长桌|蛋糕台|四人圆桌|阅读灯边桌)$/.test(name)
+      ? { surface: { height: dimensions[1]! } }
+      : {}),
   }
   builtinRecords.push({
     id,

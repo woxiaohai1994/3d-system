@@ -11,8 +11,11 @@ const oak = builtinRecords.filter((r) => r.id.startsWith('oak-'))
 
 test('Oak models have local geometry, previews and usable bounds', () => {
   const counts = categoryCounts(initialTaxonomy.nodes, oak, 'published')
-  expect(counts.get('oak-scenes')).toBe(50)
-  expect(counts.get('oak-props')).toBe(171)
+  expect(oak.filter((r) => !r.id.startsWith('oak-piece-'))).toHaveLength(171)
+  expect(oak.length).toBeGreaterThan(1700)
+  expect(counts.get('landscape')).toBeGreaterThan(100)
+  expect(oak.some((r) => r.id === 'oak-H01')).toBe(false)
+  expect(oak.every((r) => counts.has(r.metadata.category))).toBe(true)
   expect(new Set(oak.map((r) => r.id)).size).toBe(oak.length)
   for (const record of oak) {
     const { asset } = record
@@ -51,11 +54,11 @@ test('An existing library keeps its own categories and customizations across reo
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(saved)
     store.saveTaxonomy(
       revision,
-      nodes.map((n) => (n.id === 'oak-homes' ? { ...n, name: '住宅选集' } : n)),
+      nodes.map((n) => (n.id === 'custom' ? { ...n, name: '门窗选集' } : n)),
     )
     const reopened = new ModelAssetStore(dir, builtinRecords).taxonomy()
     expect(reopened.nodes).toHaveLength(nodes.length)
-    expect(reopened.nodes.find((n) => n.id === 'oak-homes')?.name).toBe('住宅选集')
+    expect(reopened.nodes.find((n) => n.id === 'custom')?.name).toBe('门窗选集')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

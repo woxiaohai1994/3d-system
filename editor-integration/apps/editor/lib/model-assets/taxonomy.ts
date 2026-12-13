@@ -39,32 +39,9 @@ export const categoryNodeSchema = z.strictObject({
 })
 export type ModelCategory = z.infer<typeof categoryNodeSchema>
 export type ModelTaxonomy = { revision: number; nodes: ModelCategory[] }
-export const oakCategories: ModelCategory[] = [
-  { id: 'oak-scenes', name: '栎庭场景', parentId: null, icon: 'architecture' },
-  { id: 'oak-homes', name: '住宅', parentId: 'oak-scenes', icon: 'architecture' },
-  { id: 'oak-holidays', name: '节日住宅', parentId: 'oak-scenes', icon: 'lighting' },
-  { id: 'oak-weddings', name: '婚礼', parentId: 'oak-scenes', icon: 'decor' },
-  { id: 'oak-gardens', name: '庭院', parentId: 'oak-scenes', icon: 'outdoor' },
-  { id: 'oak-sets', name: '摄影布景', parentId: 'oak-scenes', icon: 'furniture' },
-  { id: 'oak-exteriors', name: '外景', parentId: 'oak-scenes', icon: 'streetscape' },
-  { id: 'oak-props', name: '栎庭道具', parentId: null, icon: 'decor' },
-  { id: 'oak-furniture', name: '家居家具', parentId: 'oak-props', icon: 'furniture' },
-  { id: 'oak-fixtures', name: '家电与固定装置', parentId: 'oak-props', icon: 'appliance' },
-  { id: 'oak-vintage', name: '复古家居', parentId: 'oak-props', icon: 'furniture' },
-  { id: 'oak-tabletop', name: '桌面摆件', parentId: 'oak-props', icon: 'decor' },
-  { id: 'oak-garden-decor', name: '婚礼与花园', parentId: 'oak-props', icon: 'outdoor' },
-  { id: 'oak-christmas', name: '圣诞节', parentId: 'oak-props', icon: 'decor' },
-  { id: 'oak-halloween', name: '万圣节', parentId: 'oak-props', icon: 'decor' },
-  { id: 'oak-independence', name: '独立日', parentId: 'oak-props', icon: 'decor' },
-  { id: 'oak-valentine', name: '情人节', parentId: 'oak-props', icon: 'decor' },
-  { id: 'oak-patrick', name: '圣帕特里克节', parentId: 'oak-props', icon: 'decor' },
-  { id: 'oak-poly', name: '植物与陈设', parentId: 'oak-props', icon: 'landscape' },
-]
-
 export const initialTaxonomy: ModelTaxonomy = {
   revision: 0,
   nodes: [
-    ...oakCategories,
     { id: 'architecture', name: '房屋建筑', parentId: null, icon: 'architecture' },
     { id: 'furniture', name: '室内家具', parentId: null, icon: 'furniture' },
     { id: 'kitchen', name: '厨房餐饮', parentId: null, icon: 'kitchen' },
