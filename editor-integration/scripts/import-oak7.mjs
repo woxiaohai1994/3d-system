@@ -15,7 +15,7 @@ const line=html.split(/\r?\n/).find(s=>s.startsWith('const $=')&&s.includes('cfg
 const cfg=JSON.parse(line.slice(line.indexOf('cfg=')+4,line.lastIndexOf('}')+1))
 if(cfg.n!==3043266||cfg.ni!==6805374||cfg.parts.length!==141) throw Error('Expected Oak7-Walk v7 geometry')
 const binary=gunzipSync(Buffer.from(html.match(/<script id="asset" [^>]*>([^<]+)</)[1],'base64'),{maxOutputLength:100000000})
-const indexBase=cfg.n*20,starBase=indexBase+cfg.ni*4
+const indexBase=cfg.n*20
 const round=x=>Math.round(x*10000)/10000
 // Oak is Z-up, Pascal is Y-up. A proper rotation keeps winding and metre scale.
 const axes=([x,y,z])=>[x-8,z,-y-4.35].map(round)
@@ -131,42 +131,8 @@ for(const [i,title,inside,exterior,lawn] of [
  model('lawn'+i,title+' · 草坪装饰',lawn,i===3?'yard':undefined)
  if(i===3)model('bunting',title+' · 旗帜与挂饰',lawn,'trim')
 }
-const lights=[]
-function wires(group,channel,label,limit=.62){
- const [,,,start,n]=cfg.parts[group]
- let points=[]
- const save=()=>{if(points.length>1)lights.push({channel,label,points,group});points=[]}
- for(let i=start;i<start+n;i++){
-  const p=axes([0,1,2].map(j=>binary.readFloatLE(starBase+20*i+4*j)))
-  if(points.length&&(points.length>=500||Math.hypot(...p.map((v,k)=>v-points.at(-1)[k]))>limit)) save()
-  points.push(p)
- }
- save()
-}
-for(const i of [2,3,4,5,6])wires(i,'eave',['别墅高檐','门廊低檐','车库四坡檐','车库山墙檐','样板房檐'][i-2])
-wires(100,'porch','门廊 S14')
-for(const g of cfg.ground5)lights.push({channel:'path',label:g.label,points:g.centers.map(axes),group:57})
-wires(7,'column','门柱',.4);wires(104,'tree','树干',.52);wires(47,'fence','围栏')
-for(const i of [115,116])wires(i,'window','窗框',.4)
-// Dense LED networks have no ordered cable in the original. Keep the exact
-// surveyed centres in small instanced batches instead of joining random dots.
-function dots(group,channel,label,festival){
- const [,,,start,n]=cfg.parts[group]
- for(let i=0;i<n;i+=500){
-  const points=Array.from({length:Math.min(n-i,500)},(_,k)=>axes([0,1,2].map(j=>binary.readFloatLE(starBase+20*(start+i+k)+4*j))))
-  if(points.length===1){lights.at(-1).points.push(points[0]);continue}
-  lights.push({channel,label,points,group,dots:true,festival})
- }
-}
-dots(1,'bush','灌木灯网')
-dots(8,'crown','树冠挂灯')
-for(const i of [9,13,20,21,30])dots(i,'curtain','窗帘灯')
-for(const i of [102,103])dots(i,'stair','楼梯灯')
-dots(53,'gazebo','凉亭灯')
-dots(44,'window','样板房窗灯')
-for(const i of [37,39,41,60,61,62,63,64,65,66,67,68,69,72,73,75,76,79,80])dots(i,'holiday','节日饰灯',i<68?1:i<75?2:3)
 const beams=cfg.beams.map(b=>({name:b.name,group:b.group,a:axes(b.a),b:axes(b.b),normal:[b.normal[0],0,-b.normal[1]],offset:b.offset,count:b.n}))
-const meta={sourceHash:createHash('sha256').update(source).digest('hex'),assets,lights,beams}
+const meta={sourceHash:createHash('sha256').update(source).digest('hex'),assets,beams}
 await MeshoptEncoder.ready
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder':MeshoptEncoder})
 for(const key of Object.keys(assets)){
@@ -177,4 +143,4 @@ for(const key of Object.keys(assets)){
  await io.write(path,doc)
 }
 writeFileSync(new URL('../apps/editor/lib/backlot/oak7.json',import.meta.url),JSON.stringify(meta))
-console.log(Object.keys(assets).length,'GLB assets,',lights.length,'light runs')
+console.log(Object.keys(assets).length,'GLB assets')

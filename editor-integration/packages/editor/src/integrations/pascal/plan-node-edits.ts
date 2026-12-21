@@ -49,7 +49,7 @@ function applyUpdate(node: AnyNode, data: Partial<AnyNode>): AnyNode {
   const candidate = merge(node, data as Record<string, unknown>)
   if (candidate.metadata?.isNew !== node.metadata?.isNew)
     throw new SceneEditError('UNSUPPORTED_FIELD')
-  const parsed = validateNode(candidate, node)
+  const parsed = validateNode(candidate)
   const normalized: Record<string, unknown> = {}
   for (const key of keys) {
     const value = (data as Record<string, unknown>)[key]
@@ -110,7 +110,7 @@ function validateGraph(scene: SceneSnapshot, before: SceneSnapshot) {
         (node.type === 'level' && parent?.type !== 'building')
       )
         throw new SceneEditError('INVALID_RELATION')
-      validateNode(node, before.nodes[node.id])
+      validateNode(node)
       try {
         const definition = nodeRegistry.get(node.type)
         const validate = definition?.schema?.meta?.()?.validateRelations

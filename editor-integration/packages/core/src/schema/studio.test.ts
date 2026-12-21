@@ -37,10 +37,8 @@ test('a clip still needs its performance after the library entry is removed', ()
   expect(StudioDocument.safeParse(onlyCut).success).toBe(true)
   expect(StudioDocument.safeParse({ ...onlyCut, takes: {} }).success).toBe(false)
 })
-test('loading the site leaves prior document data intact and never creates a second timeline', () => {
-  const animation = { version: 1, tracks: [{ id: 'prior' }] }
-  const site = SiteNode.parse({ animation })
-  expect(site.animation).toEqual(animation)
-  expect(site.studio).toBeUndefined()
-  expect(site.metadata).toEqual({})
+test('the site stores the studio document without a second timeline', () => {
+  const site = SiteNode.parse({ studio: doc })
+  expect(site.studio).toEqual(doc)
+  expect(SiteNode.safeParse({ ...site, animation: {} }).success).toBe(false)
 })

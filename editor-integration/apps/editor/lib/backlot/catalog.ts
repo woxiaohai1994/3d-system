@@ -144,9 +144,7 @@ export type Plan = {
   district?: District
   onlyLot?: number
   season: number
-  hour: number
   snowCover?: number
-  weather: 'clear' | 'cloudy' | 'fog' | 'snow' | 'rain'
   lots: Lot[]
 }
 export function makePlan(kind: Kind, district: District = 'maple'): Plan {
@@ -157,8 +155,6 @@ export function makePlan(kind: Kind, district: District = 'maple'): Plan {
     kind,
     ...(kind === 'street' ? { district: street.key } : {}),
     season: street.season,
-    hour: 16,
-    weather: 'clear',
     lots: street.homes.slice(0, kind === 'street' ? 3 : 1).map((house, i) => ({
       festival: street.key === 'maple' ? [1, 0, 3][i]! : 0,
       wash: 0,
@@ -191,52 +187,15 @@ export type Entry = {
   metadata: Record<string, unknown>
 }
 export type Marker = {
-  lot?: number
   switchedOff?: boolean
   role?: string
   festival?: number
   shape?: Lot['shape']
 }
 export function tag(n: Entry) {
-  return (n.metadata?.assemblyPart ?? n.metadata?.lighting ?? n.metadata?.maple) as
+  return (n.metadata?.assemblyPart ?? n.metadata?.lighting) as
     | Marker
     | undefined
-}
-export function readPlan(n: Entry | undefined) {
-  const saved = n?.metadata?.backlot as Plan | undefined
-  const p = saved && { ...saved, hour: saved.hour ?? 16, weather: saved.weather ?? 'clear' }
-  if (
-    p?.version !== 1 ||
-    !['street', 'oak'].includes(p.kind) ||
-    (p.district !== undefined && !districts.some((d) => d.key === p.district)) ||
-    (p.onlyLot !== undefined &&
-      (p.kind !== 'street' || !Number.isInteger(p.onlyLot) || p.onlyLot < 0 || p.onlyLot > 2)) ||
-    !Array.isArray(p.lots) ||
-    p.lots.length !== (p.kind === 'oak' ? 1 : 3)
-  )
-    return
-  if (
-    (p.snowCover !== undefined &&
-      (!Number.isFinite(p.snowCover) || p.snowCover < 0 || p.snowCover > 1)) ||
-    !Number.isFinite(p.hour) ||
-    p.hour < 0 ||
-    p.hour >= 24 ||
-    !['clear', 'cloudy', 'fog', 'rain', 'snow'].includes(p.weather) ||
-    !seasons[p.season]
-  )
-    return
-  for (const l of p.lots) {
-    if (
-      !l ||
-      !festivals[l.festival] ||
-      !['gable', 'hip'].includes(l.shape) ||
-      typeof l.paint !== 'string'
-    )
-      return
-    if (l.washAngle !== undefined && ![32, 52, 78].includes(l.washAngle)) return
-    if (l.washStrength !== undefined && ![0, 1, 2, 4].includes(l.washStrength)) return
-  }
-  return p
 }
 export const seasonalLeaves = ['#91ba52', '#619338', '#d37023', '#886248']
 export const seasonalLawns = ['preset-sage', 'preset-forest', 'preset-olive', 'preset-tan']

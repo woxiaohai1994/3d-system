@@ -110,15 +110,8 @@ test.each([
   expect(Object.values(useScene.getState().nodes).filter((n) => n.type === 'slab')).toHaveLength(1)
 })
 
-test('unrelated AI edits preserve unsupported saved animation through preview, commit and undo', () => {
+test('site edits reject obsolete animation data and invalid polygons', () => {
   const animation = { version: 1, cameras: [], objects: [] }
-  const nodes = useScene.getState().nodes
-  useScene.setState({
-    nodes: {
-      ...nodes,
-      [site.id]: { ...nodes[site.id], animation } as unknown as SiteNode,
-    },
-  })
   const before = getAIAdapter().read().scene
   const operations = [validateUpdateSite({ tool: 'update_site', polygon })]
   applyGhostPreview(operations)
@@ -126,7 +119,6 @@ test('unrelated AI edits preserve unsupported saved animation through preview, c
   const log = confirmGhostPreview(operations)
   expect(useScene.getState().nodes[site.id]).toMatchObject({
     polygon: { type: 'polygon', points: polygon },
-    animation,
   })
   undoConfirmedOperation(log)
   expect(getAIAdapter().read().scene).toEqual(before)

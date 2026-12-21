@@ -10,7 +10,6 @@ import {
   type Lot,
   type Marker,
   type Plan,
-  readPlan,
   seasonalLawns,
   seasonalLeaves,
   tag,
@@ -89,44 +88,6 @@ export function partAttributes(n: Entry, part: Partial<Marker>) {
     ...(lightGroups.length ? { lightGroups } : {}),
     assemblyPart: part,
   }
-}
-
-// Translate the original site-wide settings once. Group membership thereafter follows the graph.
-export function upgradeHomes<T extends { nodes: object; rootNodeIds: readonly string[] }>(
-  graph: T,
-): T {
-  const nodes = graph.nodes as Nodes
-  const site = nodes[graph.rootNodeIds[0] ?? '']
-  const plan = readPlan(site)
-  if (!site || !plan) return graph
-  const upgraded = { ...nodes }
-  const { backlot, ...metadata } = site.metadata
-  upgraded[site.id] = {
-    ...site,
-    metadata: {
-      ...metadata,
-      legacySky: { hour: plan.hour, weather: plan.weather },
-      snowCover: plan.snowCover ?? (plan.season === 3 ? 0.56 : 0),
-    },
-  }
-  for (const id of site.children ?? []) {
-    const house = nodes[id],
-      design = house && tag(house)?.lot
-    if (!house || house.type !== 'building' || design == null || !plan.lots[design]) continue
-    const attrs = houseAttributes(plan, design)
-    const entries = members(nodes, id)
-    for (const n of entries) {
-      const mark = tag(n)
-      if (!mark) continue
-      const { lot, ...part } = mark
-      const { maple, ...other } = n.metadata
-      upgraded[n.id] = {
-        ...n,
-        metadata: { ...other, ...partAttributes(n, part), ...(id === n.id ? attrs : {}) },
-      }
-    }
-  }
-  return { ...graph, nodes: upgraded }
 }
 
 type Edit = Partial<Pick<Variant, 'season' | 'festival' | 'paint' | 'roofFinish' | 'shape'>> & {

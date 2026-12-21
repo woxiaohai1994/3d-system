@@ -2,13 +2,11 @@
 import { useEnvironmentStore } from '@environment/store'
 import { getScenePlaybackTime, type SiteNode, useScene } from '@pascal-app/core'
 import {
-  DEFAULT_SKY_SETTINGS,
   EnvironmentConfigurationSchema,
   exportEnvironmentConfiguration,
   importEnvironmentConfiguration,
 } from '@pascal-app/plugin-environment'
 import { useEffect } from 'react'
-import { legacyEnvironment } from '@/lib/backlot/weather'
 
 function snapshot() {
   return {
@@ -32,8 +30,7 @@ export function beginAtmosphereDrag(id: SiteNode['id']) {
     const rollback =
       (!commit || scene.readOnly) &&
       current &&
-      current.metadata.environment === site.metadata.environment &&
-      current.metadata.legacySky === site.metadata.legacySky
+      current.metadata.environment === site.metadata.environment
     useEnvironmentStore.setState(
       rollback
         ? { skySettings, weatherSettings, environmentEnabled, skyPlaying, skyScrubbing: false }
@@ -62,24 +59,10 @@ export function bindProjectEnvironment(id: string) {
       | { enabled?: boolean; configuration?: unknown }
       | undefined
     const saved = EnvironmentConfigurationSchema.safeParse(stored?.configuration)
-    const legacy = legacyEnvironment(metadata.legacySky)
-    const baseline = useEnvironmentStore.getInitialState()
     const next =
       saved.success && typeof stored?.enabled === 'boolean'
         ? { configuration: saved.data, enabled: stored.enabled }
-        : legacy
-          ? {
-              enabled: true,
-              configuration: {
-                ...initial.configuration,
-                preset: baseline.surroundingsPreset,
-                seed: baseline.surroundingsSeed,
-                frontages: {},
-                ...legacy,
-                sky: { ...DEFAULT_SKY_SETTINGS, ...legacy.sky },
-              },
-            }
-          : initial
+        : initial
     if (next === current) return
     applying = true
     try {
@@ -96,8 +79,7 @@ export function bindProjectEnvironment(id: string) {
       old = p.nodes[p.rootNodeIds[0]!]
     if (
       n?.id === id &&
-      (n.metadata.environment !== old?.metadata.environment ||
-        n.metadata.legacySky !== old?.metadata.legacySky)
+      n.metadata.environment !== old?.metadata.environment
     )
       restore()
   })
@@ -128,8 +110,7 @@ export function bindProjectEnvironment(id: string) {
     const next = snapshot()
     if (JSON.stringify(current) === JSON.stringify(next)) return
     current = next
-    const { legacySky, ...metadata } = target.metadata
-    useScene.getState().updateNode(target.id, { metadata: { ...metadata, environment: current } })
+    useScene.getState().updateNode(target.id, { metadata: { ...target.metadata, environment: current } })
   })
   return () => {
     offScene()

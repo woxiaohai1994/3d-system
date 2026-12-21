@@ -78,7 +78,7 @@ test('old and new variants share one filter, keeping switched-off lights but exc
   const inactive = StringLightNode.parse({
     ...active,
     id: undefined,
-    metadata: { maple: { shape: 'east' } },
+    metadata: { lighting: { shape: 'east' } },
   })
   const christmas = StringLightNode.parse({
     ...active,

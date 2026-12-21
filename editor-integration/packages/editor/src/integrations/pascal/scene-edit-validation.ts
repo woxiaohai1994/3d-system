@@ -63,22 +63,10 @@ export function merge(node: AnyNode, data: Record<string, unknown>): AnyNode {
   return candidate as AnyNode
 }
 
-export function validateNode(node: AnyNode, previous?: AnyNode): AnyNode {
+export function validateNode(node: AnyNode): AnyNode {
   const schema = nodeRegistry.get(node.type)?.schema
   const result = schema ? schema.safeParse(node) : parseNode(node)
   if (!result.success) {
-    // Loading preserves unsupported animation documents; unrelated edits must preserve them too.
-    if (
-      node.type === 'site' &&
-      previous?.type === 'site' &&
-      node.id === previous.id &&
-      node.animation !== undefined &&
-      sceneValuesEqual(node.animation, previous.animation) &&
-      result.error.issues.every(({ path }) => path[0] === 'animation')
-    ) {
-      const { animation, ...rest } = node
-      return { ...validateNode(rest as AnyNode), animation } as AnyNode
-    }
     console.warn(
       '[SceneEdit] Invalid node',
       JSON.stringify({

@@ -19,7 +19,7 @@ function scenery(n: AnyNode) {
   return (
     n.metadata?.scenery === true ||
     (n.type === 'item' && n.asset.id === 'oak7-horizon') ||
-    (!!(n.metadata?.maple || n.metadata?.assemblyPart) && /路面$|^路缘石$/.test(n.name ?? ''))
+    (!!n.metadata?.assemblyPart && /路面$|^路缘石$/.test(n.name ?? ''))
   )
 }
 

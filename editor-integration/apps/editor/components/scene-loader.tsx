@@ -10,7 +10,6 @@ import { preloadSceneItems } from '@pascal-app/nodes'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AIProvider } from '@/components/ai-panel'
-import { upgradeHomes } from '@/lib/backlot/edit'
 import { countGraphNodes, isEmptyGraphOverwrite } from '@/lib/empty-graph-guard'
 import { SceneSaveSession } from '@/lib/scene-save-session'
 import { type PersistedSceneGraph, sceneGraphSignature } from '@/lib/scene-signature'
@@ -77,7 +76,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
 
   useEffect(() => preloadSceneItems(initialScene.nodes), [initialScene])
 
-  const handleLoad = useCallback(async () => upgradeHomes(initialScene), [initialScene])
+  const handleLoad = useCallback(async () => initialScene, [initialScene])
 
   const handleSave = useCallback(
     async (graph: SceneGraph, options?: { keepalive?: boolean }) => {
@@ -185,7 +184,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
         setSaveError(null)
         return
       }
-      applySceneGraphToEditor(upgradeHomes(payload.graph))
+      applySceneGraphToEditor(payload.graph)
       lastRemoteGraphJsonRef.current = sceneGraphSignature(useScene.getState())
       savedEdits.current = edits.current
       setConflict(false)

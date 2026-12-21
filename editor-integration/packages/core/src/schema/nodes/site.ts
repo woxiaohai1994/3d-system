@@ -34,9 +34,8 @@ export const SiteNode = BaseNode.extend({
    */
   terrain: TerrainData.optional(),
   studio: StudioDocument.optional(),
-  animation: z.unknown().optional(),
   children: z.array(z.string()).default([]),
-}).describe(
+}).strict().describe(
   dedent`
   Site node - used to represent a site
   - polygon: polygon data

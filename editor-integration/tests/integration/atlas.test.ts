@@ -4,14 +4,13 @@ import { resolve } from 'node:path'
 import { type AnyNodeDefinition, nodeRegistry, registerNode, useScene } from '@pascal-app/core'
 import { builtinPlugin } from '@pascal-app/nodes'
 import { treesPlugin } from '@pascal-app/plugin-trees'
-import { updateLights } from '../../../string-lights-plugin/src/commands'
+import { createLightNode } from '../../../string-lights-plugin/src/commands'
 import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
 import { installedLights } from '../../../string-lights-plugin/src/installed'
 import { isStringLight } from '../../../string-lights-plugin/src/schema'
 import { type Assembly, collectAssembly, positionAssembly } from '../../apps/editor/lib/assemblies'
 import {
   assemblyPayload,
-  lightHosts,
   validateAssembly,
 } from '../../apps/editor/lib/assembly-schema'
 import {
@@ -57,68 +56,43 @@ function read(key: string) {
   cache.set(key, g)
   return g
 }
-function assemble(keys: string[], mode: 'all' | 'dense' | 'none' = 'all', theme = '') {
+function assemble(keys: string[], theme = '') {
   const selection = arrangement(keys)
-  return composeAtlas(selection, selectedParts(selection).map(read), '庭院', mode, theme)
+  return composeAtlas(selection, selectedParts(selection).map(read), '庭院', theme)
 }
-test('all combinations in the catalogue serialize with native lights and real hosts', () => {
+test('all combinations in the catalogue serialize without preinstalled lights', () => {
   const used = new Set<string>()
   for (const { id, parts: keys } of scenes) {
-    const g = assemble(keys, 'all', id)
+    const g = assemble(keys, id)
     const saved = assemblyPayload.parse({ name: id, graph: JSON.parse(JSON.stringify(g)) })
     const restored = saved.graph as Assembly
     validateAssembly(restored)
-    const list = installedLights(restored.nodes)
-    expect(list.all.length).toBeGreaterThan(0)
-    for (const light of list.all) {
-      for (const h of lightHosts(light))
-        expect(list.byHost.get(h)?.some((r) => r.id === light.id)).toBe(true)
-    }
+    expect(installedLights(restored.nodes).all).toHaveLength(0)
     for (const k of keys) used.add(k)
   }
   for (const group of Object.values(parts)) {
     for (const code of Object.keys(group)) {
       const original = read(code)
       expect(used.has(code)).toBe(true)
-      expect(Object.values(original.nodes).some((n) => isStringLight(n))).toBe(true)
+      expect(Object.values(original.nodes).some((n) => isStringLight(n))).toBe(false)
     }
   }
   expect(new Set(scenes.map((row) => row.parts.join())).size).toBe(scenes.length)
 }, 90000)
-test('skip optional scenery, suppress lamps and keep their installation zones', () => {
+test('skip optional scenery and reject mismatched slots', () => {
   const keys = ['A05', 'G04', '', '', 'I01']
-  const dense = assemble(keys, 'dense')
-  const bare = assemble(keys, 'none')
-  expect(installedLights(bare.nodes).all.length).toBe(0)
-  expect(installedLights(dense.nodes).all.length).toBeGreaterThan(0)
-  expect(Object.values(bare.nodes).some((n) => n.metadata.lightZones)).toBe(true)
+  validateAssembly(assemble(keys))
   expect(() => assemble(['A05', 'B01'])).toThrow()
 })
-test('two rotated copies have independent hosts, colors and brightness', () => {
+test('rotated copies have independent nodes', () => {
   const g = assemble(['A03', 'G06', 'B01', 'T02', 'I04'])
   const left = positionAssembly(g, { x: -30, z: 0, degrees: 45 })
   const right = positionAssembly(g, { x: 30, z: 0, degrees: 0 })
-  const a = installedLights(left.nodes).all[0]!
-  const b = installedLights(right.nodes).all[0]!
-  expect(a.id).not.toEqual(b.id)
-  expect(lightHosts(a)).not.toEqual(lightHosts(b))
-  const prev = useScene.getState()
-  try {
-    useScene.setState({
-      nodes: { ...left.nodes, ...right.nodes },
-      rootNodeIds: [...left.rootNodeIds, ...right.rootNodeIds],
-      readOnly: false,
-    })
-    updateLights([a.id], { colors: ['#313131'], brightness: 1.32 })
-    const after = installedLights(useScene.getState().nodes).all
-    expect(after.find((n) => n.id === a.id)?.colors).toEqual(['#313131'])
-    expect(after.find((n) => n.id === b.id)).toEqual(b)
-  } finally {
-    useScene.setState(prev)
-  }
+  expect(Object.keys(left.nodes).some((id) => Object.hasOwn(right.nodes, id))).toBe(false)
+  validateAssembly(left)
+  validateAssembly(right)
 })
-
-test('replace each area, keep every unrelated object and lamp, and undo in one step', () => {
+test('replace each area, keep every unrelated object, and undo in one step', () => {
   const prev = useScene.getState()
   const graph = assemble(['A15', 'G06', 'B06', 'T04', 'I04'])
   const id = graph.rootNodeIds[0]!
@@ -166,7 +140,7 @@ test('replace each area, keep every unrelated object and lamp, and undo in one s
 test('replacement keeps a bare installation bare and refuses to orphan custom lights', () => {
   const old = useScene.getState()
   try {
-    const bare = assemble(['A04', 'G04'], 'none')
+    const bare = assemble(['A04', 'G04'])
     const main = bare.nodes[bare.rootNodeIds[0]!]
     if (main?.type !== 'building') throw Error()
     useScene.setState({ ...bare, readOnly: false, collections: {} })
@@ -175,8 +149,10 @@ test('replacement keeps a bare installation bare and refuses to orphan custom li
     const g = assemble(['A14', 'G06'])
     const home = g.nodes[g.rootNodeIds[0]!]
     if (home?.type !== 'building') throw Error()
-    const light = installedLights(g.nodes).all.find((n) => n.metadata.atlasPart === 'G06')!
-    delete light.metadata.atlasPart
+    const host = Object.values(g.nodes).find((n) => n.metadata.atlasPart === 'G06' && n.type === 'item')!
+    const level = Object.values(g.nodes).find((n) => n.type === 'level')!
+    const light = createLightNode({ points: [[0, 2, 0], [2, 2, 0]], surfaceTargets: [host.id] }, level.id)
+    Object.assign(g.nodes, { [light.id]: light })
     useScene.setState({ ...g, readOnly: false, collections: {} })
     expect(() => replaceArea(home.id, 'front', 'G06', 'G01', read('G01'))).toThrow(/额外灯串/)
     expect(useScene.getState().nodes).toEqual(g.nodes)
@@ -259,7 +235,7 @@ test('every home has the same optional slots, including a placed copy and an emp
         'T03',
         'I01',
       ])
-      expect(roots(assemble([code], 'none')).house.metadata.atlasMembers).toEqual([])
+      expect(roots(assemble([code])).house.metadata.atlasMembers).toEqual([])
       useScene.temporal.getState().clear()
     }
     expect(() => selectedParts(arrangement(['L09', 'G06']))).toThrow()

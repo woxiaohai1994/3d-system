@@ -12,15 +12,9 @@ import {
 } from '@pascal-app/core'
 import { builtinPlugin } from '@pascal-app/nodes'
 import { treesPlugin } from '@pascal-app/plugin-trees'
-import {
-  captureLightAnchor,
-  resolveLightAnchor,
-} from '../../../string-lights-plugin/src/attachment'
-import { updateLight } from '../../../string-lights-plugin/src/commands'
 import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
 import { installedLights } from '../../../string-lights-plugin/src/installed'
 import { readLightZones } from '../../../string-lights-plugin/src/light-zones'
-import { planLightContext } from '../../../string-lights-plugin/src/plan-light'
 import { isStringLight } from '../../../string-lights-plugin/src/schema'
 import { useLightDraft } from '../../../string-lights-plugin/src/store'
 import { previewZone } from '../../../string-lights-plugin/src/zone-install'
@@ -69,8 +63,7 @@ const load = (key: string) =>
   )
 test('all imported sets are complete standalone assemblies with editable nodes', () => {
   expect(oakScenes).toHaveLength(50)
-  let installed = 0,
-    windows = 0,
+  let windows = 0,
     doors = 0,
     plants = 0,
     walls = 0,
@@ -117,16 +110,10 @@ test('all imported sets are complete standalone assemblies with editable nodes',
         expect(Object.hasOwn(assembly.materials!, ref.slice(6))).toBe(false)
       }
     }
-    for (const n of Object.values(copy.nodes) as unknown[]) {
-      if (!isStringLight(n)) continue
-      installed++
-      expect(n.anchors.length).toBe(n.points.length)
-      for (const a of n.anchors) expect(Object.hasOwn(copy.nodes, a.nodeId)).toBe(true)
-    }
+    expect(Object.values(copy.nodes).some(isStringLight)).toBe(false)
     expect(Object.keys(copy.nodes).some((k) => Object.hasOwn(assembly.nodes, k))).toBe(false)
   }
-  expect({ installed, windows, doors, plants, walls, ceilings }).toEqual({
-    installed: 84,
+  expect({ windows, doors, plants, walls, ceilings }).toEqual({
     windows: 287,
     doors: 182,
     plants: 1401,
@@ -134,7 +121,7 @@ test('all imported sets are complete standalone assemblies with editable nodes',
     ceilings: 54,
   })
 }, 90000)
-test('two copies preserve independent lights, table contents, and history', () => {
+test('two copies preserve independent table contents, and history', () => {
   const a = load('L01')
   const scene = SiteNode.parse({
     polygon: {
@@ -155,9 +142,7 @@ test('two copies preserve independent lights, table contents, and history', () =
   placeAssembly(a, { x: 18, z: 6, degrees: 90 })
   const graph = useScene.getState()
   const all = Object.values(graph.nodes)
-  const lights = (all as unknown[]).filter(isStringLight)
-  expect(lights).toHaveLength(22)
-  for (const light of lights) expect(light.anchors.length).toBeGreaterThan(0)
+  expect(all.some(isStringLight)).toBe(false)
   const tables = all.filter((n) => n.type === 'item' && n.asset.id === 'oak-F01')
   expect(tables).toHaveLength(2)
   for (const table of tables)
@@ -166,7 +151,7 @@ test('two copies preserve independent lights, table contents, and history', () =
     JSON.parse(JSON.stringify({ nodes: graph.nodes, rootNodeIds: graph.rootNodeIds })),
   )
   history.undo()
-  expect(Object.values(useScene.getState().nodes).filter(isStringLight)).toHaveLength(11)
+  expect(Object.values(useScene.getState().nodes).filter((n) => n.type === 'item' && n.asset.id === 'oak-F01')).toHaveLength(1)
 }, 30000)
 
 test('substituting one wedding chair survives graph validation and undo', () => {
@@ -191,79 +176,6 @@ test('substituting one wedding chair survives graph validation and undo', () => 
   assemblyPayload.parse({ name: '婚礼', graph: JSON.parse(JSON.stringify(graph)) })
   history.undo()
   expect(chairs()).toHaveLength(30)
-})
-
-test('a wedding canopy span follows only the post that moved', () => {
-  const { nodes } = positionAssembly(load('W02'), { x: 4, z: 7, degrees: 30 })
-  const light = (Object.values(nodes) as unknown[])
-    .filter(isStringLight)
-    .find((n) => n.name === '上方弧线')!
-  const host = nodes[light.anchors[0]!.nodeId as AnyNodeId]
-  if (host?.type !== 'item') throw Error('Missing pole')
-  const read = () => planLightContext(light, (id) => nodes[id as AnyNodeId], nodes).points!(light)
-  const before = read()
-  host.position[1] += 0.4
-  const after = read()
-  expect(after[0]![1] - before[0]![1]).toBeCloseTo(0.4, 5)
-  expect(after[1]![1]).toBeCloseTo(before[1]![1], 5)
-})
-
-test('window light holds both jambs after saving, copying, changing style, resizing and undoing', () => {
-  const graph = positionAssembly(JSON.parse(JSON.stringify(load('L01'))), {
-    x: 7,
-    z: 4,
-    degrees: 35,
-  })
-  const light = (Object.values(graph.nodes) as unknown[])
-    .filter(isStringLight)
-    .find((l) => l.name === '窗前星星')!
-  const host = graph.nodes[light.anchors[0]!.nodeId as AnyNodeId]
-  if (host?.type !== 'window') throw Error('No window')
-  for (const a of light.anchors) expect(a.attachment?.nodeId).toBe(host.id)
-  const get = (nodes: typeof graph.nodes) =>
-    planLightContext(light, (id) => nodes[id as AnyNodeId], nodes).points!(light)
-  const initial = get(graph.nodes)
-  for (const [i, p] of initial.entries())
-    for (const j of [0, 1, 2]) expect(p[j]!).toBeCloseTo(light.points[i]![j]!, 5)
-  const corners = [-1, 1].map((sign) =>
-    captureLightAnchor(
-      { ...light.anchors[0]!, localPosition: [(sign * host.width) / 2, host.height / 2, 0.08] },
-      graph.nodes,
-    ),
-  )
-  useScene.setState({ ...graph, readOnly: false })
-  const history = useScene.temporal.getState()
-  history.resume()
-  history.clear()
-  useScene.getState().updateNode(host.id, {
-    width: host.width * 0.7,
-    height: host.height * 0.8,
-    windowType: 'sliding',
-    columnRatios: [1, 2, 1],
-  })
-  const resized = useScene.getState().nodes
-  const after = get(resized)
-  // The jamb remains 65 mm wide. Its mounting inset is a fraction of the frame, not of the opening.
-  for (const [i, side] of [
-    [0, -1],
-    [2, 1],
-  ] as const) {
-    const anchor = light.anchors[i]!
-    const previousInset = host.width / 2 - side * anchor.localPosition[0]
-    expect(previousInset).toBeGreaterThan(0)
-    expect(previousInset).toBeLessThan(host.frameThickness)
-    const [localX] = resolveLightAnchor(anchor, resized).point
-    expect(host.width * 0.35 - side * localX).toBeCloseTo(previousInset, 5)
-    expect(after[i]![0] - initial[i]![0]).toBeCloseTo(-side * host.width * 0.15, 5)
-  }
-  for (const corner of corners) {
-    const [x, y, z] = resolveLightAnchor(corner, resized).point
-    expect(Math.abs(x)).toBeCloseTo(host.width * 0.35, 5)
-    expect(y).toBeCloseTo(host.height * 0.4, 5)
-    expect(z).toBeCloseTo(0.08, 5)
-  }
-  history.undo()
-  expect(get(useScene.getState().nodes)).toEqual(initial)
 })
 
 test('a finish changes only the selected instance, undo restores its slots, swapping clears them', () => {
@@ -302,42 +214,6 @@ test('a finish changes only the selected instance, undo restores its slots, swap
   const swapped = useScene.getState().nodes[sample.id]!
   if (swapped.type !== 'item') throw Error()
   expect(swapped.slots).toBeUndefined()
-})
-
-test('a replaced support retains the strand, follows scale and undoes in one step', () => {
-  const graph = load('W02')
-  const light = (Object.values(graph.nodes) as unknown[])
-    .filter(isStringLight)
-    .find((l) => l.name === '上方弧线')!
-  const anchor = light.anchors[0]!
-  const post = graph.nodes[anchor.nodeId as AnyNodeId]
-  if (post?.type !== 'item') throw Error()
-  useScene.setState({ ...graph, readOnly: false })
-  const history = useScene.temporal.getState()
-  history.resume()
-  history.clear()
-  const replacement = builtinRecords.find((r) => r.id === 'oak-F03')!
-  replaceComponent(useScene.getState(), post.id, replacement)
-  const state = useScene.getState()
-  const changed: unknown = state.nodes[light.id as AnyNodeId]
-  if (!isStringLight(changed)) throw Error()
-  const mount = changed.anchors[0]!
-  expect(mount.attachment?.parameters.src).toBe(replacement.asset.src)
-  const ratio = replacement.asset.dimensions![1] / post.asset.dimensions[1]
-  const expected = anchor.localPosition[1] * ratio
-  expect(resolveLightAnchor(mount, state.nodes).point[1]).toBeCloseTo(expected, 5)
-  const host = state.nodes[post.id]!
-  if (host.type !== 'item') throw Error()
-  const scaled = {
-    ...state.nodes,
-    [host.id]: { ...host, scale: [1, host.scale[1] * 2, 1] as [number, number, number] },
-  }
-  expect(resolveLightAnchor(mount, scaled).point[1]).toBeCloseTo(expected * 2, 5)
-  expect(useScene.temporal.getState().pastStates).toHaveLength(1)
-  history.undo()
-  const restored: unknown = useScene.getState().nodes[light.id as AnyNodeId]
-  if (!isStringLight(restored)) throw Error('Undo lost the strand')
-  expect(restored).toEqual(light)
 })
 
 test('all alternate finishes retain their declared slots and local texture files', async () => {
@@ -407,9 +283,9 @@ test('published replacements track classification, mounting and availability for
 })
 
 const rebuilt = [
-  ['楼梯松枝灯', ['stair'], [78]],
-  ['壁炉花环与袜子', ['ring', 'bough'], [43, 33]],
-  ['圣诞树与礼盒', ['trunk', 'canopy', 'crown-1', 'crown-2', 'crown-3'], [85, 85, 77]],
+  ['楼梯松枝灯', ['stair']],
+  ['壁炉花环与袜子', ['ring', 'bough']],
+  ['圣诞树与礼盒', ['trunk', 'canopy', 'crown-1', 'crown-2', 'crown-3']],
 ] as const
 
 test('catalogue drops survive schema parsing and preview each zone without preinstalled lights', () => {
@@ -449,64 +325,14 @@ test('catalogue drops survive schema parsing and preview each zone without prein
   }
 })
 
-test('both Oak rooms create editable presets, preserve alignment and isolate duplicate instances', () => {
-  const a = positionAssembly(load('scene5'), { x: 0, z: 0, degrees: 0 })
-  const b = positionAssembly(load('scene6'), { x: 22, z: 5, degrees: 35 })
-  const graph = {
-    nodes: { ...a.nodes, ...b.nodes },
-    rootNodeIds: [...a.rootNodeIds, ...b.rootNodeIds],
-  }
-  useScene.setState({ ...graph, readOnly: false })
-  // Original GLB lamp centres after the source assembly's placement transform.
-  const measured: Record<string, number[]> = {
-    stair: [3.0745544, 0.8522949, 1.6901245],
-    ring: [-0.0004882, 2.5496521, -3.1599899],
-    bough: [-0.9671936, 1.233429, -2.8930946],
-    'crown-1': [-2.01, 0.5570069, -1.3209967],
-    'crown-2': [-2.0130518, 1.234253, -1.5929389],
-    'crown-3': [-2.0133265, 1.911438, -1.8648734],
-  }
-  for (const [name, , counts] of rebuilt) {
-    const pair = [a, b].map((copy) => {
-      const host = Object.values(copy.nodes).find((n) => n.type === 'item' && n.asset.name === name)
+test('Oak room copies keep the mounting zones without preinstalled lights', () => {
+  for (const key of ['scene5', 'scene6']) {
+    const graph = positionAssembly(load(key), { x: 22, z: 5, degrees: 35 })
+    expect(installedLights(graph.nodes).all).toHaveLength(0)
+    for (const [name, ids] of rebuilt) {
+      const host = Object.values(graph.nodes).find((n) => n.type === 'item' && n.asset.name === name)
       if (host?.type !== 'item') throw Error(`No Oak host ${name}`)
-      const strings = installedLights(graph.nodes).byHost.get(host.id)!
-      expect(strings.map((s) => s.count)).toEqual([...counts])
-      for (const s of strings) {
-        expect(s.anchors.every((a) => a.attachment?.nodeId === host.id)).toBe(true)
-        expect(s.distribution).toBe('count')
-        const known = measured[s.lightZone!.id]!
-        for (const [i, v] of s.points[0]!.entries()) expect(v).toBeCloseTo(known[i]!, 5)
-        expect(readLightZones(host).some((z) => z.id === s.lightZone?.id)).toBe(true)
-      }
-      return strings
-    })
-    for (const light of pair[0]!) {
-      const result = updateLight(light.id, {
-        colors: ['#2288cc'],
-        effect: 'pulse',
-        count: light.count + 3,
-      })
-      expect(result.count).toBe(light.count + 3)
-      expect(result.points).toEqual(light.points)
+      expect(readLightZones(host).map((zone) => zone.id)).toEqual([...ids])
     }
-    const data = JSON.parse(
-      JSON.stringify({ nodes: useScene.getState().nodes, rootNodeIds: graph.rootNodeIds }),
-    )
-    const saved = assemblyPayload.parse({ name, graph: data }).graph
-    for (const light of pair[0]!) {
-      expect(saved.nodes[light.id as AnyNodeId]).toMatchObject({
-        count: light.count + 3,
-        colors: ['#2288cc'],
-        effect: 'pulse',
-        lightZone: light.lightZone,
-      })
-    }
-    for (const light of pair[1]!)
-      expect(saved.nodes[light.id as AnyNodeId]).toMatchObject({
-        count: light.count,
-        colors: ['#ffdc96'],
-        lightZone: light.lightZone,
-      })
   }
 }, 30000)

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import {
+  type AnyNodeId,
   BuildingNode,
   ItemNode,
   LevelNode,
@@ -113,7 +114,8 @@ test('preselecting a house does not restrict ordinary drawing; two different-lev
   expect(useLightDraft.getState().nodeId).toBeNull()
   expect(finishLightDrawing()).toBe(true)
   const [id] = useViewer.getState().selection.selectedIds
-  const node = useScene.getState().nodes[id as never] as unknown as StringLightNode
+  if (!id) throw Error('Missing selected light')
+  const node = useScene.getState().nodes[id as AnyNodeId] as unknown as StringLightNode
   expect(node.anchors.map((a) => a.nodeId)).toEqual([eave.id, fence.id])
   expect(node.points[0]![1]).toBeCloseTo(5.1)
   expect(node.points[1]![1]).toBeCloseTo(1.3)

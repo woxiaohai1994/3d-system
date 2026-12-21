@@ -37,7 +37,7 @@ export function activeLightChannel(
 ): Channel | undefined {
   if (light.metadata?.isGhostPreview || light.metadata?.lightDraft) return
   const active = building?.metadata?.variant as { shape?: string; festival?: number } | undefined
-  const mark = (light.metadata?.lighting ?? light.metadata?.maple) as
+  const mark = light.metadata?.lighting as
     | { shape?: string; festival?: number; channel?: Channel }
     | undefined
   if (

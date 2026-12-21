@@ -17,7 +17,7 @@
 
 ## 环境和灯串
 
-在「环境」里设置时间、太阳、天空、云雾、风雨和周边。无降水时可在「天空与大气 → 天气」中单独调地面积雪，有降水时由原生雨雪效果接管。开启天空时按实际太阳高度调灯，关闭「随昼夜开关」可在白天保持发光。普通场景没有活动天空时沿用查看器主题。旧街区的时刻和天气会在打开时转换，日照轨迹和天气外观以原生插件为准。
+在「环境」里设置时间、太阳、天空、云雾、风雨和周边。无降水时可在「天空与大气 → 天气」中单独调地面积雪，有降水时由原生雨雪效果接管。开启天空时按实际太阳高度调灯，关闭「随昼夜开关」可在白天保持发光。普通场景没有活动天空时沿用查看器主题。
 
 - 在「环境 → 天空与大气 → 天空」中调节「环境亮度」，范围为 0 至 10 倍。默认 1× 保留原有亮度。月夜可先输入 2.5×，再按墙面和车道的明暗微调。拖动时实时预览，松开后可一次撤销。它只缩放环境光与半球光，保留天空背景、日月直射光、相机曝光、灯串和洗墙灯的设置。0× 仍会看到其他光源和环境反射。切换到白天也会沿用该倍率，输入 1 即可恢复原亮度。
 - 在「灯串 → 分组调灯」里按当前建筑、选中灯串或灯组控制全开、全关、配色、亮度和动态效果。选择动态效果后可设速度和参与闪动的灯珠比例。展开分段开关可以单独关闭某一段。全关控制当前范围内的灯串，立面洗墙灯另设关闭选项。
@@ -41,6 +41,6 @@
 ## 保存位置与兼容性
 
 - 组合存储在当前服务数据库同级的 `assemblies` 目录，按文件保存，同一服务的其他工程可以使用。组合引用现有模型和贴图，迁移到别的机器时需要同时迁移依赖的资源。接口单次上传上限为 24 MB，工程仍受服务配置的场景容量限制。
-- 旧数据通过 `lib/backlot/edit.ts` 转换。`metadata.backlot` 与 `metadata.maple` 只用于识别旧格式。当前建筑的款式、洗墙灯分别保存在 `metadata.variant` 和 `metadata.wallWash`，灯串分组在 `metadata.lighting`。照明归属通过实际父子树判断。环境快照与总开关保存在地块的 `metadata.environment` 中，独立补光倍率保存在同一地块的 `metadata.environmentBrightness` 中。无需重建旧工程。
-- 重新导入时，在 editor-integration 目录运行 `node scripts/import-oak7.mjs "完整的 Oak7-Walk.html 路径"`。脚本仅读取约定版本的数据段，生成 `apps/editor/public/backlot/oak7` 和 `apps/editor/lib/backlot/oak7.json`。它会替换同名资源，旧场景也引用这些地址，更新前请保留旧版本。网页运行脚本和预设机位不进入工程。
+- 当前建筑的款式、洗墙灯分别保存在 `metadata.variant` 和 `metadata.wallWash`，灯串分组在 `metadata.lighting`。照明归属通过实际父子树判断。环境快照与总开关保存在地块的 `metadata.environment` 中，独立补光倍率保存在同一地块的 `metadata.environmentBrightness` 中。
+- 重新导入时，在 editor-integration 目录运行 `node scripts/import-oak7.mjs "完整的 Oak7-Walk.html 路径"`。脚本仅读取约定版本的数据段，生成 `apps/editor/public/backlot/oak7` 和 `apps/editor/lib/backlot/oak7.json`。它会替换同名资源，已保存的场景也引用这些地址，更新前请保留旧版本。只导入模型和洗墙灯布置数据，不导入网页脚本、预装灯串和预设机位。
 - 回归用例在 `tests/integration/assemblies.test.ts`、`backlot.test.ts`、`string-quick-hang.test.ts` 和 `string-backlot-performance.test.ts`。修改查看器或节点后需要重新构建对应工作区包。

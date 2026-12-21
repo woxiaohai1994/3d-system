@@ -22,7 +22,6 @@ export function LightCameraViews({ onView }: { onView: () => void }) {
         (n): n is SceneCameraNode =>
           n.type === 'scene-camera' &&
           n.metadata.lightPreview === true &&
-          !n.rig &&
           !!n.parentId &&
           nodes[n.parentId as AnyNodeId]?.type === 'site',
       ),

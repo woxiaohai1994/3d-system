@@ -179,9 +179,8 @@ export class FloorplanPdfDocument {
 }
 
 export async function createFloorplanPdfDocument(defaultPageSize: readonly [number, number]) {
-  const [{ default: PDFDocument }, { default: blobStream }, font] = await Promise.all([
+  const [{ default: PDFDocument }, font] = await Promise.all([
     import('pdfkit/js/pdfkit.standalone'),
-    import('blob-stream'),
     fetch(new URL('./fonts/NotoSansSC-Regular.woff', import.meta.url)).then(async (response) => {
       if (!response.ok) throw new Error('Could not load the floor plan font.')
       return response.arrayBuffer()
@@ -189,14 +188,14 @@ export async function createFloorplanPdfDocument(defaultPageSize: readonly [numb
   ])
   const raw = new PDFDocument({ autoFirstPage: false, compress: true, margin: 0 })
   raw.registerFont('PlanUnicode', font)
-  const stream = raw.pipe(blobStream())
   return {
     doc: new FloorplanPdfDocument(raw, defaultPageSize, 'PlanUnicode'),
     save: async (filename: string) => {
       const blob = await new Promise<Blob>((resolve, reject) => {
-        stream.on('finish', () => resolve(stream.toBlob('application/pdf')))
-        stream.on('error', reject)
-        raw.on('error', reject)
+        const chunks: BlobPart[] = []
+        raw.on('data', (chunk: Uint8Array) => chunks.push(new Uint8Array(chunk)))
+        raw.once('end', () => resolve(new Blob(chunks, { type: 'application/pdf' })))
+        raw.once('error', reject)
         raw.end()
       })
       const url = URL.createObjectURL(blob)

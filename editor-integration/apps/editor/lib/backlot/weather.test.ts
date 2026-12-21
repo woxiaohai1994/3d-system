@@ -2,36 +2,27 @@ import { expect, test } from 'bun:test'
 import { useEnvironmentStore } from '@environment/store'
 import { SiteNode, useScene } from '@pascal-app/core'
 import {
-  DEFAULT_SKY_SETTINGS,
-  EnvironmentConfigurationSchema,
   exportEnvironmentConfiguration,
 } from '@pascal-app/plugin-environment'
 import { beginAtmosphereDrag, bindProjectEnvironment } from '../../components/project-environment'
-import { legacyEnvironment } from './weather'
-
-test('legacy weather maps to native sky settings without importing surroundings', () => {
-  for (const weather of ['clear', 'rain', 'fog', 'snow', 'cloudy'])
-    for (const hour of [0, 6, 12, 17.75, 23.9]) {
-      const legacy = legacyEnvironment({ weather, hour })!
-      const config = EnvironmentConfigurationSchema.parse({
-        ...exportEnvironmentConfiguration(),
-        ...legacy,
-        sky: { ...DEFAULT_SKY_SETTINGS, ...legacy.sky },
-      })
-      expect(config.sky.timeOfDay).toBe(hour)
-      expect(config.weather.snow > 0).toBe(weather === 'snow')
-      expect(config.weather.rain > 0).toBe(weather === 'rain')
-      expect(config.visibility.surroundings).toBe(false)
-    }
-})
 
 test('restoring a shared sky creates no edits and manual sky changes undo in one step', () => {
   const initial = useScene.getState()
   const sky = useEnvironmentStore.getState()
   const raf = globalThis.requestAnimationFrame,
     cancel = globalThis.cancelAnimationFrame
+  const configuration = exportEnvironmentConfiguration()
   const site = SiteNode.parse({
-    metadata: { legacySky: { hour: 21, weather: 'snow' } },
+    metadata: {
+      environment: {
+        enabled: true,
+        configuration: {
+          ...configuration,
+          sky: { ...configuration.sky, timeOfDay: 21 },
+          visibility: { sky: true, surroundings: false },
+        },
+      },
+    },
     polygon: {
       type: 'polygon',
       points: [

@@ -7,7 +7,7 @@ import { canopy } from '@/lib/backlot/foliage'
 
 function isStreetTree(node: TreeNode) {
   return (
-    !!(node.metadata?.assemblyPart ?? node.metadata?.maple) &&
+    !!node.metadata?.assemblyPart &&
     ['oak', 'aspen', 'pine', 'bush'].includes(node.preset)
   )
 }

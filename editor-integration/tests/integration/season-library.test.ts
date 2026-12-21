@@ -18,7 +18,9 @@ const snapshot = nodeRegistry._snapshot()
 const original = useScene.getState()
 const read = (url: string) => readFileSync(join(import.meta.dir, '../../apps/editor/public', url))
 const request = globalThis.requestAnimationFrame
+const cancel = globalThis.cancelAnimationFrame
 beforeAll(() => {
+  globalThis.cancelAnimationFrame = () => {}
   globalThis.requestAnimationFrame = (cb) => {
     cb(0)
     return 0
@@ -26,6 +28,7 @@ beforeAll(() => {
   for (const def of builtinPlugin.nodes ?? []) if (!nodeRegistry.has(def.kind)) registerNode(def)
 })
 afterAll(() => {
+  globalThis.cancelAnimationFrame = cancel
   globalThis.requestAnimationFrame = request
   snapshot()
   useScene.setState(original)

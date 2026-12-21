@@ -4,14 +4,13 @@ import { Editor, type SceneGraph } from '@pascal-app/editor'
 import { useCallback, useEffect, useState } from 'react'
 import { PhoneSession } from '@/components/phone-session'
 import { ProjectEnvironment } from '@/components/project-environment'
-import { upgradeHomes } from '@/lib/backlot/edit'
 
 type Request = { id: string; key: string; view: 'walk' | 'third' | 'drone' }
 type Job = Request & { socket: WebSocket; graph: SceneGraph }
 
 function Screen({ job, done }: { job: Job; done: () => void }) {
   const [ready, setReady] = useState(false)
-  const load = useCallback(async () => upgradeHomes(job.graph), [job])
+  const load = useCallback(async () => job.graph, [job])
   const loaded = useCallback((loading: boolean) => {
     if (!loading) setReady(true)
   }, [])

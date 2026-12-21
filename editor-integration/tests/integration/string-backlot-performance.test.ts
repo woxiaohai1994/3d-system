@@ -10,7 +10,6 @@ import {
   activeLots,
   districts,
   makePlan,
-  readPlan,
   tag,
 } from '../../apps/editor/lib/backlot/catalog'
 import { editBuilding, members, variant } from '../../apps/editor/lib/backlot/edit'
@@ -35,7 +34,6 @@ for (const district of districts) {
       expect(houses.map((n) => variant(n)?.design)).toEqual(activeLots(plan))
       const site = graph.nodes[graph.rootNodeIds[0]!]!
       expect(site.metadata.backlot).toBeUndefined()
-      expect(readPlan({ ...site, metadata: { backlot: { ...plan, hour: 24 } } })).toBeUndefined()
     }
   })
 }

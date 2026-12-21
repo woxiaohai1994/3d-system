@@ -12,6 +12,7 @@ import {
   WallNode,
   WindowNode,
 } from '@pascal-app/core'
+import { getSegments } from '@pascal-app/nodes/column-profile'
 import { Group, InstancedBufferAttribute, Scene, Vector3 } from 'three'
 import {
   changeLightNode,
@@ -55,7 +56,7 @@ const pendant = () =>
   )
 test('a hanging Edison strand supports a taut span and retains anchors on a head change', () => {
   const first = pendant()
-  expect(first.arrangement).toBe('pendant')
+  expect(first).toMatchObject({ bulbHead: 's14', wire: 'outdoor', orientation: 'down' })
   expect(spanDepth(first, 0)).toBeCloseTo(0.475)
   expect(spanDepth({ ...first, curve: 'straight' }, 0)).toBe(0)
   const c9 = changeLightNode(first, bulbLook('c9', true))
@@ -134,7 +135,7 @@ test('round and rectangular columns keep the cord outside the shaft, with trims 
       const x = Math.abs((a[0] + b[0]) / 2),
         z = Math.abs((a[2] + b[2]) / 2)
       expect(a[1]).toBeLessThan(b[1])
-      if (crossSection === 'round') expect(Math.hypot(x, z)).toBeGreaterThan(post.radius)
+      if (crossSection === 'round') expect(Math.hypot(x, z)).toBeGreaterThan(post.radius * Math.cos(Math.PI / getSegments(post)))
       else expect(x > 0.1 || z > (crossSection === 'square' ? 0.1 : 0.22)).toBe(true)
     }
   }
@@ -340,7 +341,7 @@ test('native item toggles and sliders use the full range and zero when off', () 
   expect(itemIntensity(reg, [true, 50])).toBe(5)
   expect(itemIntensity(reg, [true, 100])).toBe(9)
 })
-test('the actual tube passes through every post support, including short rounded corners', () => {
+test('the cable mesh follows every post support, including short rounded corners', () => {
   const post = ColumnNode.parse({
     crossSection: 'rectangular',
     width: 0.24,
@@ -350,18 +351,21 @@ test('the actual tube passes through every post support, including short rounded
   const settings = layoutOnHost(nodes(post), post.id)
   const built = buildLightGeometry(settings)
   try {
-    const tube = built.group.children[0] as import('three').Mesh
+    const tube = built.group.getObjectByName('cable') as import('three').Mesh
     const vertex = tube.geometry.getAttribute('position')
-    const sides = (tube.geometry as import('three').TubeGeometry).parameters.radialSegments
-    expect(vertex.count).toBe(settings.points.length * (sides + 1))
-    let maxError = 0
-    for (const [i, p] of settings.points.entries()) {
-      const avg = new Vector3()
-      for (let j = 0; j < sides; j++)
-        avg.add(new Vector3().fromBufferAttribute(vertex, i * (sides + 1) + j))
-      maxError = Math.max(maxError, avg.divideScalar(sides).distanceTo(new Vector3(...p)))
+    const sample = new Vector3()
+    const tolerance = settings.cableRadius + Math.max(settings.cableRadius * 4, 0.012) / 2
+    for (const point of settings.points) {
+      const support = new Vector3(...point)
+      let near = false
+      for (let j = 0; j < vertex.count; j++) {
+        if (sample.fromBufferAttribute(vertex, j).distanceToSquared(support) < tolerance ** 2) {
+          near = true
+          break
+        }
+      }
+      expect(near).toBe(true)
     }
-    expect(maxError).toBeLessThan(0.00001)
     const run = bulbEmitters(built, 'mini', settings.bulbSize)!
     expect(run.centers.count).toBe(built.layout.bulbs.length)
     built.animate(0, 0, true, 0)

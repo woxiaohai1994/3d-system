@@ -43,7 +43,7 @@ export const SITE_DATUM_EPSILON = 1e-4
 // Do not infer this from a tinted material or a display name.
 export function isSoilCover(node: AnyNode | null | undefined) {
   if (node?.type !== 'slab' || node.recessed || node.elevation < 0 || node.elevation > node.thickness) return false
-  const part = node.metadata?.assemblyPart ?? node.metadata?.maple
+  const part = node.metadata?.assemblyPart
   return !!part && typeof part === 'object' && 'role' in part && part.role === 'lawn'
 }
 

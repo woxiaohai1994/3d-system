@@ -70,13 +70,13 @@ afterEach(() => {
 })
 
 test('a drawing stays in the draft until completion, then undoes and redoes as one object', () => {
-  const lights = () => Object.values(useScene.getState().nodes).filter(isStringLight)
+  const lights = () => (Object.values(useScene.getState().nodes) as unknown[]).filter(isStringLight)
   appendLightPoint([0, 2, 0], [])
   expect(lights()).toHaveLength(0)
   appendLightPoint([4, 2, 0], [])
   expect(useLightDraft.getState().points).toHaveLength(2)
   appendLightPoint([4, 2, 4], [])
-  const points = [[0, 2, 0], [4, 2, 0], [4, 2, 4]]
+  const points: [number, number, number][] = [[0, 2, 0], [4, 2, 0], [4, 2, 4]]
   expect(useLightDraft.getState().points).toEqual(points)
   expect(lights()).toHaveLength(0)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
