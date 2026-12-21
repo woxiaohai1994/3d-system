@@ -15,6 +15,7 @@ import {
   createMaterialFromPresetRef,
   getRoofMaterialArray,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -30,7 +31,6 @@ export const RoofSegmentRenderer = ({ node }: { node: RoofSegmentNode }) => {
 
   const handlers = useNodeEvents(node, 'roof-segment')
   const debugColors = useViewer((s) => s.debugColors)
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -97,7 +97,6 @@ export const RoofSegmentRenderer = ({ node }: { node: RoofSegmentNode }) => {
     node.wallMaterial,
     node.wallMaterialPreset,
     parentNode,
-    shading,
     textures,
     colorPreset,
     sceneTheme,

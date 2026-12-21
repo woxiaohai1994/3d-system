@@ -24,6 +24,7 @@ import { applyFloorplanAlignment } from '../../lib/floorplan/apply-alignment'
 import { clientToPlan } from '../../lib/floorplan/plan-coords'
 import { isHistoryShortcut } from '../../lib/history'
 import { formatLinearMeasurement } from '../../lib/measurements'
+import { selectsMemberOnClick } from '../../lib/selection-grouping'
 import { sfxEmitter } from '../../lib/sfx-bus'
 import useAlignmentGuides from '../../store/use-alignment-guides'
 import useEditor, {
@@ -325,7 +326,10 @@ export function startFloorplanGroupMove(
     if (e.pointerId !== pointerId) return
     if (!session) {
       removeListeners()
-      opts.onClickFallthrough?.()
+      if (selectsMemberOnClick(selectedIds, sceneNodes)) {
+        swallowNextClick()
+        useViewer.getState().setSelection({ selectedIds: [nodeId] })
+      } else opts.onClickFallthrough?.()
       return
     }
     // Eat the click that follows pointer-up so the background click handler
@@ -721,6 +725,7 @@ export const FloorplanGroupSelectionBox = memo(function FloorplanGroupSelectionB
     >
       <rect
         fill="transparent"
+        pointerEvents={selectsMemberOnClick(selectedIds, nodes) ? 'none' : undefined}
         height={box.depth + 2 * pad}
         stroke={stroke}
         strokeDasharray={`${4 * unitsPerPixel} ${3 * unitsPerPixel}`}

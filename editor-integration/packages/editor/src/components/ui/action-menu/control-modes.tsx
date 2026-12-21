@@ -8,7 +8,6 @@ import { cn } from './../../../lib/utils'
 import useEditor from './../../../store/use-editor'
 import { ActionButton } from './action-button'
 import { ActionIcon } from './action-icon'
-import { SceneCameraControl } from './camera-actions'
 import { MeasurementControl } from './measurement-control'
 
 type ControlId = 'pan' | 'select' | 'box-select' | 'zone' | 'delete'
@@ -122,7 +121,6 @@ export function ControlModes() {
           <Fragment key={c.id}>
             {c.id === 'delete' ? (
               <>
-                <SceneCameraControl />
                 <MeasurementControl />
               </>
             ) : null}

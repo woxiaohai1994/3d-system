@@ -46,12 +46,10 @@ export {
   STAND_CLEARANCE,
   STAND_FLOAT_HEIGHT,
   WALKTHROUGH_FOV,
+  WALKTHROUGH_KEYS,
 } from './components/viewer/glb-walkthrough-controller'
 export type { HoverStyle, HoverStyles } from './components/viewer/post-processing'
-export {
-  DEFAULT_HOVER_STYLES,
-  SSGI_PARAMS,
-} from './components/viewer/post-processing'
+export { DEFAULT_HOVER_STYLES } from './components/viewer/post-processing'
 export {
   SceneAtmosphere,
   type SceneAtmosphereSource,
@@ -77,25 +75,8 @@ export { useAssetUrl } from './hooks/use-asset-url'
 export { useGLTFKTX2 } from './hooks/use-gltf-ktx2'
 export { useLibraryMaterialsVersion } from './hooks/use-library-materials-version'
 export { useNodeEvents } from './hooks/use-node-events'
-export {
-  executeSourceRigSceneOperator,
-  pollSourceRigOperator,
-  type SourceRigScene,
-  type SourceRigSceneOperation,
-} from './lib/add-camera-rigs-operators'
-export { evaluateSourceCameraRig } from './lib/add-camera-rigs-runtime'
-export { cameraRigsSource } from './lib/add-camera-rigs-source'
 export { ASSETS_CDN_URL, resolveAssetUrl, resolveCdnUrl } from './lib/asset-url'
 export { backdropGradient, deepSkyColor, horizonHazeColor } from './lib/backdrop'
-export {
-  type SceneCameraSourceDisplay,
-  type SourceCameraDisplay,
-  type SourceCameraDisplayParameters,
-  sceneCameraSourceDisplay,
-  sourceCameraDisplay,
-  sourceCameraDisplayDrawSize,
-  sourceCameraObjectWireColors,
-} from './lib/blender-camera-display-source'
 export {
   type SourcePanoramaParameters,
   type SourcePanoramaRay,
@@ -116,29 +97,7 @@ export {
   sourcePanoramaSettings,
   sourcePanoramaTypes,
 } from './lib/blender-camera-panorama-source'
-export {
-  applyBlenderRigResult,
-  applySourceRigOperator,
-  type BlenderRigResult,
-  type BlenderRigWidget,
-  blenderRigRequest,
-  createSourceCameraRig,
-  detachSourceRigAim,
-  sourceRigBoneHead,
-} from './lib/blender-camera-rig'
 export { applyWorldScaleBoxUVs } from './lib/box-uv'
-export {
-  cameraMotionFrame,
-  createCameraMotionEvaluator,
-  type MotionTargetResolver,
-} from './lib/camera-motion'
-export {
-  cameraRigParentMatrix,
-  moveCameraRig,
-  resolveCameraRigTarget,
-  sceneCameraRigPose,
-  solveCameraRig,
-} from './lib/camera-rig'
 // CSG primitives — used by chimney's roof-trim and other kinds whose
 // geometry subtracts pieces against their host. Lives in viewer
 // because three-bvh-csg / three-mesh-bvh are viewer-only deps.
@@ -155,7 +114,8 @@ export {
 } from './lib/csg-utils'
 export { disposeObject3DResources } from './lib/dispose-object3d'
 export type { EdgeMode } from './lib/edge-style'
-export { compositeFilmFrame } from './lib/film-compositor'
+export { retainViewportFrames, runViewportFrames, viewportActive } from './lib/viewport-activity'
+export { getSceneOutput, invalidatePlaybackShadow, pauseViewport } from './lib/scene-output'
 export { PERF_OVERLAY_ENABLED } from './lib/gpu-perf'
 export {
   computeHeroFraming,
@@ -172,7 +132,8 @@ export {
   isIsolationActive,
   refreshIsolation,
 } from './lib/isolation'
-export { configureKtx2Support, ensureKtx2Support } from './lib/ktx2-loader'
+export { configureKtx2Support, ensureKtx2Support, ktx2Loader, whenKtx2Ready } from './lib/ktx2-loader'
+export { getViewFocusTargets, isViewFocusBlocker, pickViewFocus, registerViewFocus } from './lib/view-focus'
 export { LayerPassIndex } from './lib/layer-pass'
 export {
   BATCHED_LAYER,
@@ -208,6 +169,7 @@ export {
   MONO_PALETTE,
   PRESET_PALETTES,
   type RenderShading,
+  SCENE_MATERIAL_SHADING,
   registerMaterialCacheCleanup,
   resolveMaterialRef,
   resolveSlotDefaultMaterial,
@@ -250,7 +212,8 @@ export {
   MAX_ENVIRONMENT_BRIGHTNESS,
   normalizeEnvironmentBrightness,
 } from './lib/environment-brightness'
-export { rigMatrixPolarComponents } from './lib/rig-matrix'
+export { lampSlot, productProgram } from './systems/item-light/product-program'
+export { normalizeSceneLook, getSceneLook, productPalettes, productEffects, sunHeight, duskAmount, indoorAmount, type SceneLook, type WindowLight } from './lib/scene-look'
 export { bindScenePlaybackMixer } from './lib/scene-playback-mixer'
 export { bindScenePlaybackShaderTime } from './lib/scene-playback-shader'
 export {
@@ -262,7 +225,9 @@ export {
 export {
   type HiddenReason,
   hideFromScene,
+  registerDrawInstance,
   showInScene,
+  temporarilyHideInstances,
   temporarilyShowShadowOnly,
 } from './lib/scene-visibility'
 export {
@@ -278,15 +243,23 @@ export {
   THUMBNAIL_HEIGHT,
   THUMBNAIL_WIDTH,
 } from './lib/snapshot-pipeline'
+export {createRoofSurfaceProximityQuery,roofSegmentSurface,roofSurfaceMatrix} from './lib/roof-surface'
 export {
+  createBoundedSurfaceProximityQuery,
   createSurfaceProximityQuery,
   createSurfaceQuery,
   getSurfaceBounds,
+  type InstanceSweep,
   type ModelSurfaceHit,
   type ModelSurfaceProximity,
+  registerInstanceSweep,
   registerSurfaceSource,
+  repeatedSurfaceContact,
   type SurfaceQueryOptions,
   type SurfaceQueryTarget,
+  surfacesIntersect,
+  surfaceStretch,
+  sweepContact,
 } from './lib/surface-query'
 export {
   buildTerrainPerimeterFillGeometry,
@@ -307,10 +280,11 @@ export {
 } from './lib/transform-motion'
 export { packNormalToRGB, unpackRGBToNormal } from './lib/tsl-compat'
 export { registerEmitters, type Emitters } from './systems/item-light/emitters'
-export { useItemLightPool } from './store/use-item-light-pool'
+export { bindModelLights, isModelLightSurface } from './systems/item-light/model-lights'
 export {
   applyCountryUnitDefault,
   default as useViewer,
+  sceneLightsEnabled,
   type MetricNotation,
   type WallMode,
 } from './store/use-viewer'
@@ -340,10 +314,8 @@ export { FloorElevationSystem } from './systems/floor-elevation/floor-elevation-
 export { GuideSystem } from './systems/guide/guide-system'
 export { InteractiveSystem } from './systems/interactive/interactive-system'
 // Item systems for the registry-driven item definition. ItemSystem
-// applies attachTo-driven transforms each frame; ItemLightSystem
-// manages item-mounted light sources.
+// applies attachTo-driven transforms each frame.
 export { ItemSystem } from './systems/item/item-system'
-export { ItemLightSystem } from './systems/item-light/item-light-system'
 export { LevelSystem } from './systems/level/level-system'
 export {
   EXPLODED_GAP,
@@ -387,6 +359,8 @@ export {
   hasFlatOpeningCutoutBottom,
 } from './systems/wall/opening-cutout-geometry'
 export { getUncutWallGeometry } from './systems/wall/wall-cutaway-sections'
+export { layeredSurfaceParts, surfaceIntervals, tautSurfaceProfile } from './lib/surface-profile'
+export { modelledWallVolumes, supportVolumes, mountedParts } from './systems/wall/wall-placement-volumes'
 export {
   isNodeHiddenByWallCutaway,
   isWallPointCutAway,

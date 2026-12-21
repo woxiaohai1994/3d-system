@@ -9,7 +9,10 @@ import { startLanSharing } from './lan-share.mjs'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const workspace = dirname(root)
 const windows = process.platform === 'win32'
-const port = 3002
+const releaseFile = join(root, 'apps/editor/build/active.json')
+const release = process.env.OAK_LOCAL_RELEASE || (process.env.OAK_DEV !== '1' && existsSync(releaseFile)
+  ? JSON.parse(readFileSync(releaseFile, 'utf8')).current : null)
+const port = Number(process.env.OAK_PORT || 3002)
 const url = `http://localhost:${port}`
 
 function run(command, args, env) {
@@ -39,6 +42,18 @@ async function main() {
     server.once('error', () => reject(new Error(`端口 ${port} 已被占用。若编辑器已启动，请直接打开 ${url}；否则先关闭占用端口的程序。`)))
     server.listen(port, '127.0.0.1', () => server.close(done))
   })
+  if (release) {
+    if (!/^oak-[a-z0-9-]+$/.test(release) || !existsSync(join(root, 'apps/editor/build', release, 'BUILD_ID'))) {
+      throw Error('本地运行包不完整，请重新构建或回滚。')
+    }
+    console.log(`启动已构建版本 ${release}`)
+    const child = spawn(process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'start', '--hostname', '127.0.0.1', '--port', String(port)], {
+      cwd: join(root, 'apps/editor'),
+      env: { ...process.env, PORT: String(port), OAK_LOCAL_RELEASE: release, NODE_ENV: 'production' },
+      stdio: 'inherit',
+    })
+    return watch(child)
+  }
   const candidates = [
     join(homedir(), '.bun/bin', windows ? 'bun.exe' : 'bun'),
     ...(process.platform === 'darwin' && process.arch === 'arm64'
@@ -50,7 +65,7 @@ async function main() {
   if (!bun) throw new Error('未找到 Bun。请安装 Bun 1.3.14 或更新版本：https://bun.sh/ ，然后重新启动。')
   const env = { ...process.env, PORT: String(port), PATH: `${dirname(process.execPath)}${windows ? ';' : ':'}${dirname(bun)}${windows ? ';' : ':'}${process.env.PATH ?? ''}` }
   console.log(`启动当前编辑器：${root}\n地址：${url}\n使用系统原有数据目录（或已有 PASCAL_DATA_DIR / PASCAL_DB_PATH 设置）。`)
-  if (!existsSync(join(root, 'node_modules/next/package.json'))) {
+  if (['next', 'nipplejs', '@mdi/js', '@use-gesture/react', 'qrcode.react', 'ws', 'bonjour-service'].some(name => !existsSync(join(root, 'node_modules', name, 'package.json')))) {
     if (spawnSync('git', ['--version']).status !== 0) throw new Error('首次安装还需要 Git：https://git-scm.com/')
     console.log('首次启动，正在安装依赖…')
     run(bun, ['install', '--frozen-lockfile'], env)
@@ -67,8 +82,12 @@ async function main() {
   run(bun, ['run', 'postinstall'], env)
   run(bun, ['run', '--cwd', 'packages/core', 'build'], env)
   run(bun, ['run', '--cwd', 'packages/nodes', 'build'], env)
-  console.log('等待服务就绪；按 Ctrl+C 停止。')
   const child = spawn(bun, ['run', '--cwd', 'apps/editor', 'dev', '--hostname', '127.0.0.1', '--port', String(port)], { cwd: root, env, stdio: 'inherit' })
+  return watch(child)
+}
+
+async function watch(child) {
+  console.log('等待服务就绪；按 Ctrl+C 停止。')
   let stopped = false
   let closeSharing = () => {}
   child.on('error', (error) => { stopped = true; console.error(error.message); process.exitCode = 1 })
@@ -79,14 +98,25 @@ async function main() {
       const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) })
       await response.body?.cancel()
       if (response.ok) {
-        closeSharing = await startLanSharing(port)
+        if (process.env.OAK_LOCAL_ONLY === '1') {
+          console.log(`本机编辑器已就绪 ${url}/scenes`)
+          openBrowser()
+          return
+        }
+        const closeLan = await startLanSharing(port)
+        let closeLibrary = () => {}
+        try {
+          const { startLibrary } = await import('./roam-library.mjs')
+          closeLibrary = await startLibrary(port)
+        } catch (error) { console.warn('手机项目库未启动：', error.message) }
+        closeSharing = () => { closeLibrary(); closeLan() }
         if (stopped) { closeSharing(); return }
         console.log(`编辑器已就绪：${url}/scenes`)
         openBrowser()
         return
       }
     } catch {}
-    await new Promise((done) => setTimeout(done, 1000))
+    await new Promise((done) => setTimeout(done, 200))
   }
 }
 

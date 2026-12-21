@@ -47,7 +47,7 @@ export const districts = [
     name: '雪松公园路',
     en: 'Cedar Park',
     season: 0,
-    description: '街后是公共绿道，配有长椅、木凉亭和串灯。',
+    description: '街后是公共绿道，配有长椅和木凉亭。',
     homes: [
       {
         ...houses[0],
@@ -84,7 +84,7 @@ export const districts = [
     name: '夕照庭院',
     en: 'Sunset Court',
     season: 1,
-    description: '每户带后院泳池、休憩平台和跨庭院爱迪生灯串。',
+    description: '每户带后院泳池和休憩平台。',
     homes: [
       {
         ...houses[0],
@@ -126,18 +126,10 @@ export function activeLots(plan: Plan) {
 }
 export const festivals = ['日常', '圣诞节', '万圣节', '独立日']
 export const seasons = ['春', '夏', '秋', '冬']
-export const palettes = [
-  ['#ffda93'],
-  ['#ff3030', '#226cff', '#ffcf27', '#16de69'],
-  ['#ff5420', '#a364ff'],
-  ['#ff3838', '#fff6eb', '#2970ff'],
-  ['#ff2d36', '#1bcd6e'],
-]
 export type Kind = 'street' | 'oak'
 export type Vec = [number, number, number]
 export type Lot = {
   festival: number
-  palette: number
   shape: 'gable' | 'hip'
   roofFinish?: string
   wash?: number
@@ -169,7 +161,6 @@ export function makePlan(kind: Kind, district: District = 'maple'): Plan {
     weather: 'clear',
     lots: street.homes.slice(0, kind === 'street' ? 3 : 1).map((house, i) => ({
       festival: street.key === 'maple' ? [1, 0, 3][i]! : 0,
-      palette: street.key === 'maple' ? [0, 0, 3][i]! : 0,
       wash: 0,
       washStrength: 1,
       roofFinish: villa
@@ -200,12 +191,10 @@ export type Entry = {
   metadata: Record<string, unknown>
 }
 export type Marker = {
-  side?: number
   lot?: number
   switchedOff?: boolean
   role?: string
   festival?: number
-  channel?: Channel
   shape?: Lot['shape']
 }
 export function tag(n: Entry) {
@@ -240,7 +229,6 @@ export function readPlan(n: Entry | undefined) {
     if (
       !l ||
       !festivals[l.festival] ||
-      !palettes[l.palette] ||
       !['gable', 'hip'].includes(l.shape) ||
       typeof l.paint !== 'string'
     )

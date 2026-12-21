@@ -36,7 +36,6 @@ import { ridgeVentDefinition } from './ridge-vent'
 import { roofDefinition } from './roof'
 import { roofSegmentDefinition } from './roof-segment'
 import { scanDefinition } from './scan'
-import { sceneCameraDefinition } from './scene-camera/definition'
 import { builders, withPreview } from './shared/thumbnail-builders'
 import { shelfDefinition } from './shelf'
 import { siteDefinition } from './site'
@@ -77,7 +76,6 @@ export const builtinPlugin: Plugin = {
     shelfDefinition as unknown as AnyNodeDefinition,
     blockDefinition as unknown as AnyNodeDefinition,
     spawnDefinition as unknown as AnyNodeDefinition,
-    sceneCameraDefinition as unknown as AnyNodeDefinition,
     wallDefinition as unknown as AnyNodeDefinition,
     leanToExtensionDefinition as unknown as AnyNodeDefinition,
     fenceDefinition as unknown as AnyNodeDefinition,
@@ -195,6 +193,7 @@ export { gutterDefinition } from './gutter'
 export { hvacEquipmentDefinition } from './hvac-equipment'
 export { importedMeshDefinition } from './imported-mesh'
 export { itemDefinition } from './item'
+export { preloadSceneItems } from './item/renderer'
 export { leanToExtensionDefinition } from './lean-to-extension'
 export { levelDefinition } from './level'
 export { linesetDefinition } from './lineset'

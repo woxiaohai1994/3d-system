@@ -8,12 +8,11 @@ import {
   useInteractive,
 } from '@pascal-app/core'
 import { Html } from '@react-three/drei'
-import { createPortal } from '@react-three/fiber'
+import { createPortal, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import { type AnimationAction, LoopRepeat, type Object3D, Vector3 } from 'three'
 import { useShallow } from 'zustand/react/shallow'
-import { itemLightRegistration } from '../../store/use-item-light-pool'
-import { ItemEmitter } from '../../systems/item-light/item-light-system'
+import { itemLightRegistration, registerItemLight } from '../../systems/item-light/item-light'
 import useViewer from '../../store/use-viewer'
 import { ControlWidget } from '../../systems/interactive/control-widget'
 
@@ -111,25 +110,17 @@ export function GlbInteractive({
     [items],
   )
 
-  const lightRegs = useMemo(
-    () =>
-      items.flatMap((item) => {
-        const object = identity.get(item.pascalId)
-        if (!object) return []
-        return item.interactive.effects.flatMap((effect, index) =>
-          effect.kind === 'light'
-            ? [
-                {
-                  key: item.pascalId + '-' + index,
-                  object,
-                  reg: itemLightRegistration(item.pascalId, effect, item.interactive),
-                },
-              ]
-            : [],
-        )
-      }),
-    [items, identity],
-  )
+  const scene=useThree(s=>s.scene)
+  useEffect(()=>{
+    const dispose: (()=>void)[]=[]
+    for(const {pascalId,interactive} of items){
+      const host=identity.get(pascalId)
+      if(!host)continue
+      for(const effect of interactive.effects)if(effect.kind==='light')
+        dispose.push(registerItemLight(scene,host,itemLightRegistration(pascalId,effect,interactive)))
+    }
+    return ()=>dispose.forEach(release=>release())
+  },[scene,items,identity])
 
   // Controls overlay is scoped to the focused zone (matches the parametric
   // viewer). Project the zone's baked-local polygon into world space once so an
@@ -148,9 +139,6 @@ export function GlbInteractive({
 
   return (
     <>
-      {lightRegs.map(({ key, reg, object }) => (
-        <ItemEmitter key={key} reg={reg} object={object} />
-      ))}
       {animationItems.map((item) => (
         <GlbItemAnimation actions={actions} item={item} key={item.pascalId} />
       ))}

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { MotionEasing } from '../schema/camera-motion'
+import { MotionEasing } from '../schema/motion'
 import { sampleMotionEasing } from './motion-easing'
 
 test('presets and custom Bezier curves preserve endpoints and monotone progress', () => {

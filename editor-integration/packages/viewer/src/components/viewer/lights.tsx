@@ -1,5 +1,11 @@
-import { SceneLighting } from '../../systems/item-light/scene-lighting'
-import { getScenePlaybackTime, registerScenePlaybackSampler, sceneRegistry } from '@pascal-app/core'
+import {
+  getScenePlaybackTime,
+  registerScenePlaybackSampler,
+  sceneRegistry,
+  useInteractive,
+  useLiveTransforms,
+  useScene,
+} from '@pascal-app/core'
 import { type RootState, useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type {
@@ -9,11 +15,14 @@ import type {
   OrthographicCamera,
 } from 'three/webgpu'
 import * as THREE from 'three/webgpu'
-import { isNavigating } from '../../lib/camera-activity'
 import { getEnvironmentBrightness } from '../../lib/environment-brightness'
 import { SHADOW_ONLY_LAYER } from '../../lib/layers'
+import { createOutdoorLight } from '../../lib/outdoor-light'
+import { pausedViewports, playbackShadows } from '../../lib/scene-output'
 import { getSceneTheme } from '../../lib/scene-themes'
+import { ShadowBounds } from '../../lib/shadow-bounds'
 import useViewer from '../../store/use-viewer'
+import { SceneLighting } from '../../systems/item-light/scene-lighting'
 import { useSceneAtmosphere } from './scene-atmosphere'
 
 // Diagnostic toggle: `?disable=shadows` skips the shadow-map render pass
@@ -98,10 +107,18 @@ export function Lights() {
   const shadowRadius = useRef(SHADOW_FALLBACK_RADIUS) // sphere radius
   const animatedSun = useRef(new THREE.Vector3())
   const shadowDir = useRef(new THREE.Vector3()) // scratch: key-light direction
+  const shadowBounds = useMemo(() => new ShadowBounds(), [])
   const boundsBox = useRef(new THREE.Box3()) // scratch: union AABB
   const boundsSphere = useRef(new THREE.Sphere()) // scratch: fitted sphere
   const lastBoundsTime = useRef(-1) // last refresh timestamp (-1 = never)
+  const shadowSample = useRef<number | null>(null)
   const lastShadowDraw = useRef(-Infinity)
+  const cachedScene = useRef({
+    nodes: useScene.getState().nodes,
+    geometry: -1,
+    registry: -1,
+    items: useInteractive.getState(),
+  })
   const cachedDirection = useRef(new THREE.Vector3())
   const shadowHelpers = useRef<Array<THREE.CameraHelper | null>>([])
 
@@ -109,8 +126,10 @@ export function Lights() {
   const ambientRef = useRef<AmbientLight>(null)
 
   const initialized = useRef(false)
+  const keyShadowStrength = useRef(1)
   const lightTargets = useRef<THREE.Color[]>([])
 
+  const sampleOutdoor = useMemo(createOutdoorLight, [])
   const targets = useMemo(
     () => ({
       hemiSky: new THREE.Color(),
@@ -124,17 +143,25 @@ export function Lights() {
   const update = useCallback(
     (state: RootState, delta: number, deterministic = false) => {
       // Clamp delta to avoid huge jumps on tab switch.
-      const timed = useViewer.getState().lightingTheme != null
+      const viewer = useViewer.getState()
+      const timed = viewer.lightingTheme != null
       const dt = timed ? 1 - Math.exp(-Math.min(delta, 0.07) * 2.65) : Math.min(delta, 0.1) * 4
+
+      const outdoor = atmosphere && sampleOutdoor(atmosphere, !viewer.textures && !viewer.depthMode)
+      const requested = getEnvironmentBrightness()
+      // Gradually compress high gains on the brighter sky. Preserve black and the neutral setting.
+      const fill =
+        outdoor && requested > 1 ? 1 + Math.log(requested) * (1 - 0.5 * outdoor.day) : requested
+      const skyShare = outdoor?.skyShare ?? 0
 
       // Atmosphere directions are stable mutable vectors. Keep both light
       // resources mounted and move them imperatively so time/angle changes never
       // rebuild materials or shadow resources.
-      if (atmosphere) {
+      if (atmosphere && outdoor) {
         for (let index = 0; index < 2; index++) {
           const light = lightRefs.current[index]
           if (!light) continue
-          const direction = index === 0 ? atmosphere.sunDirection : atmosphere.moonDirection
+          const direction = index === 0 ? outdoor.keyDirection : atmosphere.moonDirection
           light.position.copy(direction).multiplyScalar(100)
           light.target.position.set(0, 0, 0)
           light.target.updateMatrixWorld()
@@ -144,36 +171,74 @@ export function Lights() {
       // Fit the single key-light shadow frustum to the BUILDING geometry rather
       // than the camera. The source controls its direction; only its distance and
       // frustum extents are derived here.
-      // This sun map is world-aligned. A camera-only orbit/pan/zoom does
+      // This shadow map is world-aligned. A camera-only orbit/pan/zoom does
       // not change it. Periodic refresh still picks up late assets and edits.
+      let reuse = false
       const sun = lightRefs.current[0]
       if (sun) {
-        const viewer = useViewer.getState()
         const now = state.clock.elapsedTime
-        const reuse =
+        const cached = cachedScene.current
+        const graph = useScene.getState().nodes
+        const items = useInteractive.getState()
+        const stable =
+          cached.nodes === graph &&
+          cached.geometry === viewer.geometryRevision &&
+          cached.registry === sceneRegistry.revision &&
+          cached.items === items &&
+          !useLiveTransforms.getState().transforms.size
+        cached.nodes = graph
+        cached.geometry = viewer.geometryRevision
+        cached.registry = sceneRegistry.revision
+        cached.items = items
+        const sample =
+          deterministic && pausedViewports.has(state.scene) ? getScenePlaybackTime() : null
+        const sameSample = sample !== null && shadowSample.current === sample
+        shadowSample.current = sample
+        reuse =
           shadows &&
-          !deterministic &&
-          isNavigating(viewer.cameraDragging, state.controls) &&
-          (!atmosphere ||
-            atmosphere.sunDirection.distanceToSquared(cachedDirection.current) < 1e-8) &&
+          (!deterministic || sameSample) &&
+          stable &&
+          (!outdoor || outdoor.keyDirection.distanceToSquared(cachedDirection.current) < 1e-8) &&
           !viewer.inputDragging &&
           !!sun.shadow.map &&
           now >= lastShadowDraw.current &&
-          now - lastShadowDraw.current < 0.25
-        sun.shadow.autoUpdate = !reuse
-        if (!reuse) {
+          now - lastShadowDraw.current < (viewer.cameraDragging ? 0.25 : 1)
+        // Keep the shadow binding alive. Toggling renderer.shadowMap.enabled invalidates
+        // every receiving material, while toggling castShadow destroys the texture.
+        if (sample !== null && shadows) {
+          playbackShadows.set(state.scene, sun.shadow)
+          sun.shadow.autoUpdate = false
+          if (!reuse) sun.shadow.needsUpdate = true
+        } else {
+          playbackShadows.delete(state.scene)
+          sun.shadow.autoUpdate = shadows && !reuse
+        }
+        if (!shadows) {
+          sun.shadow.needsUpdate = false
+          lastShadowDraw.current = -Infinity
+          lastBoundsTime.current = -Infinity
+        } else if (!reuse) {
           lastShadowDraw.current = now
-          if (atmosphere) cachedDirection.current.copy(atmosphere.sunDirection)
+          if (outdoor) cachedDirection.current.copy(outdoor.keyDirection)
         }
       }
       if (shadows) {
         const now = state.clock.elapsedTime
-        if (deterministic || now - lastBoundsTime.current >= BOUNDS_REFRESH_INTERVAL) {
+        if ((deterministic && !reuse) || now - lastBoundsTime.current >= BOUNDS_REFRESH_INTERVAL) {
           lastBoundsTime.current = now
           const box = boundsBox.current.makeEmpty()
+          // Each root already includes descendant items.
+          const roots = new Set<THREE.Object3D>()
           for (const [id, obj] of sceneRegistry.nodes) {
-            if (SHADOW_EXCLUDED_TYPES.some((type) => sceneRegistry.byType[type]!.has(id))) continue
-            box.expandByObject(obj)
+            if (!SHADOW_EXCLUDED_TYPES.some((type) => sceneRegistry.byType[type]!.has(id)))
+              roots.add(obj)
+          }
+          for (const obj of roots) {
+            let parent = obj.parent
+            while (parent && !roots.has(parent)) parent = parent.parent
+            if (parent) continue
+            if (deterministic) shadowBounds.expand(box, obj)
+            else box.expandByObject(obj)
           }
           box.getBoundingSphere(boundsSphere.current)
           const center = boundsSphere.current.center
@@ -202,8 +267,8 @@ export function Lights() {
           const distance = size + SHADOW_BACKOFF
           const near = SHADOW_BACKOFF
           const far = distance + size
-          if (atmosphere) {
-            shadowDir.current.copy(atmosphere.sunDirection)
+          if (outdoor) {
+            shadowDir.current.copy(outdoor.keyDirection)
           } else if (themeKey) {
             shadowDir.current.set(...themeKey.position)
           } else {
@@ -256,7 +321,12 @@ export function Lights() {
             : atmosphere.moonColor
           : config?.color
 
-        if (deterministic || atmosphere || !initialized.current) {
+        if (index === 0 && outdoor && skyShare > 0) {
+          // Preserve open-ground irradiance when moving energy from the sky
+          // to a directional light (Lambert cosine / pi).
+          light.intensity = (Math.PI * fill * skyShare) / outdoor.keyDirection.y
+          light.color.copy(outdoor.sky)
+        } else if (deterministic || atmosphere || !initialized.current) {
           light.intensity = intensity
           if (color) light.color.set(color)
         } else {
@@ -271,24 +341,33 @@ export function Lights() {
         }
 
         if (index === 0 && light.shadow?.intensity !== undefined) {
-          const shadowIntensity = intensity <= 1 ? intensity : MAX_SHADOW_INTENSITY
-          light.shadow.intensity =
+          // Wider PCF sampling crosses the receiver plane at dusk, leaving stripes.
+          light.shadow.radius = skyShare > 0 ? 1 : 2
+          const shadowIntensity = skyShare > 0 || intensity > 1 ? MAX_SHADOW_INTENSITY : intensity
+          keyShadowStrength.current =
             deterministic || atmosphere || !initialized.current
               ? shadowIntensity
-              : THREE.MathUtils.lerp(light.shadow.intensity, shadowIntensity, dt)
+              : THREE.MathUtils.lerp(keyShadowStrength.current, shadowIntensity, dt)
+          light.shadow.intensity = shadows ? keyShadowStrength.current : 0
         }
       }
 
-      const fill = getEnvironmentBrightness()
-      const hemiIntensity =
-        (atmosphere ? atmosphere.hemisphereIntensity : (theme.hemi?.intensity ?? 0)) * fill
-      const hemiSky = atmosphere ? atmosphere.skyColor : theme.hemi?.sky
-      const hemiGround = atmosphere ? atmosphere.groundColor : theme.hemi?.ground
+      // Three divides diffuse irradiance by pi. Oak35's sky is already a
+      // diffuse response. Split the ground bounce between ambient and hemi.
+      const hemiIntensity = (outdoor ? Math.PI : (theme.hemi?.intensity ?? 0)) * fill
+      const hemiSky = outdoor?.sky ?? theme.hemi?.sky
+      const hemiGround = outdoor?.ground ?? theme.hemi?.ground
       if (hemiRef.current && hemiSky && hemiGround) {
         if (deterministic || atmosphere || !initialized.current) {
           hemiRef.current.intensity = hemiIntensity
           hemiRef.current.color.set(hemiSky)
           hemiRef.current.groundColor.set(hemiGround)
+          if (outdoor) {
+            hemiRef.current.color
+              .multiplyScalar(1 - skyShare)
+              .add(targets.hemiGround.copy(outdoor.ground).multiplyScalar(-0.72))
+            hemiRef.current.groundColor.multiplyScalar(0.28)
+          }
         } else {
           hemiRef.current.intensity = THREE.MathUtils.lerp(
             hemiRef.current.intensity,
@@ -303,9 +382,8 @@ export function Lights() {
       }
 
       if (ambientRef.current) {
-        const ambientIntensity =
-          (atmosphere ? atmosphere.ambientIntensity : theme.ambient.intensity) * fill
-        const ambientColor = atmosphere ? '#ffffff' : theme.ambient.color
+        const ambientIntensity = (outdoor ? Math.PI * 0.72 : theme.ambient.intensity) * fill
+        const ambientColor = outdoor?.ground ?? theme.ambient.color
         if (deterministic || atmosphere || !initialized.current) {
           ambientRef.current.intensity = ambientIntensity
           ambientRef.current.color.set(ambientColor)
@@ -322,7 +400,7 @@ export function Lights() {
 
       initialized.current = true
     },
-    [atmosphere, lightSlots, shadows, targets, theme],
+    [atmosphere, lightSlots, sampleOutdoor, shadowBounds, shadows, targets, theme],
   )
 
   useEffect(() => registerScenePlaybackSampler(() => update(get(), 0, true), -10), [get, update])
@@ -359,7 +437,6 @@ export function Lights() {
             shadow-bias={SHADOW_DEPTH_BIAS}
             shadow-mapSize={[1024, 1024]}
             shadow-normalBias={SHADOW_NORMAL_BIAS}
-            shadow-radius={2}
           >
             {index === 0 && keyCastsShadow ? (
               <orthographicCamera

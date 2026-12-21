@@ -12,4 +12,6 @@ const useGLTFKTX2 = (path: string): ReturnType<typeof useGLTF> => {
   })
 }
 
+useGLTFKTX2.clear = useGLTF.clear
+
 export { useGLTFKTX2 }

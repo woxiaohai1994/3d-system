@@ -8,7 +8,7 @@ function privateIPv4(address) {
 
 const apiPath = /^\/api\/(?:health|light-presets|scenes(?:\/[a-z0-9-]+(?:\/(?:events|thumbnail))?)?|scene-assets\/[a-z0-9-]+|model-assets(?:\/[\w-]+){0,2}|ai\/(?:preferences|reference|assets\/analyze|chat|summarize))$/
 const pagePath = /^\/(?:scenes|scene\/[a-z0-9-]+(?:\/thumbnail-preview)?|import|terms|privacy|favicon\.ico)$/
-const publicPath = /^\/(?:_next\/static|__nextjs_font|audios|camera-rig-python|decoders|demos|fonts|hdri|icons|items|material)\//
+const publicPath = /^\/(?:_next\/static|__nextjs_font|audios|decoders|demos|fonts|hdri|icons|items|material)\//
 const forwardedHeaders = [
   'accept', 'accept-encoding', 'accept-language', 'content-type', 'content-length',
   'if-match', 'if-none-match', 'last-event-id', 'range', 'rsc', 'next-router-state-tree',

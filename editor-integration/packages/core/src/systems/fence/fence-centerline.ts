@@ -59,3 +59,56 @@ export function getFenceCenterlineLength(
   }
   return getWallCurveLength(fence, segments)
 }
+
+/** Follow the chosen centreline in both directions. A fork stops traversal
+ * before any compatibility filter, so a change of style cannot choose a branch.
+ * The picked fence always keeps its original drawing direction. */
+export function getFenceRun(
+  host: FenceNode,
+  candidates: readonly FenceNode[],
+  tolerance: number,
+  accepts?: (fence: FenceNode) => boolean,
+) {
+  type End = FenceNode['start']
+  const meets = (a: End, b: End) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tolerance
+  const sequence = (f: FenceNode, reverse: boolean) => ({
+    host: f,
+    reverse,
+    start: reverse ? f.end : f.start,
+    end: reverse ? f.start : f.end,
+  })
+  const parts = [sequence(host, false)]
+  const seen = new Set([host.id])
+  const rails = [
+    host,
+    ...candidates.filter(
+      (f) =>
+        f.id !== host.id &&
+        f.parentId === host.parentId &&
+        f.visible !== false &&
+        !f.metadata?.isGhostPreview,
+    ),
+  ]
+  let closed = meets(host.start, host.end) && !!host.path?.length
+  for (const forward of [true, false]) {
+    while (!closed) {
+      const tip = forward ? parts.at(-1)! : parts[0]!
+      const junction = forward ? tip.end : tip.start
+      const options = rails.filter(
+        (f) => f.id !== tip.host.id && (meets(f.start, junction) || meets(f.end, junction)),
+      )
+      if (options.length !== 1) break
+      const f = options[0]!
+      if (seen.has(f.id)) {
+        closed = parts.length > 1 && meets(parts[0]!.start, parts.at(-1)!.end)
+        break
+      }
+      if (accepts && !accepts(f)) break
+      const next = sequence(f, meets(forward ? f.end : f.start, junction))
+      seen.add(f.id)
+      if (forward) parts.push(next)
+      else parts.unshift(next)
+    }
+  }
+  return { parts, closed }
+}

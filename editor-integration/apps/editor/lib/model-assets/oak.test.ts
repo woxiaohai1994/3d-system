@@ -89,7 +89,7 @@ test('An existing library keeps its own categories and customizations across reo
 
 test('all library items have a Chinese title, a searchable English name and a subcategory', () => {
   const { nodes } = initialTaxonomy
-  expect(oak).toHaveLength(226)
+  expect(oak).toHaveLength(227)
   setCatalogLabels(builtinRecords)
   try {
     for (const record of builtinRecords) {
@@ -174,6 +174,60 @@ test('retired cards stay out of search, while earlier custom edits and light col
       new ModelAssetStore(dir, builtinRecords).list().find((r) => r.id === record.id)?.metadata
         .name,
     ).toBe('自用推拉门')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('native decor replaces the catalogue source without mutating old collection records or GLBs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oak-lit-'))
+  try {
+    const store = new ModelAssetStore(dir, builtinRecords)
+    const parts = join(import.meta.dir, '../../public/backlot/oak/parts')
+    const originals = JSON.parse(readFileSync(join(parts, 'pieces.json'), 'utf8'))
+    const read = (src: string) => readFileSync(join(import.meta.dir, '../../public', src))
+    const upgraded = oak.filter((r) => r.asset.lightZones)
+    expect(upgraded).toHaveLength(3)
+    for (const record of upgraded) {
+      const key = record.id.slice(4)
+      const original = originals.find((p: { key: string }) => p.key === key)
+      const src = `/backlot/oak/parts/${key}.glb`
+      expect(createHash('sha256').update(read(src)).digest('hex')).toBe(original.hash)
+      expect(record.asset.src).toBe(`/backlot/native/${record.hash}.glb`)
+      const glb = read(record.asset.src)
+      const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)))
+      expect(json.extensionsUsed ?? []).not.toContain('KHR_materials_unlit')
+      expect(json.materials.every((m: { alphaMode?: string }) => m.alphaMode !== 'BLEND')).toBe(
+        true,
+      )
+      expect(
+        JSON.parse(
+          json.nodes.find((n: { extras?: { oakLightZones?: string } }) => n.extras?.oakLightZones)
+            .extras.oakLightZones,
+        ),
+      ).toEqual(record.asset.lightZones)
+      const saved = store.publish(
+        record.id,
+        0,
+        { ...record.metadata, name: '原有自定义', unitScale: 1.25 },
+        Buffer.from('89504e470d0a1a0a', 'hex'),
+      )
+      const path = join(dir, `builtin-${record.id}`, 'record.json')
+      const old = {
+        ...saved,
+        hash: original.hash,
+        asset: { ...saved.asset, src, lightZones: undefined },
+        baseAsset: { ...saved.baseAsset, src, lightZones: undefined },
+      }
+      const text = JSON.stringify(old)
+      writeFileSync(path, text)
+      const current = store.get(record.id)
+      expect(current.asset.src).toBe(record.asset.src)
+      expect(current.asset.lightZones).toEqual(record.asset.lightZones)
+      expect(current.asset.scale).toEqual([1.25, 1.25, 1.25])
+      expect(current.metadata.name).toBe('原有自定义')
+      expect(readFileSync(path, 'utf8')).toBe(text)
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

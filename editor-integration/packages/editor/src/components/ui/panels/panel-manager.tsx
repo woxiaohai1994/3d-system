@@ -33,7 +33,6 @@ import {
   duplicateSelectionAndPickUp,
   startGroupPickUp,
 } from '../../editor/group-actions'
-import { deleteSceneCamera } from '../../scene-camera/delete-camera'
 import { resolveHomogeneousSelection } from './homogeneous-selection'
 import { MobilePanelSheet } from './mobile-panel-sheet'
 import { MobileSelectionBar } from './mobile-selection-bar'
@@ -149,10 +148,6 @@ function MobilePanelLayer({
 
   const handleDelete = useCallback(() => {
     if (!node) return
-    if (node.type === 'scene-camera') {
-      deleteSceneCamera(node.id)
-      return
-    }
     sfxEmitter.emit('sfx:item-delete')
     deleteNode(node.id)
     clearSelection()

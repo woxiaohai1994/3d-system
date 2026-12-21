@@ -122,3 +122,24 @@ test('a target face too short for the string rejects placement without changing 
   expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
 })
+
+test('moving over a slot keeps the wire seated on both sides and trims unsupported ends', () => {
+  model.geometry.dispose()
+  model.geometry = new BoxGeometry(2, 0.4, 4).translate(-1.1, 0, 0)
+  const right = new Mesh(new BoxGeometry(2, 0.4, 4).translate(1.1, 0, 0), model.material)
+  model.add(right)
+  const hit = querySceneSurface(new Ray(new Vector3(-1, 2, 5), new Vector3(0, 0, -1)), {
+    targetIds: [host.id],
+  })!
+  const moved = prepareLightSurfaceMove(light, hit)
+  const points = moved.points!
+  expect(moved.anchors).toHaveLength(points.length)
+  expect(points.some(([x]) => x < -1)).toBeTrue()
+  expect(points.some(([x]) => x > 1)).toBeTrue()
+  for (const [x, , z] of points) {
+    expect(Math.abs(x)).toBeGreaterThanOrEqual(0.099)
+    expect(Math.abs(x)).toBeLessThanOrEqual(2.101)
+    expect(z + moved.position[2]).toBeCloseTo(2 + light.cableRadius * 0.65, 5)
+  }
+  right.geometry.dispose()
+})

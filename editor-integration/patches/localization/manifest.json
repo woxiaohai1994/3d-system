@@ -37,17 +37,29 @@
   {
     "package": "@pascal-app/plugin-environment",
     "source": "github:AxiomeCG/environment#1aa0bc3cbed273dbf751e9af79e446f6de105c90",
+    "patch": "plugin-environment-surfaces.patch",
+    "files": [
+      {
+        "path": "src/atmosphere/weather-surfaces.tsx",
+        "before": "7af2bd13ddc7a6de9447f46d670b5139f5fae6962b7ccc1d303233644029bdfa",
+        "after": "3d506483d00677bddea168a8049460ac259da89a37c170dac82b5e0192690d4c"
+      }
+    ]
+  },
+  {
+    "package": "@pascal-app/plugin-environment",
+    "source": "github:AxiomeCG/environment#1aa0bc3cbed273dbf751e9af79e446f6de105c90",
     "patch": "plugin-environment.patch",
     "files": [
       {
         "path": "src/atmosphere/controls.tsx",
         "before": "6e554375d81db68afb3fedd9c11587c0343592f808a87c13d42a4a54fadb8d40",
-        "after": "11d4d6efb97eec34524a1ac6592586960ca28d57bb11d5fb371e6b68b362df96"
+        "after": "35f504ac0c1621d16c85c3ea4446a9d95dc224213883c1cf2239ed6c13ccc7be"
       },
       {
         "path": "src/atmosphere/time-orbit.tsx",
         "before": "fb870a7619b1453fadcb0e2be3298c421eda8e5787d776ed431841aa03d9a799",
-        "after": "459694d82eeed2fafe9eb23c48f043dae302113dfbd3d3788c7b763ef13902f8"
+        "after": "9ba0fdb882aa806b9abf45f77796c9a2754b9d290a742dcaf1bdaeff15e12ad2"
       },
       {
         "path": "src/brush-color-picker.tsx",
@@ -90,13 +102,36 @@
         "after": "7e899cee3d6f8ce03d055092f989a4a96fa356b9387e86754accd62a0c09a158"
       }
     ],
-    "upgrade": {
-      "patch": "plugin-environment-controls-upgrade.patch",
-      "from": {
-        "src/atmosphere/controls.tsx": "c7af5cc081e69b53e6b0129f624ba0e600c1b498386771aa1764cd1943cd58c2",
-        "src/panel.tsx": "5a009942febcb3f71a550bed66accae971ba4253e16f7c4152f53c1398da95e1"
+    "upgrade": [
+      {
+        "patch": "plugin-environment-controls-upgrade.patch",
+        "from": {
+          "src/atmosphere/controls.tsx": "c7af5cc081e69b53e6b0129f624ba0e600c1b498386771aa1764cd1943cd58c2",
+          "src/panel.tsx": "5a009942febcb3f71a550bed66accae971ba4253e16f7c4152f53c1398da95e1",
+          "src/atmosphere/time-orbit.tsx": "459694d82eeed2fafe9eb23c48f043dae302113dfbd3d3788c7b763ef13902f8"
+        }
+      },
+      {
+        "patch": "plugin-environment-activation-upgrade.patch",
+        "from": {
+          "src/atmosphere/controls.tsx": "11d4d6efb97eec34524a1ac6592586960ca28d57bb11d5fb371e6b68b362df96",
+          "src/atmosphere/time-orbit.tsx": "459694d82eeed2fafe9eb23c48f043dae302113dfbd3d3788c7b763ef13902f8"
+        }
+      },
+      {
+        "patch": "plugin-environment-orbit-upgrade.patch",
+        "from": {
+          "src/atmosphere/time-orbit.tsx": "459694d82eeed2fafe9eb23c48f043dae302113dfbd3d3788c7b763ef13902f8",
+          "src/atmosphere/controls.tsx": "e97b8907bbcdd198f4e17f305248bddcb447f876fee59f07b4915372a8911efb"
+        }
+      },
+      {
+        "patch": "plugin-environment-advanced-upgrade.patch",
+        "from": {
+          "src/atmosphere/controls.tsx": "e97b8907bbcdd198f4e17f305248bddcb447f876fee59f07b4915372a8911efb"
+        }
       }
-    }
+    ]
   },
   {
     "package": "@pascal-app/plugin-pool",
@@ -216,7 +251,7 @@
       {
         "path": "src/instanced.tsx",
         "before": "b7ce7ec9ceb40cc2cd9d5a3b363cb46ce317bb7c5860dc4d929f8803697039f6",
-        "after": "0f4610516f200881aece4a4723c49bab29d81daf2e4524f905eb9d9c8145952d"
+        "after": "7203f850d38661771da23168acc1c2819eff7aa385225ffcbfe8b3d6ec63d3ab"
       },
       {
         "path": "src/definition.ts",
@@ -226,7 +261,22 @@
       {
         "path": "src/geometry.ts",
         "before": "00e959dcdc54bee72d5538955fcb642c8b7d34796d2a5837db17d7eb6eb6cc51",
-        "after": "7874301d834071299b25978c76ff1a75881d85ddaf7ad9451aaafa2427b3dcd9"
+        "after": "89f774bdab1daf28ee2888387a674f4c8d0a9c3849737165304ec49164c29c0e"
+      }
+    ],
+    "upgrade": [
+      {
+        "patch": "plugin-trees-single-generation.patch",
+        "from": {
+          "src/geometry.ts": "7874301d834071299b25978c76ff1a75881d85ddaf7ad9451aaafa2427b3dcd9",
+          "src/instanced.tsx": "0f4610516f200881aece4a4723c49bab29d81daf2e4524f905eb9d9c8145952d"
+        }
+      },
+      {
+        "patch": "plugin-trees-focus.patch",
+        "from": {
+          "src/instanced.tsx": "0f4610516f200881aece4a4723c49bab29d81daf2e4524f905eb9d9c8145952d"
+        }
       }
     ]
   },
@@ -238,7 +288,21 @@
       {
         "path": "src/atmosphere/sky-provider.ts",
         "before": "46b74036c02f9eb6a6ded7a7ea3410f2c396771b57ba10312b7ea68b4f7ba75e",
-        "after": "600204551fa5bbe14cb38d92a601936ece60d270a557e5416057c0c6f7aa4d91"
+        "after": "697b7421029696477b25e2fe607438eaa3de4ac51588402ffc40e363b90df55a"
+      }
+    ],
+    "upgrade": [
+      {
+        "patch": "plugin-environment-radiance.patch",
+        "from": {
+          "src/atmosphere/sky-provider.ts": "600204551fa5bbe14cb38d92a601936ece60d270a557e5416057c0c6f7aa4d91"
+        }
+      },
+      {
+        "patch": "plugin-environment-clouds-upgrade.patch",
+        "from": {
+          "src/atmosphere/sky-provider.ts": "331b23b37db3e4f931320c69e8b95399e5809f783edcce6497ee8534f35195a3"
+        }
       }
     ]
   },
@@ -250,12 +314,12 @@
       {
         "path": "src/atmosphere/layer.tsx",
         "before": "f9390e4b08eae861546aca645fbf2ec99f17a4a46033156158d6721db6dcd15b",
-        "after": "b35018bc32629692b59ffc2019953e353083b7bde99669f03a6af5a5ead8b6e6"
+        "after": "3dbb72bed65e0362e5196459276a08ba1e5496d60e34262bc3d348b7c02a9f12"
       },
       {
         "path": "src/atmosphere/weather.tsx",
         "before": "b3ab5512551d6f620d6dfc9d405014041b11bded8ec423c0832d929c2dc4f18b",
-        "after": "aee978be94f8855bb5d9d827e5b92c5c742d94704a735cb8153cd8ed66d278c9"
+        "after": "d9a1d4ae844bb78f826aafaa1d8e96d086b799ac7fdbcc0a235e29ccd9439887"
       },
       {
         "path": "src/pond/static-renderer.tsx",
@@ -276,6 +340,21 @@
         "path": "src/surroundings/lighthouse-beacon.tsx",
         "before": "9e8f01935863aaab18907d616f463bca2940ebc970754a45d2ee006cb9924694",
         "after": "e6ce787a3de2dfc2cb0b017784abb53c44efd3c81054b707ed29a562dfc47084"
+      }
+    ],
+    "upgrade": [
+      {
+        "patch": "plugin-environment-rain-upgrade.patch",
+        "from": {
+          "src/atmosphere/weather.tsx": "aee978be94f8855bb5d9d827e5b92c5c742d94704a735cb8153cd8ed66d278c9"
+        }
+      },
+      {
+        "patch": "plugin-environment-clock-upgrade.patch",
+        "from": {
+          "src/atmosphere/layer.tsx": "b35018bc32629692b59ffc2019953e353083b7bde99669f03a6af5a5ead8b6e6",
+          "src/atmosphere/weather.tsx": "aee978be94f8855bb5d9d827e5b92c5c742d94704a735cb8153cd8ed66d278c9"
+        }
       }
     ]
   },
@@ -313,6 +392,48 @@
         "path": "src/water-feature/waterfall/editor/preview.tsx",
         "before": "6fa68d43cd66f473fa5e272e83bb27f1827d13c88167f29f14d29158d79b2e7c",
         "after": "5d467600febd287ff05cef92eeff3d93b59654595c934653156a81baebe8a9ce"
+      }
+    ]
+  },
+  {
+    "package": "@pascal-app/plugin-environment",
+    "source": "github:AxiomeCG/environment#1aa0bc3cbed273dbf751e9af79e446f6de105c90",
+    "patch": "plugin-environment-activation.patch",
+    "files": [
+      {
+        "path": "src/store.ts",
+        "before": "f20fde244d264c19cc8a6bdf77005240a4e4004a8a5e5a9c742bb1ce02e10919",
+        "after": "b5768a9ba7fc9a3a2069ad3e3d774a60df837faf974de87f2b9c161264b7aa9a"
+      }
+    ],
+    "upgrade": {
+      "patch": "plugin-environment-scrub-upgrade.patch",
+      "from": {
+        "src/store.ts": "2983de9206632fe62d2ef996a71de09a0a951c96ccdd1a2fba1e5e6694ccf158"
+      }
+    }
+  },
+  {
+    "package": "@pascal-app/plugin-environment",
+    "source": "github:AxiomeCG/environment#1aa0bc3cbed273dbf751e9af79e446f6de105c90",
+    "patch": "plugin-environment-terrain.patch",
+    "files": [
+      {
+        "path": "src/surroundings/layer.tsx",
+        "before": "2e355dc9668bbb4f542a95105d5350f374a305088bd3e1df88e5a8a07b9cca04",
+        "after": "599eae396594c8743c7f48e07c89f71c07dc981eda329b2a3830cc7137390e81"
+      }
+    ]
+  },
+  {
+    "package": "@pascal-app/plugin-environment",
+    "source": "github:AxiomeCG/environment#1aa0bc3cbed273dbf751e9af79e446f6de105c90",
+    "patch": "plugin-environment-preview.patch",
+    "files": [
+      {
+        "path": "src/presentation-runtime.tsx",
+        "before": "e6c19d7b5ec48d3fe0bbb20b3904bb609eeab051620411afc0aef3e9ddf10cb8",
+        "after": "b7f4610608dfa370093dedf3b80a3af9b4864536949b1be5d6b57b2c85cbf29c"
       }
     ]
   }

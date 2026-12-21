@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { emitter, useScene } from '@pascal-app/core'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { type AnyNodeDefinition, emitter, nodeRegistry, useScene } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import useEditor, { normalizePersistedEditorUiState } from './use-editor'
 import useInteractionScope from './use-interaction-scope'
@@ -15,6 +15,29 @@ beforeEach(resetToolMode)
 afterEach(resetToolMode)
 
 describe('ToolMode transition', () => {
+  test('a draft can keep its toolbar and phase while the user decides whether to save', () => {
+    const original = nodeRegistry.get.bind(nodeRegistry)
+    let allowed = false
+    const fake = { kind: 'wall', drafting: { beforeLeave: () => allowed } } as AnyNodeDefinition
+    const lookup = spyOn(nodeRegistry, 'get').mockImplementation((kind) =>
+      kind === 'wall' ? fake : original(kind),
+    )
+    try {
+      const editor = useEditor.getState()
+      editor.setTool('wall')
+      editor.setMode('pan')
+      editor.setTool(null)
+      editor.setPhase('furnish')
+      editor.armToolMode({ mode: 'build', tool: 'zone' })
+      expect(useEditor.getState().tool).toBe('wall')
+      expect(useEditor.getState().phase).toBe('structure')
+      allowed = true
+      editor.setTool(null)
+      expect(useEditor.getState().tool).toBeNull()
+    } finally {
+      lookup.mockRestore()
+    }
+  })
   test('entering pan cancels the active tool and clears selection while keeping the current floor', () => {
     useEditor.getState().armToolMode({ mode: 'build', tool: 'wall' })
     useInteractionScope.getState().begin({ kind: 'drafting', tool: 'wall' })
@@ -159,4 +182,40 @@ describe('persisted ToolMode normalization', () => {
     expect(state.mode).toBe('select')
     expect(state.tool).toBeNull()
   })
+})
+
+describe('walkthrough owns input until exit', () => {
+  for (const mode of [
+    'pan',
+    'select',
+    'build',
+    'delete',
+    'material-paint',
+    'terrain-sculpt',
+  ] as const) {
+    test(`suspends and restores ${mode} without switching tools mid-walk`, () => {
+      const editor = useEditor.getState()
+      const viewer = useViewer.getState()
+      const previous = useScene.getState().nodes
+      editor.setMode(mode)
+      const prior = useEditor.getState().toolMode
+      viewer.setHoveredId('item_hover')
+      viewer.setPreviewSelectedIds(['item_preview'])
+      try {
+        editor.setFirstPersonMode(true)
+        editor.setFirstPersonMode(true)
+        editor.setTool('zone')
+        editor.setMode('delete')
+        expect(useEditor.getState().mode).toBe('select')
+        expect(useEditor.getState().tool).toBeNull()
+        expect(useInteractionScope.getState().scope.kind).toBe('idle')
+        expect(useViewer.getState().hoveredId).toBeNull()
+        expect(useViewer.getState().previewSelectedIds).toEqual([])
+      } finally {
+        editor.setFirstPersonMode(false)
+      }
+      expect(useEditor.getState().toolMode).toEqual(prior)
+      expect(useScene.getState().nodes).toBe(previous)
+    })
+  }
 })

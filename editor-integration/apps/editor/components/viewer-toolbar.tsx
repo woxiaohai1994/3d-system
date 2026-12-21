@@ -11,12 +11,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   ModelAppearanceMenu,
-  MotionReferencesButton,
-  SceneTimelineButton,
+  StudioButton,
   useEditor,
   useFloorplanAnnotationVisibility,
   useFloorplanMode,
   useSidebarStore,
+  useWalker,
   type ViewMode,
 } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
@@ -34,6 +34,7 @@ import {
   ChevronsRight,
   Columns2,
   Contrast,
+  Drone,
   Eye,
   EyeOff,
   FolderOpen,
@@ -45,10 +46,12 @@ import {
   Ruler,
   ScanLine,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   SquareUserRound,
   SwatchBook,
   Tag,
+  UserRound,
 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -63,24 +66,6 @@ const TOOLBAR_CONTAINER =
 
 const TOOLBAR_BTN =
   'flex w-8 items-center justify-center text-muted-foreground/80 transition-colors hover:bg-white/8 hover:text-foreground/90'
-
-function requestWalkthroughPointerLock() {
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-pascal-viewer-3d] canvas')
-  if (!canvas) return
-
-  if (!canvas.hasAttribute('tabindex')) {
-    canvas.tabIndex = -1
-  }
-  canvas.focus({ preventScroll: true })
-
-  if (document.pointerLockElement === canvas) return
-
-  try {
-    canvas.requestPointerLock?.()
-  } catch {
-    return
-  }
-}
 
 function ToolbarTooltip({ children, label }: { children: ReactNode; label: string }) {
   const { label: tr } = useI18n()
@@ -201,7 +186,7 @@ function ViewModeControl() {
               type="button"
             >
               {mode.icon}
-              <span>{tr(mode.label)}</span>
+              <span className="hidden @min-[860px]/toolbar:inline">{tr(mode.label)}</span>
             </button>
           </ToolbarTooltip>
         )
@@ -270,6 +255,7 @@ function LevelModeToggle() {
           'w-auto gap-1.5 px-2.5',
           !isDefault && 'bg-white/10 text-foreground/90',
         )}
+        aria-label={label}
         onClick={cycle}
         type="button"
       >
@@ -309,11 +295,14 @@ function WallModeToggle() {
             ? 'bg-white/10'
             : 'opacity-60 grayscale hover:opacity-100 hover:grayscale-0',
         )}
+        aria-label={t('Walls: {mode}', { mode: tr(config.label) })}
         onClick={cycle}
         type="button"
       >
         <Image alt="" className="h-4 w-4 object-contain" height={16} src={config.icon} width={16} />
-        <span className="font-medium text-xs">{tr(config.label)}</span>
+        <span className="hidden font-medium text-xs @min-[805px]/toolbar:inline">
+          {tr(config.label)}
+        </span>
       </button>
     </ToolbarTooltip>
   )
@@ -386,7 +375,9 @@ function DisplayMenu() {
             type="button"
           >
             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-            <span className="font-medium text-xs">{t('Display')}</span>
+            <span className="hidden font-medium text-xs @min-[805px]/toolbar:inline">
+              {t('Display')}
+            </span>
           </button>
         </DropdownMenuTrigger>
       </ToolbarTooltip>
@@ -665,32 +656,30 @@ function DisplayMenu() {
   )
 }
 
-function WalkthroughButton() {
-  const { t: uiText } = useI18n()
-
-  const isFirstPersonMode = useEditor((state) => state.isFirstPersonMode)
-  const setFirstPersonMode = useEditor((state) => state.setFirstPersonMode)
-  const handleClick = useCallback(() => {
-    if (isFirstPersonMode) {
-      setFirstPersonMode(false)
-      return
-    }
-
-    flushSync(() => setFirstPersonMode(true))
-    requestWalkthroughPointerLock()
-  }, [isFirstPersonMode, setFirstPersonMode])
-
+function WalkthroughButton({ view }: { view: 'eye' | 'follow' | 'drone' }) {
+  const { t } = useI18n()
+  const Icon = view === 'eye' ? Footprints : view === 'follow' ? UserRound : Drone
+  const label = t(
+    view === 'eye' ? 'First person' : view === 'follow' ? 'Third person' : 'Drone view',
+  )
+  const enter = () => {
+    const editor = useEditor.getState()
+    flushSync(() => {
+      useWalker.setState({ follow: view === 'follow' })
+      editor.setFirstPersonMovementMode(view === 'drone' ? 'drone' : 'walk')
+      if (!editor.isFirstPersonMode) editor.setFirstPersonMode(true)
+    })
+  }
   return (
-    <ToolbarTooltip label={uiText('Walkthrough')}>
+    <ToolbarTooltip label={label}>
       <button
-        className={cn(
-          TOOLBAR_BTN,
-          isFirstPersonMode && 'bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/20',
-        )}
-        onClick={handleClick}
+        aria-label={label}
+        className={cn(TOOLBAR_BTN, 'w-auto gap-1.5 px-2 font-medium text-xs whitespace-nowrap')}
+        onClick={enter}
         type="button"
       >
-        <Footprints className="h-4 w-4" />
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <span className="hidden @min-[1160px]/toolbar:inline">{label}</span>
       </button>
     </ToolbarTooltip>
   )
@@ -703,11 +692,14 @@ function PreviewButton() {
     <ToolbarTooltip label={t('Preview mode')}>
       <button
         className="flex items-center gap-1.5 px-2.5 font-medium text-muted-foreground/80 text-xs transition-colors hover:bg-white/8 hover:text-foreground/90"
+        aria-label={t('Preview')}
         onClick={() => useEditor.getState().setPreviewMode(true)}
         type="button"
       >
         <Eye className="h-3.5 w-3.5 shrink-0" />
-        <span>{t('Preview')}</span>
+        <span className="hidden font-medium text-xs @min-[805px]/toolbar:inline">
+          {t('Preview')}
+        </span>
       </button>
     </ToolbarTooltip>
   )
@@ -723,21 +715,24 @@ export function CommunityViewerToolbarLeft() {
         <ToolbarTooltip label={t('Open saved scenes')}>
           <Link
             className={cn(TOOLBAR_BTN, 'w-auto gap-1.5 px-2.5 font-medium text-xs')}
+            aria-label={t('Project')}
             href="/scenes"
           >
             <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>{t('Project')}</span>
+            <span className="hidden font-medium text-xs @min-[805px]/toolbar:inline">
+              {t('Project')}
+            </span>
           </Link>
         </ToolbarTooltip>
       </div>
       <ViewModeControl />
-      <SceneTimelineButton />
-      <MotionReferencesButton />
+      <StudioButton />
     </>
   )
 }
 
-export function CommunityViewerToolbarRight() {
+export function CommunityViewerToolbarRight({ onPhone }: { onPhone?: () => void } = {}) {
+  const { t } = useI18n()
   return (
     <div className="flex items-center gap-2">
       <LanguageSelector />
@@ -747,7 +742,21 @@ export function CommunityViewerToolbarRight() {
         <div className="my-1.5 w-px bg-border/50" />
         <DisplayMenu />
         <div className="my-1.5 w-px bg-border/50" />
-        <WalkthroughButton />
+        <WalkthroughButton view="eye" />
+        <WalkthroughButton view="follow" />
+        <WalkthroughButton view="drone" />
+        {onPhone && (
+          <ToolbarTooltip label={t('Connect phone')}>
+            <button
+              aria-label={t('Connect phone')}
+              className={TOOLBAR_BTN}
+              type="button"
+              onClick={onPhone}
+            >
+              <Smartphone className="h-3.5 w-3.5 shrink-0" />
+            </button>
+          </ToolbarTooltip>
+        )}
         <PreviewButton />
       </div>
     </div>

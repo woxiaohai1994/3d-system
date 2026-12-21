@@ -1,15 +1,478 @@
 --- a/src/atmosphere/sky-provider.ts
 +++ b/src/atmosphere/sky-provider.ts
-@@ -298,4 +298,4 @@
+@@ -1,5 +1,9 @@
+ import {
+   Color,
++  DataTexture,
++  LinearFilter,
++  LinearMipmapLinearFilter,
++  RepeatWrapping,
+   TempNode,
+   Vector3,
+   type CubeTexture,
+@@ -48,6 +52,8 @@
+   cloudCoverage: ScalarUniform
+   cloudSoftness: ScalarUniform
+   cloudScale: ScalarUniform
++  pole: ColorVectorUniform
++  sidereal: ScalarUniform
+   cloudPhase: ScalarUniform
+   cloudOpticalDensity: ScalarUniform
+   cloudTint: ColorVectorUniform
+@@ -177,6 +183,26 @@
+   }
+ }
+
++// Cache directional lighting until its inputs change instead of compiling scattering
++// and cloud noise inside every material. The visible background stays full resolution.
++function skyLookup(sample: SkySampler, width: number) {
++  const uv = TSL.uv()
++  const theta = uv.x.sub(0.5).mul(Math.PI * 2)
++  const phi = uv.y.sub(0.5).mul(Math.PI)
++  const direction = TSL.vec3(phi.cos().mul(theta.cos()), phi.sin(), phi.cos().mul(theta.sin()))
++  const map = TSL.rtt(sample(direction), width, width / 2 + 1)
++  map.autoUpdate = false
++  map.value.wrapS = RepeatWrapping
++  const lookup: SkySampler = (input) => map.sample(TSL.equirectUV(input.normalize())).rgb
++  return {
++    lookup,
++    invalidate: () => {
++      map.textureNeedsUpdate = true
++    },
++    dispose: () => map.dispose(),
++  }
++}
++
+ function createLightingState(settings: Readonly<SkySettings>): {
+   lighting: SkyLightingState
+   solar: SolarState
+@@ -296,7 +322,7 @@
+ }
+
  function createShaderUniforms(solar: SolarState, settings: Readonly<SkySettings>): ShaderUniforms {
 -  return {
 +  const uniforms: ShaderUniforms = {
      sunDirection: TSL.uniform(solar.sunDirection),
      moonDirection: TSL.uniform(solar.moonDirection),
-@@ -322,3 +322,6 @@
+     daylight: TSL.uniform(0),
+@@ -313,6 +339,8 @@
+     cloudCoverage: TSL.uniform(settings.cloudCoverage),
+     cloudSoftness: TSL.uniform(settings.cloudSoftness),
+     cloudScale: TSL.uniform(settings.cloudScale),
++    pole: TSL.uniform(new Vector3()),
++    sidereal: TSL.uniform(0),
+     cloudPhase: TSL.uniform(0),
+     cloudOpticalDensity: TSL.uniform(1),
+     cloudTint: TSL.uniform(new Vector3()),
+@@ -321,6 +349,9 @@
+     moonPhase: TSL.uniform(settings.moonPhase),
      debugMode: TSL.uniform(DEBUG_INDEX[settings.debug]),
    }
 +  // Static receiving meshes can skip object uploads while the sky keeps changing.
 +  for (const parameter of Object.values(uniforms)) parameter.setGroup(TSL.renderGroup)
 +  return uniforms
  }
+
+ function updateShaderUniforms(
+@@ -352,6 +383,9 @@
+   uniforms.weatherFlash.value = weather.flash
+   uniforms.debugMode.value = DEBUG_INDEX[settings.debug]
+
++  const north = (settings.northOffset / 360) * TWO_PI
++  uniforms.pole.value.set(0.8660254 * Math.sin(north), 0.5, -0.8660254 * Math.cos(north))
++  uniforms.sidereal.value = ((settings.timeOfDay % 24) / 24) * TWO_PI
+   const seconds = Number.isFinite(cloudTime) ? cloudTime : 0
+   const speed = bounded(settings.cloudSpeed, 0, 0.04, 0.008)
+   uniforms.cloudPhase.value = (((seconds * speed) % TWO_PI) + TWO_PI) % TWO_PI
+@@ -428,7 +462,10 @@
+         TSL.vec3(0.0022, 0.0055, 0.021),
+         zenith,
+       ).mul(uniforms.night)
+-      const sky = singleScatter.add(twilightScatter).add(haze).add(nightResidual)
++      // The last direct light warms the horizon before the upper sky.
++      const upper = TSL.smoothstep(0.04, 0.58, viewHeight).mul(uniforms.twilight)
++      const sunsetAir = TSL.mix(singleScatter, TSL.vec3(0.043, 0.105, 0.245), upper)
++      const sky = sunsetAir.add(twilightScatter).add(haze).add(nightResidual)
+       // Fog is in-scattered airlight, not the dark ground hemisphere seen by reflections.
+       if (!includeGround) return sky
+       const ground = TSL.vec3(0.025, 0.021, 0.019).mul(
+@@ -489,49 +526,123 @@
+   }
+ }
+
++// A periodic height field plus independent erosion detail. Build it once, then
++// sample it along the cloud plane instead of evaluating noise at every pixel.
++let cloudPixels: Uint8Array | undefined
++function cloudTexture() {
++  const size = 512
++  if (!cloudPixels) {
++    const data = new Uint8Array(size * size * 4)
++    let seed = 38591
++    const random = () => {
++      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
++      return seed / 4294967296 - 0.5
++    }
++    const grid = Float32Array.from({ length: size * size }, random)
++    function noise(u: number, v: number, n: number) {
++      const x = u * n,
++        y = v * n
++      const a = Math.floor(x),
++        b = Math.floor(y)
++      const tx = x - a,
++        ty = y - b
++      const fx = tx * tx * (3 - 2 * tx),
++        fy = ty * ty * (3 - 2 * ty)
++      const row = (b & (n - 1)) * size,
++        next = ((b + 1) & (n - 1)) * size
++      const left = a & (n - 1),
++        right = (a + 1) & (n - 1)
++      return (
++        (grid[row + left]! * (1 - fx) + grid[row + right]! * fx) * (1 - fy) +
++        (grid[next + left]! * (1 - fx) + grid[next + right]! * fx) * fy
++      )
++    }
++    const encode = (h: number) => Math.max(0, Math.min(255, Math.round(128 + 150 * h)))
++    for (let i = 0; i < size * size; i++) {
++      const u = (i % size) / size,
++        v = Math.floor(i / size) / size
++      const x = u + 0.064 * noise(u, v, 8) + 0.013 * noise(u, v, 32)
++      const y = v + 0.064 * noise(v, u, 8) + 0.013 * noise(v, u, 32)
++      let base = 0,
++        billow = 0
++      for (let n = 4, w = 1; n <= 256; n *= 2, w *= 0.59) {
++        base += w * noise(x, y, n)
++        billow += w * (0.185 - Math.abs(noise(y, x, n * 2)))
++      }
++      data[i * 4] = encode(base)
++      data[i * 4 + 1] = encode(billow * 2)
++      data[i * 4 + 2] = encode(noise(v, u, 16))
++      data[i * 4 + 3] = 255
++    }
++    cloudPixels = data
++  }
++  const texture = new DataTexture(cloudPixels, size, size)
++  texture.wrapS = texture.wrapT = RepeatWrapping
++  texture.generateMipmaps = true
++  texture.minFilter = LinearMipmapLinearFilter
++  texture.magFilter = LinearFilter
++  texture.needsUpdate = true
++  return texture
++}
++
+ function createCelestialSamplers(uniforms: ShaderUniforms, sunTransmittance?: SkySignal) {
+-  const cloudOpacity = (rawDirection: Vec3Node): FloatNode => {
+-    const direction = TSL.normalize(rawDirection)
+-    const windCos = TSL.cos(uniforms.cloudPhase)
+-    const windSin = TSL.sin(uniforms.cloudPhase)
+-    const transportedDirection = TSL.vec3(
+-      direction.x.mul(windCos).sub(direction.z.mul(windSin)),
+-      direction.y,
+-      direction.x.mul(windSin).add(direction.z.mul(windCos)),
+-    )
+-    const domain = transportedDirection.mul(uniforms.cloudScale.mul(2.65))
+-    const fbm = TSL.clamp(TSL.mx_fractal_noise_float(domain, 3, 2.03, 0.52).mul(0.5).add(0.5), 0, 1)
+-    const threshold = tslFloat(1).sub(uniforms.cloudCoverage)
+-    const baseDensity = TSL.smoothstep(threshold, threshold.add(uniforms.cloudSoftness), fbm)
+-    const density = tslFloat(1).sub(
+-      TSL.pow(tslFloat(1).sub(baseDensity), uniforms.cloudOpticalDensity),
+-    )
+-    const layer = TSL.smoothstep(-0.08, 0.13, direction.y)
+-    return density.mul(layer)
+-  }
+-
+-  const cloudRadiance: SkySampler = (rawDirection) =>
+-    TSL.Fn<Vec3Node>(() => {
+-      const direction = TSL.normalize(rawDirection)
+-      const mu = TSL.clamp(TSL.dot(direction, uniforms.sunDirection), -1, 1)
+-      const g = tslFloat(0.65)
+-      const denominator = TSL.max(tslFloat(1).add(g.mul(g)).sub(g.mul(mu).mul(2)), 0.04)
+-      const phase = tslFloat(1).sub(g.mul(g)).div(TSL.pow(denominator, 1.5)).mul(0.0795775)
+-      const ambient = TSL.vec3(0.34, 0.38, 0.46)
+-        .mul(uniforms.daylight)
+-        .add(TSL.vec3(0.22, 0.11, 0.08).mul(uniforms.twilight))
+-        .add(TSL.vec3(0.014, 0.019, 0.042).mul(uniforms.night))
+-      const directColor = sunTransmittance
+-        ? sunTransmittance()
+-        : TSL.mix(TSL.vec3(1.0, 0.42, 0.11), TSL.vec3(1.0, 0.94, 0.78), uniforms.daylight)
+-      const direct = directColor
+-        .mul(phase)
+-        .mul(1.4)
+-        .mul(uniforms.daylight.add(uniforms.twilight.mul(0.45)))
+-      const physical = ambient.add(direct)
+-      const overcast = TSL.mix(physical, uniforms.cloudTint, uniforms.weatherOvercast)
+-      return overcast.add(TSL.vec3(0.68, 0.82, 1).mul(uniforms.weatherFlash).mul(0.62))
+-    })()
++  const field = cloudTexture()
++  const atlas = TSL.texture(field)
++  function clouds(direction: Vec3Node) {
++    // Two wind speeds produce parallax. The curved horizon limits foreshortening.
++    const wind = TSL.vec2(uniforms.cloudPhase.cos(), uniforms.cloudPhase.sin()).mul(0.18)
++    const uv = direction.xz
++      .mul(uniforms.cloudScale.mul(0.15))
++      .div(direction.y.max(0).add(0.105))
++      .add(wind)
++      .add(TSL.vec2(0.16, 0.57))
++    const base = atlas.sample(uv).toVar()
++    const detail = atlas.sample(uv.mul(3.8).sub(wind.mul(1.8))).toVar()
++    const shape = base.r
++      .mul(0.83)
++      .add(base.g.mul(0.32))
++      .add(detail.g.mul(0.19))
++      .add(detail.r.mul(0.12))
++      .add(detail.b.sub(0.5).mul(0.07))
++      .sub(0.275)
++    const cover = uniforms.cloudCoverage
++    const edge = uniforms.cloudSoftness.mul(0.56).add(0.028)
++    const depth = shape.sub(tslFloat(0.76).sub(cover.mul(0.64)))
++    const mask = TSL.smoothstep(edge.negate(), edge, depth).mul(TSL.smoothstep(0, 0.08, cover))
++    const density = TSL.mix(mask, tslFloat(1), TSL.smoothstep(0.84, 1, cover))
++    const opacity = density
++      .oneMinus()
++      .pow(uniforms.cloudOpticalDensity)
++      .oneMinus()
++      .mul(TSL.smoothstep(-0.012, 0.095, direction.y))
++    // Sample toward the light to estimate self-shadowing inside the bank.
++    const sun = uniforms.sunDirection
++    const towardSun = atlas.sample(uv.add(sun.xz.mul(0.034))).r
++    const rim = base.r.sub(towardSun).mul(2.6).add(base.g.sub(0.5).mul(0.7))
++    const lit = rim.sub(depth.mul(1.9)).add(0.68).clamp()
++    const mu = direction.dot(sun).clamp(0, 1)
++    const forward = mu.pow(18)
++    const daylight = TSL.mix(TSL.vec3(0.22, 0.3, 0.45), TSL.vec3(1.65, 1.66, 1.63), lit)
++      .mul(uniforms.daylight)
++      .mul(sun.y.mul(3.5).add(0.1).clamp())
++    const sunset = TSL.mix(TSL.vec3(0.072, 0.052, 0.1), TSL.vec3(1.26, 0.35, 0.078), lit)
++      .mul(uniforms.twilight)
++      .mul(mu.mul(0.75).add(0.3))
++    const night = TSL.mix(TSL.vec3(0.003, 0.005, 0.012), TSL.vec3(0.026, 0.038, 0.072), lit)
++      .mul(uniforms.night)
++      .mul(uniforms.moonPhase.mul(0.74).add(0.26))
++    const silver = forward.mul(depth.mul(-4).add(0.68).clamp()).mul(uniforms.daylight)
++    const physical = daylight
++      .add(sunset)
++      .add(night)
++      .add(TSL.vec3(1.4, 1.08, 0.75).mul(silver))
++    const color = TSL.mix(
++      physical,
++      uniforms.cloudTint.mul(lit.mul(0.6).add(0.68)),
++      uniforms.weatherOvercast,
++    ).add(TSL.vec3(0.68, 0.82, 1).mul(uniforms.weatherFlash).mul(0.62))
++    return { opacity, color }
++  }
+
+   const celestialRadiance = (rawDirection: Vec3Node, rawCloudOpacity: FloatNode): Vec3Node => {
+     const direction = TSL.normalize(rawDirection)
+@@ -577,15 +688,25 @@
+     )
+     const terminator = TSL.smoothstep(-0.035, 0.035, TSL.dot(surfaceNormal, artisticLightDirection))
+     const phasePresence = TSL.smoothstep(0, 0.02, uniforms.moonPhase)
+-    const moon = TSL.vec3(0.72, 0.82, 1.0)
+-      .mul(2.2)
++    const discUV = TSL.vec2(discOffset.dot(orbitalTangent), discOffset.y).mul(0.33).add(0.5)
++    const maria = atlas.sample(discUV).r
++    const moon = TSL.vec3(1.0, 0.943, 0.83)
++      .mul(maria.mul(1.64).add(0.49))
++      .mul(discRadiusSquared.mul(-0.44).add(1))
+       .mul(moonDisk)
+       .mul(terminator)
+       .mul(phasePresence)
+       .mul(uniforms.moonVisibility)
+       .mul(transmission)
+
+-    const starGrid = direction.mul(128)
++    // Rotate a fixed celestial sphere around the pole of the solar orbit.
++    const axis = uniforms.pole
++    const a = uniforms.sidereal
++    const equatorial = direction
++      .mul(a.cos())
++      .add(TSL.cross(axis, direction).mul(a.sin()))
++      .add(axis.mul(axis.dot(direction)).mul(a.cos().oneMinus()))
++    const starGrid = equatorial.mul(116)
+     const starCell = TSL.floor(starGrid)
+     const hashX = TSL.fract(
+       TSL.sin(TSL.dot(starCell, TSL.vec3(12.9898, 78.233, 39.425))).mul(43758.5453),
+@@ -596,24 +717,37 @@
+     const hashZ = TSL.fract(
+       TSL.sin(TSL.dot(starCell, TSL.vec3(21.318, 47.117, 17.913))).mul(56445.2341),
+     )
+-    const starDirection = TSL.normalize(starCell.add(TSL.vec3(hashX, hashY, hashZ)))
+-    const starDistance = direction.sub(starDirection).length().mul(128)
+-    const footprint = TSL.max(starDistance.fwidth(), 0.025)
++    const starDirection = TSL.normalize(
++      starCell.add(TSL.vec3(hashX, hashY, hashZ).mul(0.68).add(0.16)),
++    )
++    const starDistance = equatorial.sub(starDirection).length().mul(116)
++    // A cell boundary changes the hash abruptly. Derive the pixel width
++    // from the continuous viewing ray so these seams never turn into streaks.
++    const footprint = direction.fwidth().length().mul(56).clamp(0.03, 0.14)
+     const starPoint = tslFloat(1).sub(
+       TSL.smoothstep(tslFloat(0.1).sub(footprint), tslFloat(0.1).add(footprint), starDistance),
+     )
+-    const brightness = TSL.smoothstep(0.989, 0.9996, hashX)
++    const brightness = TSL.smoothstep(0.969, 1, TSL.fract(hashX.mul(5.19).add(hashZ))).pow(3)
+     const starMask = starPoint
+       .mul(brightness)
+       .mul(TSL.smoothstep(-0.04, 0.12, direction.y))
+       .mul(tslFloat(1).sub(moonDisk))
+     const starColor = TSL.mix(TSL.vec3(0.58, 0.7, 1), TSL.vec3(1, 0.76, 0.5), hashY)
+-    const stars = starColor.mul(starMask).mul(uniforms.night).mul(0.9).mul(transmission)
+-
+-    return sun.add(moon).add(stars)
+-  }
+-
+-  return { cloudOpacity, cloudRadiance, celestialRadiance }
++    const stars = starColor.mul(starMask).mul(uniforms.night).mul(1.85).mul(transmission)
++
++    const corona = TSL.vec3(1.0, 0.85, 0.59)
++      .mul(tslFloat(0.00064).div(sunMu.oneMinus().add(0.00018)))
++      .mul(uniforms.sunVisibility)
++      .mul(transmission)
++    const aureole = TSL.vec3(0.07, 0.096, 0.14)
++      .mul(tslFloat(0.001).div(moonMu.oneMinus().add(0.00075)))
++      .mul(uniforms.moonVisibility)
++      .mul(uniforms.moonPhase)
++      .mul(transmission)
++    return sun.add(corona).add(moon).add(aureole).add(stars)
++  }
++
++  return { clouds, celestialRadiance, dispose: () => field.dispose() }
+ }
+
+ function createWeatheredRadianceSampler(source: SkySampler, uniforms: ShaderUniforms): SkySampler {
+@@ -684,15 +818,17 @@
+   const uniforms = createShaderUniforms(solar, settings)
+   const atmosphere = createAtmosphereSamplers(uniforms)
+   const celestial = createCelestialSamplers(uniforms, atmosphere.sunTransmittance)
++  // Share smooth air scattering between the visible sky and its reflection.
++  // Keep clouds, stars and the solar/lunar discs at display resolution.
++  const airMap = skyLookup(atmosphere.atmosphereRadiance, 512)
+   const diffuseRadiance = createWeatheredRadianceSampler(atmosphere.atmosphereRadiance, uniforms)
+   const fogRadiance = createWeatheredRadianceSampler(atmosphere.fogRadiance, uniforms)
+   const reflectionRadiance: SkySampler = (rawDirection) =>
+     TSL.Fn<Vec3Node>(() => {
+       const direction = TSL.normalize(rawDirection)
+-      const opacity = celestial.cloudOpacity(direction) as FloatNode
++      const { opacity, color: cloud } = celestial.clouds(direction)
+       const transmission = tslFloat(1).sub(opacity)
+-      const air = atmosphere.atmosphereRadiance(direction)
+-      const cloud = celestial.cloudRadiance(direction)
++      const air = airMap.lookup(direction)
+       return air
+         .mul(transmission)
+         .add(cloud.mul(opacity))
+@@ -702,10 +838,9 @@
+   const skyRadiance: SkySampler = (rawDirection) =>
+     TSL.Fn<Vec3Node>(() => {
+       const direction = TSL.normalize(rawDirection) as Vec3Node
+-      const opacity = celestial.cloudOpacity(direction) as FloatNode
++      const { opacity, color: cloud } = celestial.clouds(direction)
+       const transmission = tslFloat(1).sub(opacity)
+-      const air = atmosphere.atmosphereRadiance(direction)
+-      const cloud = celestial.cloudRadiance(direction)
++      const air = airMap.lookup(direction)
+       const physical = air
+         .mul(transmission)
+         .add(cloud.mul(opacity))
+@@ -729,16 +864,65 @@
+       )
+     })()
+
++  const reflection = skyLookup(reflectionRadiance, 512)
++  const diffuse = skyLookup(diffuseRadiance, 128)
++  const fog = skyLookup(fogRadiance, 128)
++  let oldAir = '',
++    oldReflection = ''
++
+   const provider: SkyProvider = {
+     ...lighting,
+     skyRadiance,
+     reflectionRadiance,
+-    fogRadiance,
+-    environmentNode: new AnalyticEnvironmentNode(reflectionRadiance, diffuseRadiance) as Vec3Node,
++    fogRadiance: fog.lookup,
++    environmentNode: new AnalyticEnvironmentNode(reflection.lookup, diffuse.lookup) as Vec3Node,
++    dispose() {
++      celestial.dispose()
++      airMap.dispose()
++      reflection.dispose()
++      diffuse.dispose()
++      fog.dispose()
++    },
+     update(next, cloudTime, nextWeather) {
+       updateEffectiveSkyWeather(next, nextWeather, weather)
+       updateLighting(provider, solar, next, weather)
+       updateShaderUniforms(uniforms, solar, next, cloudTime, weather, provider.cloudColor)
++      // Cloud motion does not alter air scattering. Refresh the smaller
++      // reflection map only after wind has travelled a fraction of a texel.
++      const air = [
++        solar.sunDirection.x,
++        solar.sunDirection.y,
++        solar.sunDirection.z,
++        next.rayleigh,
++        next.mie,
++        next.mieG,
++        next.turbidity,
++        next.sunRadiance,
++        next.sunRadius,
++        weather.overcast,
++        weather.flash,
++        weather.snow,
++        weather.rain,
++        weather.storm,
++      ].join(',')
++      const reflectionState = [
++        next.cloudScale,
++        next.cloudSoftness,
++        weather.cloudCoverage,
++        weather.cloudOpticalDensity,
++        next.moonPhase,
++        next.northOffset,
++        uniforms.sidereal.value,
++        Math.floor(uniforms.cloudPhase.value * 512),
++      ].join(',')
++      if (oldAir !== air) {
++        airMap.invalidate()
++        fog.invalidate()
++        diffuse.invalidate()
++      }
++      if (oldAir !== air || oldReflection !== reflectionState) reflection.invalidate()
++      oldAir = air
++      oldReflection = reflectionState
+     },
+   }
+   provider.update(settings, 0, initialWeather)
+@@ -775,22 +959,22 @@
+   const reflectionRadiance: SkySampler = (rawDirection) =>
+     TSL.Fn<Vec3Node>(() => {
+       const direction = TSL.normalize(rawDirection) as Vec3Node
+-      const opacity = celestial.cloudOpacity(direction) as FloatNode
++      const { opacity, color: cloud } = celestial.clouds(direction)
+       const transmission = tslFloat(1).sub(opacity)
+       return gradientRadiance(direction)
+         .mul(transmission)
+-        .add(celestial.cloudRadiance(direction).mul(opacity))
++        .add(cloud.mul(opacity))
+         .add(celestial.celestialRadiance(direction, opacity))
+     })()
+
+   const skyRadiance: SkySampler = (rawDirection) =>
+     TSL.Fn<Vec3Node>(() => {
+       const direction = TSL.normalize(rawDirection) as Vec3Node
+-      const opacity = celestial.cloudOpacity(direction) as FloatNode
++      const { opacity, color: cloud } = celestial.clouds(direction)
+       const transmission = tslFloat(1).sub(opacity)
+       const physical = gradientRadiance(direction)
+         .mul(transmission)
+-        .add(celestial.cloudRadiance(direction).mul(opacity))
++        .add(cloud.mul(opacity))
+         .add(celestial.celestialRadiance(direction, opacity)) as Vec3Node
+       const sunMask = TSL.smoothstep(
+         TSL.cos(uniforms.sunRadius.mul(1.12)),
+@@ -819,6 +1003,7 @@
+     skyRadiance,
+     reflectionRadiance,
+     fogRadiance,
++    dispose: celestial.dispose,
+     environmentNode: new AnalyticEnvironmentNode(reflectionRadiance, diffuseRadiance) as Vec3Node,
+     update(next, cloudTime, nextWeather) {
+       updateEffectiveSkyWeather(next, nextWeather, weather)

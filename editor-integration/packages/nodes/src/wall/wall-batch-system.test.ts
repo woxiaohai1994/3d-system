@@ -163,6 +163,17 @@ describe('collectTintedWalls', () => {
 })
 
 describe('WallBatchSystem cutaway releases', () => {
+  test('only the focused blocker leaves the merged wall draw without changing selection', () => {
+    const { batch, walls } = setupBatchedLevel()
+    const before = useViewer.getState().selection
+    nowMs = 200
+    runBatchFrame(() => undefined, wakeRef, new Set(['wall_0', 'item_other']))
+    expect(walls[0]!.layers.isEnabled(SCENE_LAYER)).toBe(true)
+    expect(walls[1]!.layers.isEnabled(SCENE_LAYER)).toBe(false)
+    expect(batch.geometry.groups[0]?.count).toBe(21)
+    expect(useViewer.getState().selection).toBe(before)
+  })
+
   test('releases a batched wall on the frame its wallHidden stamp appears', () => {
     const { batch, runFrame, walls } = setupBatchedLevel()
     const wall = walls[0]!

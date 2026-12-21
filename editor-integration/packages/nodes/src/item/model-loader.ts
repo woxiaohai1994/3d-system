@@ -3,6 +3,13 @@ import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 import { prepareOakSurfaces } from './oak-surfaces'
 
+type ModelVariants = Record<string, { full?: string; preview?: string }>
+const variants: ModelVariants = JSON.parse(process.env.NEXT_PUBLIC_OAK_MODEL_VARIANTS || '{}')
+
+export function placementModelUrl(url: string) {
+  return variants[url]?.preview ?? url
+}
+
 const ITEM_ASSET_UNAVAILABLE_KEY = 'pascalItemAssetUnavailable'
 const DEFAULT_RETRY_DELAYS_MS = [1_000, 3_000] as const
 const itemLoadGenerations = new Map<string, number>()
@@ -85,6 +92,7 @@ export class ItemGLTFLoader extends GLTFLoader {
     onError?: (error: unknown) => void,
   ): void {
     const generation = itemLoadGenerations.get(url) ?? 0
+    let requestUrl = variants[url]?.full ?? url
     let retryCount = 0
     let finished = false
 
@@ -132,9 +140,14 @@ export class ItemGLTFLoader extends GLTFLoader {
         cancel()
         return
       }
-      super.load(url, complete, onProgress, (error) => {
+      super.load(requestUrl, complete, onProgress, (error) => {
         if (wasCancelled()) {
           cancel()
+          return
+        }
+        if (requestUrl !== url) {
+          requestUrl = url
+          attempt()
           return
         }
         const kind = classifyItemModelLoadFailure(error)

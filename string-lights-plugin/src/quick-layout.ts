@@ -1,9 +1,10 @@
 import {
   type AnyNode,
+  type ColumnNode,
   capturePointAttachment,
-  getFenceCenterlineFrameAt,
-  getFenceCenterlineLength,
-  levelBaseElevationAt,
+  exposedHeightRange,
+  fitBezierPath,
+  sceneRegistry,
 } from '@pascal-app/core'
 import { nodeLevelFrame, transformPoint } from '@pascal-app/core/procedural-items'
 import {
@@ -13,62 +14,81 @@ import {
   getShaftSegmentCount,
   getShaftTwistRadians,
 } from '@pascal-app/nodes/column-profile'
-import { type BulbHead, outdoorSizes } from './appearance'
+import { mountedParts } from '@pascal-app/viewer'
+import { Vector3 } from 'three'
+import { type BulbHead, heads, cableSpec, wrapRise } from './appearance'
+import { surfaceOffset } from './bulb-shape'
+import { fenceGuide, sideSeat } from './fence-guide'
+import { type FrameRange, frameGuide } from './frame-guide'
+import { pavilionSection } from './pavilion'
+import { layoutRailRun } from './rail-run'
 import { LightSettings, MAX_SUPPORTS, type Vec3 } from './schema'
-import type { QuickMode } from './store'
+
+export { captureLightAttachments } from './attachment'
+export { readLightZones, zoneLayout } from './light-zones'
 
 export type Mount = NonNullable<LightSettings['quickMount']>
 export function mountKind(host: unknown): Mount | undefined {
-  const n = host as { type?: string; preset?: string; visible?: boolean } | undefined
+  const n = host as
+    | {
+        id?: string
+        type?: string
+        preset?: string
+        visible?: boolean
+        asset?: { id?: string; name?: string; src?: string; tags?: string[] }
+        name?: string
+      }
+    | undefined
   if (!n || n.visible === false) return
   switch (n.type) {
+    case 'wall':
+      return 'wall'
+    case 'slab':
+      return 'path'
+    case 'roof':
+    case 'roof-segment':
+      return 'eave'
     case 'column':
     case 'door':
     case 'window':
     case 'fence':
       return n.type
     case 'trees:tree':
-      return n.preset === 'bush' ? 'bush' : undefined
+      return n.preset === 'bush' ? 'bush' : 'tree'
+    case 'item': {
+      if (n.id && sceneRegistry.nodes.get(n.id)?.userData.decorationGuide) return 'rim'
+      if (pavilionSection(n.asset?.id ?? '')) return 'gazebo'
+      const key = [n.asset?.id, n.asset?.name, n.name, n.asset?.tags].join(' ')
+      if (/花环|花圈|wreath/i.test(key)) return 'wreath'
+      if (/圣诞树|装饰松树|christmas.tree|\b(fir|pine)\b/i.test(key)) return 'tree'
+      if (/藤条|藤蔓|花藤|garland|vine\b/i.test(key)) return 'vine'
+      if (/灌木|绿篱|hedge|bush|shrub/i.test(key)) return 'bush'
+    }
   }
 }
 
 export const bulbStyles = {
   s14: '爱迪生 S14',
-  c9: '草莓 C9',
+  c9: 'C9',
   c6: '小彩灯 C6',
-  mini: '迷你灯',
-  silver: '银线灯',
+  mini: '裸灯串',
 }
 export function bulbLook(head: BulbHead, up = false): Partial<LightSettings> {
   return {
     asset: null,
     modelScale: 1,
+    ...cableSpec(head),
     bulbHead: head,
-    style: head === 's14' || head === 'c9' ? head : 'inline',
-    bulbSize: outdoorSizes[head],
-    arrangement: head === 's14' ? 'pendant' : head === 'silver' ? 'inline' : 'direct',
-    orientation: head === 's14' ? 'down' : head === 'silver' ? 'tangent' : up ? 'up' : 'down',
-    drop: head === 's14' ? 0.09 : 0,
+    bulbSize: heads[head].size,
+    orientation: head === 's14' ? 'down' : up ? 'up' : 'down',
+    drop: 0,
   }
 }
-export function ropeSag(points: Vec3[], mode: QuickMode) {
-  const [a, b] = points
-  if (!a || !b || mode === 'straight') return 0
-  return Math.max(
-    0,
-    Math.min(1.2, Math.hypot(b[0] - a[0], b[2] - a[2]) * 0.095, Math.min(a[1], b[1]) - 0.21),
-  )
+export function shaftRange(host: ColumnNode) {
+  const { shaftY, shaftHeight } = getColumnShaftLayout(host)
+  const inset = Math.min(shaftHeight * 0.1, 0.045)
+  return { bottom: shaftY + inset, span: shaftHeight - 2 * inset }
 }
-export function quickRope(mode: QuickMode, head: BulbHead) {
-  return LightSettings.parse({
-    ...bulbLook(head),
-    curve: mode === 'straight' ? 'straight' : 'sag',
-    colors: ['#ffbd66'],
-    brightness: 2.2,
-    spacing: head === 's14' ? 0.5 : head === 'c9' ? 0.3 : 0.14,
-  })
-}
-
 // Local supports are captured as normal point attachments by commitLight.
 // In particular the jambs end above the sill and never cross a doorway.
 export function layoutOnHost(
@@ -77,11 +97,23 @@ export function layoutOnHost(
   taut = false,
   minHeight = 0,
   turnsOverride?: number,
-  lamp?: Pick<LightSettings, 'bulbSize' | 'cableRadius'>,
+  lamp?: Pick<LightSettings, 'bulbSize' | 'cableRadius'> & { pitch?: number; drop?: number },
+  winding?: LightSettings['winding'],
+  opening?: {
+    range: FrameRange
+    clip: boolean
+    side?: number
+    frameSeat?: LightSettings['frameSeat']
+    railSeat?: LightSettings['railSeat']
+  },
 ): LightSettings {
   const host = nodes[id]
   const quickMount = mountKind(host)
-  if (!host || !quickMount) throw new Error('该物件没有布灯规则，请使用两点拉线。')
+  if (!host || !quickMount) throw new Error('该物件没有布灯规则，请使用贝塞尔路径。')
+  if (quickMount === 'rim') throw new Error('请在场景中点选物品外沿。')
+  if (quickMount === 'gazebo') throw new Error('请在三维场景中选取横梁。')
+  if (['tree', 'bush', 'wreath', 'vine', 'wall', 'eave', 'path'].includes(quickMount))
+    throw new Error('请在三维场景中选取枝叶。')
   const local: Vec3[] = []
   const settings = LightSettings.parse({
     ...bulbLook(quickMount === 'fence' ? 'c9' : 'mini', true),
@@ -92,35 +124,42 @@ export function layoutOnHost(
     spacing: 0.125,
     curve: 'straight',
   })
-  if (quickMount === 'bush') {
-    const { position, height } = host as unknown as { position: Vec3; height: number }
-    const h = Math.min(60, Math.max(0.05, height))
-    return LightSettings.parse({
-      ...settings,
-      mode: 'scatter',
-      distribution: 'count',
-      count: Math.min(400, Math.max(12, Math.round(h * h * 76))),
-      region: [h * 1.23, h * 0.94, h * 1.23],
-      position,
-      depth: 0.14,
-      minDistance: 0.065,
-      cableVisible: false,
-    })
-  }
   if (host.type === 'column') {
     const { shaftY, shaftHeight } = getColumnShaftLayout(host)
-    const inset = Math.min(shaftHeight * 0.1, 0.045)
-    const start = Math.max(minHeight, shaftY + inset)
-    const end = shaftY + shaftHeight - inset
-    if (start >= end) throw new Error('柱身没有足够的空间布灯。')
-    const turns = Math.min(18, Math.max(1, turnsOverride ?? Math.round((end - start) / 0.245)))
+    const range = shaftRange(host)
     const round = host.crossSection !== 'square' && host.crossSection !== 'rectangular'
+    const pad = Math.max(0.02, (lamp ?? settings).bulbSize) + 0.012 + (lamp?.drop ?? 0)
+    const [low, high] = winding
+      ? [range.bottom + range.span * winding.bottom, range.bottom + range.span * winding.top]
+      : exposedHeightRange(
+          nodeLevelFrame(id, nodes).position,
+          range.bottom,
+          range.bottom + range.span,
+          (round ? host.radius : Math.hypot(host.width, host.depth) / 2) + pad,
+          pad,
+          mountedParts(host.parentId, nodes),
+        )
+    const start = Math.max(minHeight, low)
+    const end = high
+    if (start >= end) throw new Error('柱身没有足够的空间布灯。')
+    const turns = Math.min(
+      18,
+      Math.max(1, Math.round(winding?.turns ?? turnsOverride ?? (end - start) / 0.245)),
+    )
+    const reverse = winding?.reverse ?? false
+    settings.winding = {
+      bottom: Math.max(0, (start - range.bottom) / range.span),
+      seated: true,
+      top: Math.min(1, (end - range.bottom) / range.span),
+      turns,
+      reverse,
+      style: winding?.style,
+    }
     const count = getShaftSegmentCount(host)
     const sides = getSegments(host)
     const samples = round ? (sides * turns < MAX_SUPPORTS ? sides : 24) : 16
     const steps = turns * samples
-    const clearance =
-      Math.max((lamp ?? settings).bulbSize / 2, (lamp ?? settings).cableRadius) + 0.001
+    const clearance = (lamp ?? settings).cableRadius * 0.65
     // Space height by distance around the perimeter. Equal increments at
     // corner samples make the long faces look horizontal on narrow posts.
     const halfX = host.width / 2,
@@ -135,13 +174,13 @@ export function layoutOnHost(
       const along =
         (qtr + (i % 4) / 3) * arc + Math.ceil(qtr / 2) * faceX + Math.floor(qtr / 2) * faceZ
       const u = round ? i / steps : (Math.floor(i / samples) + along / perimeter) / turns
-      const y = start + (end - start) * u
+      const y = start + (end - start) * wrapRise(u, turns, winding?.style === 'level')
       const t = (y - shaftY) / shaftHeight
       const slice = Math.min(count - 1, Math.floor(t * count))
       const scale = getShaftScaleAt(host, (slice + 0.5) / count)
       const twist = getShaftTwistRadians(host, slice)
       if (round) {
-        const angle = (i * Math.PI * 2) / samples - twist
+        const angle = ((reverse ? -1 : 1) * (i * Math.PI * 2)) / samples - twist
         const radius = host.radius * scale
         // Inscribe the actual polygon, including the flat faces on octagonal columns.
         const r =
@@ -157,7 +196,7 @@ export function layoutOnHost(
         const a = (q * Math.PI) / 2 + ((i % 4) * Math.PI) / 6
         const r = (corner + clearance) / Math.cos(Math.PI / 12)
         const dx = (q === 0 || q === 3 ? 1 : -1) * (x - corner) + Math.cos(a) * r
-        const dz = (q < 2 ? 1 : -1) * (z - corner) + Math.sin(a) * r
+        const dz = (reverse ? -1 : 1) * ((q < 2 ? 1 : -1) * (z - corner) + Math.sin(a) * r)
         local.push([
           dx * Math.cos(twist) + dz * Math.sin(twist),
           y,
@@ -167,53 +206,64 @@ export function layoutOnHost(
     }
     settings.orientation = 'tangent'
   } else if (host.type === 'door' || host.type === 'window') {
-    const wall = host.parentId ? nodes[host.parentId] : null
-    const reverse =
-      wall?.type === 'wall' &&
-      wall.frontSide !== 'exterior' &&
-      (wall.backSide === 'exterior' || host.side === 'back')
-    const face = reverse || (wall?.type !== 'wall' && host.side === 'back') ? -1 : 1
-    const z =
-      face *
-      (Math.max(host.frameDepth, wall?.type === 'wall' ? (wall.thickness ?? 0.15) : 0) / 2 + 0.055)
-    const w = host.width / 2 + 0.045,
-      top = host.height / 2 + 0.045
-    const bottom = host.type === 'door' ? -host.height / 2 + 0.09 : -top
-    local.push([-w, bottom, z], [-w, top, z], [w, top, z], [w, bottom, z])
-    settings.closed = host.type === 'window'
+    const { path } = frameGuide(
+      nodes,
+      host,
+      opening?.range ?? 'outline',
+      lamp ? lamp.bulbSize / 2 : surfaceOffset(settings, new Vector3(0, 0, 1)),
+      opening?.clip,
+      opening?.side,
+      opening?.frameSeat,
+      lamp?.cableRadius ?? settings.cableRadius,
+    )
+    return LightSettings.parse({
+      ...settings,
+      ...path,
+      cableRadius: lamp?.cableRadius ?? settings.cableRadius,
+    })
   } else if (host.type === 'fence') {
-    const slab = host.supportSlabId ? nodes[host.supportSlabId] : null
-    const lift =
-      slab?.type === 'slab' && slab.parentId === host.parentId
-        ? slab.elevation
-        : levelBaseElevationAt(nodes, host.parentId ?? '', ...host.start)
-    const y = lift + (host.supportOffset ?? 0) + host.height - 0.045
-    const offset = Math.max(host.postSize, host.thickness) / 2 + 0.04
-    const length = getFenceCenterlineLength(host)
-    if (length < 0.01) throw new Error('栅栏太短，无法布灯。')
-    const curved = !!host.path?.length || !!host.curveOffset
-    const sub = curved ? 8 : 1
+    const side = opening?.side === -1 ? -1 : 1
+    const seat = opening?.railSeat ?? sideSeat(host, side)
+    settings.fenceSide = seat.cross === 0 ? side : seat.cross < 0 ? -1 : 1
+    settings.railSeat = seat
+    const radius = lamp?.cableRadius ?? settings.cableRadius
+    const clearance = Math.max(0.04, (lamp?.bulbSize ?? 0) / 2)
+    if (seat.run) {
+      const path = layoutRailRun(nodes, host, seat, radius, clearance, taut)
+      const run = path.railSeat.run
+      const pitch = lamp?.pitch
+      if (run.phase && !path.closed && pitch && Math.abs(run.shift) > pitch / 2)
+        run.shift -= pitch * Math.floor(run.shift / pitch + 0.5)
+      return LightSettings.parse({ ...settings, ...path, spacing: 0.25, orientation: 'down' })
+    }
+    const { length, rail, curved, breaks } = fenceGuide(nodes, host, seat, radius, clearance)
+    // A sagging span is only free to hang beside the support.
+    if (Math.abs(seat.cross) < 2) taut = true
     const spans = Math.max(
       1,
       Math.min(
-        Math.floor((MAX_SUPPORTS - 1) / sub),
-        Math.floor(length / Math.max(0.2, host.postSpacing, host.postSize * 1.4)),
+        MAX_SUPPORTS - 1,
+        Math.max(
+          (host.path?.length ?? 1) - 1,
+          Math.floor(length / Math.max(0.2, host.postSpacing, host.postSize * 1.4)),
+        ),
       ),
     )
-    const sag = taut ? 0 : Math.min(0.45, (length / spans) * 0.14, host.height * 0.34)
-    settings.curve = curved || taut ? 'straight' : 'sag'
+    settings.curve = taut ? (curved ? 'bezier' : 'straight') : 'sag'
     settings.spacing = 0.25
-    settings.sag = sag
+    settings.sag = taut ? 0 : Math.min(0.45, (length / spans) * 0.14, host.height * 0.34)
     settings.orientation = 'down'
-    for (let i = 0; i <= spans * sub; i++) {
-      const { point, normal } = getFenceCenterlineFrameAt(host, i / (spans * sub))
-      const t = (i % sub) / sub
-      local.push([
-        point.x + normal.x * offset,
-        y - 4 * t * (1 - t) * sag,
-        point.y + normal.y * offset,
-      ])
-    }
+    // Preserve the mounting rail in XZ. Sag stays editable and is applied
+    // once, by the same span evaluator as a manually drawn strand.
+    const stops =
+      taut && breaks && breaks.length <= MAX_SUPPORTS
+        ? breaks
+        : Array.from({ length: spans + 1 }, (_, i) => i / spans)
+    if (curved) {
+      const guide = fitBezierPath(rail, stops)
+      local.push(...guide.points)
+      settings.tangents = guide.tangents
+    } else local.push(...stops.map(rail))
   }
   const frame = nodeLevelFrame(id, nodes)
   const points = local.map((p) => transformPoint(frame, p))

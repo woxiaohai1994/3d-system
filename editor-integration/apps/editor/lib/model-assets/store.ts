@@ -106,6 +106,17 @@ export class ModelAssetStore {
     record.metadata.category = category
     record.asset.category = category
     if (!saved) return record
+    // Old collection entries can embed a snapshot of the former GLB. Keep the
+    // user's edits and revision while using the current catalogue mesh on new drops.
+    if (record.asset.lightZones && saved.hash !== record.hash) {
+      Object.assign(saved, {
+        baseAsset: record.baseAsset,
+        facts: record.facts,
+        hash: record.hash,
+        bytes: record.bytes,
+      })
+      if (saved.asset.source === 'mine') saved.asset = recordAsset(saved)
+    }
     if (saved.asset.source !== 'mine')
       return {
         ...saved,

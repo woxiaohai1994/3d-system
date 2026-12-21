@@ -1,4 +1,5 @@
 import { AnyNode, AssetUrl, BaseNode, nodeKindOf, SceneMaterial } from '@pascal-app/core/schema'
+import { LIGHT_KIND, SavedStringLight } from '@xiaohai/pascal-string-lights/schema'
 import { z } from 'zod'
 
 /**
@@ -144,12 +145,11 @@ export const apiGraphSchema = z
       if (typeof type === 'string' && !KNOWN_TYPES.has(type)) foreignIds.add(nodeId)
     }
 
-    const filmCameraOwners = new Set<string>()
     for (const [nodeId, node] of Object.entries(value.nodes)) {
       const type = (node as { type?: unknown } | null)?.type
 
       if (typeof type === 'string' && !KNOWN_TYPES.has(type)) {
-        const res = ForeignNodeEnvelope.safeParse(node)
+        const res = type === LIGHT_KIND ? SavedStringLight.safeParse(node) : ForeignNodeEnvelope.safeParse(node)
         if (!res.success) {
           addIssues(nodeId, res.error)
           continue
@@ -175,18 +175,6 @@ export const apiGraphSchema = z
           : node
       const res = AnyNode.safeParse(candidate)
       if (!res.success) addIssues(nodeId, res.error)
-      else if (res.data.type === 'site' && res.data.animation) {
-        for (const shot of res.data.animation.shots) {
-          if (!shot.cameraId) continue
-          const camera = value.nodes[shot.cameraId] as { type?: string } | undefined
-          if (camera?.type !== 'scene-camera' || filmCameraOwners.has(shot.cameraId))
-            ctx.addIssue({
-              code: 'custom',
-              path: ['nodes', nodeId, 'animation', 'shots'],
-              message: '相机必须存在且只能归属一个工作区',
-            })
-          filmCameraOwners.add(shot.cameraId)
-        }
-      }
+
     }
   })

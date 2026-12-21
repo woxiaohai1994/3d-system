@@ -57,16 +57,6 @@ async function readShared() {
   const library = parsePresetLibrary(await response.json())
   revision = response.headers.get('etag') ?? ''
   usePresetLibrary.setState(library)
-  const legacy = window.localStorage.getItem(PRESET_STORAGE_KEY)
-  const marker = PRESET_STORAGE_KEY + ':shared'
-  if (legacy && !window.localStorage.getItem(marker)) {
-    const old = parsePresetLibrary(JSON.parse(legacy))
-    await persist({
-      colors: mergePresets(old.colors, library.colors),
-      effects: mergePresets(old.effects, library.effects),
-    })
-    window.localStorage.setItem(marker, '1')
-  }
   loaded = true
 }
 export async function refreshPresetLibrary() {

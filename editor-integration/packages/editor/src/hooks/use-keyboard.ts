@@ -23,14 +23,17 @@ import {
   levelFrame,
   rotateGroupPatches,
 } from '../components/editor/group-transform-shared'
-import { useSceneAnimation } from '../components/scene-animation/store'
-import { deleteSceneCamera } from '../components/scene-camera/delete-camera'
-import { useObjectMotion } from '../components/scene-camera/motion-object-store'
 import { steppedRotation } from '../components/tools/item/placement-math'
 import { resolveDirectManipulationNode } from '../lib/direct-manipulation'
 import { toggleDoorOpenState } from '../lib/door-interaction'
 import { guideEmitter } from '../lib/guide-events'
-import { isHistoryShortcut, runRedo, runUndo, shouldCancelDraftOnHistoryJump } from '../lib/history'
+import {
+  isHistoryShortcut,
+  ownsDraftEdits,
+  runRedo,
+  runUndo,
+  shouldCancelDraftOnHistoryJump,
+} from '../lib/history'
 import { isActive } from '../lib/interaction/scope'
 import { copySelectedNodesToEditorClipboard } from '../lib/scene-clipboard'
 import { sfxEmitter } from '../lib/sfx-bus'
@@ -297,6 +300,9 @@ export const useKeyboard = ({
         return
       }
 
+      // The active tool handles its own shortcuts in capture. Leave navigation
+      // to the viewer, without dispatching any model edits or tool switches.
+      if (ownsDraftEdits() && e.key !== 'Escape') return
       if (e.key === 'Shift' && !e.repeat && useEditor.getState().mode === 'material-paint') {
         // In paint mode Shift cycles the application scope (this surface →
         // whole item / all matching / room) — the paint-mode analogue of the
@@ -734,17 +740,6 @@ export const useKeyboard = ({
         }
 
         if (deleteSelection()) {
-          return
-        }
-
-        const animation = useSceneAnimation.getState()
-        if (
-          animation.open &&
-          animation.workspace === 'shot' &&
-          animation.cameraId &&
-          !useObjectMotion.getState().nodeId
-        ) {
-          deleteSceneCamera(animation.cameraId)
           return
         }
 

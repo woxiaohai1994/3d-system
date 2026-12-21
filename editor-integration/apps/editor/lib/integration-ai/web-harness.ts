@@ -182,7 +182,7 @@ async function start(input: Attach, host: Host, predecessor?: Host) {
   }
   const port = await preferredPort(portFile)
   const child = fork(
-    join(root, 'node_modules/@deepseek-ai/dsh/lib/bin.js'),
+    /* turbopackIgnore: true */ join(root, 'node_modules/@deepseek-ai/dsh/lib/bin.js'),
     [
       '--profile',
       'web',

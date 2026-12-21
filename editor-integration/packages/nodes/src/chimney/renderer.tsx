@@ -15,6 +15,7 @@ import {
   createSurfaceRoleMaterial,
   getRoofSegmentBrushes,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -39,7 +40,6 @@ const ChimneyRenderer = ({ node: storeNode }: { node: ChimneyNode }) => {
   const ref = useRef<THREE.Group>(null!)
   useRegistry(storeNode.id, 'chimney', ref)
   const handlers = useNodeEvents(storeNode, 'chimney')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -198,7 +198,6 @@ const ChimneyRenderer = ({ node: storeNode }: { node: ChimneyNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.material,
     node.materialPreset,
     fallbackBodyMaterial,
@@ -223,7 +222,6 @@ const ChimneyRenderer = ({ node: storeNode }: { node: ChimneyNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.topMaterial,
     node.topMaterialPreset,
     node.material,

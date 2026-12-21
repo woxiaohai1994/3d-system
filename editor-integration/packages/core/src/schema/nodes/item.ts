@@ -117,6 +117,8 @@ const assetSchema = z.object({
     })
     .optional(), // undefined = can't place things on it
   interactive: interactiveSchema.optional(),
+  // The lighting plugin validates each authored zone when the item becomes a host.
+  lightZones: z.array(z.unknown()).optional(),
 })
 
 export type AssetInput = z.input<typeof assetSchema>

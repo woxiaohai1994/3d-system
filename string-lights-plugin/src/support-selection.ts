@@ -3,9 +3,10 @@ import { create } from 'zustand'
 export const useSupportSelection = create<{
   nodeId: string | null
   index: number
-  select: (nodeId: string, index: number) => void
+  panel?: DOMRectReadOnly
+  select: (nodeId: string, index: number, panel?: DOMRectReadOnly) => void
 }>((set) => ({
   nodeId: null,
   index: 0,
-  select: (nodeId, index) => set({ nodeId, index }),
+  select: (nodeId, index, panel) => set({ nodeId, index, panel }),
 }))

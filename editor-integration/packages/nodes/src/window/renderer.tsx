@@ -5,7 +5,7 @@ import {
   createMaterial,
   DEFAULT_WINDOW_MATERIAL,
   useNodeEvents,
-  useViewer,
+  SCENE_MATERIAL_SHADING as shading,
 } from '@pascal-app/viewer'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { Mesh } from 'three'
@@ -19,7 +19,6 @@ export const WindowRenderer = ({ node }: { node: WindowNode }) => {
     useScene.getState().markDirty(node.id)
   }, [node.id])
   const handlers = useNodeEvents(node, 'window')
-  const shading = useViewer((s) => s.shading)
   const liveOverrides = useLiveNodeOverrides((s) => s.get(node.id))
   const renderNode = liveOverrides ? ({ ...node, ...liveOverrides } as WindowNode) : node
   const isTransient = !!(node.metadata as Record<string, unknown> | null)?.isTransient
@@ -29,7 +28,6 @@ export const WindowRenderer = ({ node }: { node: WindowNode }) => {
     if (!mat) return DEFAULT_WINDOW_MATERIAL(shading)
     return createMaterial(mat, shading)
   }, [
-    shading,
     node.material,
     node.material?.preset,
     node.material?.properties,

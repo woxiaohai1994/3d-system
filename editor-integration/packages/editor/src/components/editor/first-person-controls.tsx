@@ -41,11 +41,11 @@ import {
   STAND_FLOAT_HEIGHT,
   setSurfaceRaycastLayers,
   useViewer,
-  WALKTHROUGH_FOV,
+  WALKTHROUGH_KEYS,
 } from '@pascal-app/viewer'
 import { KeyboardControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Box3,
   BoxGeometry,
@@ -55,7 +55,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   type Object3D,
-  type PerspectiveCamera,
+  Quaternion,
   Ray,
   Raycaster,
   Vector2,
@@ -63,8 +63,8 @@ import {
 } from 'three'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import { getLocale, localizedRoomName, useI18n } from '../../i18n'
-import { translateLabel } from '../../i18n/messages'
 import { localizedLevelName } from '../../i18n/level-name'
+import { translateLabel } from '../../i18n/messages'
 import '../../three-types'
 import {
   closeDoorOpenState,
@@ -73,6 +73,7 @@ import {
   isOperationDoorType,
   toggleDoorOpenState,
 } from '../../lib/door-interaction'
+import { navigationSpaces } from '../../lib/room-navigation'
 import {
   closeWindowOpenState,
   getDisplayedWindowValue,
@@ -81,14 +82,45 @@ import {
 } from '../../lib/window-interaction'
 import useEditor from '../../store/use-editor'
 import { useFirstPersonHud, type WalkthroughInteract } from '../../store/use-first-person-hud'
+import { currentViewportSource } from '../studio/viewport-source'
 import { WalkthroughHud } from '../walkthrough-hud'
+import { armView } from './first-person/arm-view'
 import {
   buildFirstPersonColliderWorldFromRegistry,
-  deriveFirstPersonSpawn,
-  FIRST_PERSON_SPAWN_EYE_HEIGHT,
   type FirstPersonColliderWorld,
-  type FirstPersonSpawn,
+  walkStart,
 } from './first-person/build-collider-world'
+import {
+  applyCameraView,
+  cameraView,
+  levelFlight,
+  resumeOrbit,
+  viewAspect,
+  type WalkthroughPose,
+  frameWalkthrough,
+  walkEntry,
+  walkLook,
+  wheelLift,
+} from './first-person/entry-view'
+import { followCameraArm } from './first-person/follow-camera'
+import { portable } from './first-person/furniture'
+import { gimbal } from './first-person/gimbal'
+import { bindPad, sendPad } from './first-person/pad'
+import { nearbyAction, type PropAction, propSession } from './first-person/prop-actions'
+import {
+  applyTakeFrame,
+  bindTakeSurface,
+  finishTakeFrame,
+  lensPose,
+  prepareTakeFrame,
+  sampleTake,
+  useWalkTake,
+} from './first-person/take'
+import { TouchControls } from './first-person/touch-controls'
+import { Walker } from './first-person/walker'
+import { sitMotion } from './first-person/walker-rig'
+import { cast, stanceHeight, useWalker, viewKeys } from './first-person/walker-state'
+import { wallPassage } from './first-person/wall-passage'
 
 const CAMERA_EYE_OFFSET = 0.45
 const LOOK_SENSITIVITY = 0.002
@@ -98,7 +130,6 @@ const DRONE_SPEED = 7
 const DRONE_RUN_MULTIPLIER = 3
 const DRONE_SLOW_MULTIPLIER = 0.2
 const DRONE_SMOOTHING = 12
-const CONTROLLER_CENTER_FROM_EYE = 0.85
 const DOOR_INTERACTION_DISTANCE = 2.5
 const DOOR_LEAF_INTERACTION_DEPTH = 0.08
 const ELEVATOR_RIDE_HORIZONTAL_PADDING = 0.18
@@ -111,31 +142,18 @@ const HUD_LABEL_SAMPLE_FRAMES = 10
 
 type MovementKeyName = Exclude<keyof MovementInput, 'joystick'>
 
-const movementKeyboardBindings: Array<{ name: MovementKeyName; keys: string[] }> = [
-  { name: 'forward', keys: ['ArrowUp'] },
-  { name: 'backward', keys: ['ArrowDown'] },
-  { name: 'leftward', keys: ['ArrowLeft'] },
-  { name: 'rightward', keys: ['ArrowRight'] },
-  { name: 'jump', keys: ['Space'] },
-  { name: 'run', keys: ['ShiftLeft', 'ShiftRight'] },
-]
-const keyboardMap = movementKeyboardBindings
-const movementKeyToName = new Map<string, MovementKeyName>(
-  movementKeyboardBindings.flatMap(({ name, keys }) => keys.map((key) => [key, name] as const)),
+const movementKeys: Record<string, MovementKeyName> = Object.fromEntries(
+  WALKTHROUGH_KEYS.flatMap(({ name, keys }) => keys.map((code) => [code, name])),
 )
 
 const inactiveMovementInput: MovementInput = {
   backward: false,
   forward: false,
   jump: false,
+  joystick: { x: 0, y: 0 },
   leftward: false,
   rightward: false,
   run: false,
-}
-
-function getMovementInputForKey(code: string, active: boolean): MovementInput | null {
-  const name = movementKeyToName.get(code)
-  return name ? ({ [name]: active } as MovementInput) : null
 }
 
 function focusFirstPersonCanvas(canvas: HTMLCanvasElement) {
@@ -151,10 +169,10 @@ function focusFirstPersonCanvas(canvas: HTMLCanvasElement) {
 }
 
 const cameraOffset = new Vector3()
-const cameraEuler = new Euler(0, 0, 0, 'YXZ')
-const droneEuler = new Euler(0, 0, 0, 'YXZ')
-const droneForward = new Vector3()
-const droneRight = new Vector3()
+const armRotation = new Quaternion()
+// Align the shoulder arm with the lens instead of re-aiming the lens at the actor.
+const shoulderFromLens = new Quaternion().setFromEuler(new Euler(0.15, -0.15, 0, 'YXZ'))
+
 const droneDesiredVelocity = new Vector3()
 const standClearanceRaycaster = new Raycaster()
 const standClearanceUp = new Vector3(0, 1, 0)
@@ -181,7 +199,6 @@ const elevatorLocalEyePosition = new Vector3()
 const elevatorWorldControllerPosition = new Vector3()
 const elevatorColliderMaterial = new MeshBasicMaterial({ visible: false })
 const spawnWorldPosition = new Vector3()
-const spawnWorldEuler = new Euler(0, 0, 0, 'YXZ')
 const windowInteractionRaycaster = new Raycaster()
 setSurfaceRaycastLayers(windowInteractionRaycaster.layers)
 const hudBuildingLocalEyePosition = new Vector3()
@@ -224,6 +241,8 @@ type ElevatorColliderMesh = Mesh & {
 }
 
 type FirstPersonInteractableTarget =
+  | PropAction
+  | NonNullable<ReturnType<typeof wallPassage>>
   | {
       id: AnyNodeId
       type: 'door' | 'window'
@@ -342,9 +361,51 @@ function resolveFirstPersonHudLabels(worldPoint: Vector3) {
   return { floorLabel: null, zoneLabel: null }
 }
 
-function resolveHudInteract(target: FirstPersonInteractableTarget | null): WalkthroughInteract {
+function resolveHudInteract(
+  target: FirstPersonInteractableTarget | null,
+  rest?: ReturnType<typeof sitMotion> | null,
+  operate?: PropAction,
+): WalkthroughInteract {
   const text = (value: string) => translateLabel(getLocale(), value)
   if (!target) return null
+  if ('item' in target) {
+    const zh = getLocale() === 'zh-CN'
+    const press = zh ? '按一下' : 'Press'
+    if (target.type === 'drop' && target.support)
+      return { verb: zh ? '放到' : 'Place on', label: target.support }
+    if (target.type === 'closer')
+      return { verb: zh ? '请再靠近一点' : 'Move closer', label: '', hint: true }
+    if (target.type === 'stand' && rest?.lying) return { verb: zh ? '坐起' : 'Sit up', label: '' }
+    const verb = {
+      press,
+      switch: target.type === 'switch' && target.on ? 'Turn off' : 'Turn on',
+      seat: 'Sit down',
+      stand: 'Stand up',
+      pickup: 'Pick up',
+      drop: 'Put down',
+      replace: 'Return item',
+    }[target.type]
+    return {
+      verb: target.type === 'press' ? press : text(verb),
+      alternate:
+        target.type === 'stand' && rest?.action.seat.lounge
+          ? zh
+            ? '躺下'
+            : 'Lie down'
+          : target.type === 'press' && portable(target.item)
+            ? text('Pick up')
+            : undefined,
+      operate:
+        target.type === 'stand' && operate
+          ? operate.type === 'switch'
+            ? text(operate.on ? 'Turn off' : 'Turn on')
+            : press
+          : undefined,
+      label: target.type === 'stand' ? '' : target.item.name || target.item.asset.name,
+    }
+  }
+  if (target.type === 'wall')
+    return { verb: text(target.entering ? 'Enter house' : 'Leave house'), label: '' }
   if (target.type === 'elevator') {
     return {
       label: text(target.action === 'open-door' ? 'door button' : 'elevator button'),
@@ -665,19 +726,79 @@ const resolvePlacedSpawnNode = (
   return [...candidates].sort((a, b) => a.id.localeCompare(b.id))[0] ?? null
 }
 
+export function currentWalkthroughView() {
+  const source = currentViewportSource()
+  return source ? cameraView(source.camera) : null
+}
+
+export function finishPhoneWalkthrough(pose: WalkthroughPose) {
+  const source = currentViewportSource()
+  if (source?.controls) resumeOrbit(source.controls, pose)
+}
+
 export const FirstPersonControls = () => {
-  const { camera, gl } = useThree()
+  const { camera, gl, size, get, setEvents } = useThree()
+  // Walk input uses DOM listeners and its own probes. Suspend scene picking for
+  // the entire session, including cursor pauses and switches between views.
+  useLayoutEffect(() => {
+    const { events } = get()
+    const enabled = events.enabled
+    events.handlers?.onPointerLeave?.(new PointerEvent('pointerleave'))
+    setEvents({ enabled: false })
+    const viewer = useViewer.getState()
+    viewer.setHoveredId(null)
+    viewer.outliner.hoveredObjects.length = 0
+    viewer.outliner.selectedObjects.length = 0
+    return () => setEvents({ enabled })
+  }, [get, setEvents])
   const selectedLevelId = useViewer((state) => state.selection.levelId)
   const placedSpawnNode = useScene((state) => resolvePlacedSpawnNode(state.nodes, selectedLevelId))
   const isDroneMode = useEditor((state) => state.firstPersonMovementMode === 'drone')
   const controllerRef = useRef<BVHEcctrlApi | null>(null)
+  const { index, follow, seated, entryView } = useWalker()
+  const capture = useEditor((s) => s.isCaptureMode)
+  const suspended = useViewer((s) => s.walkthroughSuspended)
+  const take = useWalkTake((s) => s.phase)
+  const exporting = take === 'exporting'
+  const reviewing = exporting || take === 'review'
+  useEffect(() => bindTakeSurface(camera, gl.domElement), [camera, gl])
+  // Pose openings before the door/window systems and read pixels after the viewer draw.
+  useFrame(prepareTakeFrame, -2)
+  useFrame(() => applyTakeFrame(camera), 9)
+  useFrame(finishTakeFrame, 101)
+  const view = isDroneMode ? 'drone' : follow && !capture ? 'follow' : 'eye'
+  const showActor = view === 'follow'
+  const body = cast[index]!
+  const props = useMemo(propSession, [])
+  const seat = useRef<ReturnType<typeof sitMotion> | null>(null)
+  const [rising, setRising] = useState(false)
+  const sitting = (seated || rising) && !capture
+  useLayoutEffect(() => () => props.reset(), [props])
+  const standingDrop = capture ? 0 : 1.8 - body.height
+  const standingCapsule = useMemo<typeof STAND_CAPSULE>(
+    () => [STAND_CAPSULE[0], STAND_CAPSULE[1] - standingDrop, 4, 8],
+    [standingDrop],
+  )
   const movementInputRef = useRef<MovementInput>({ ...inactiveMovementInput })
   const hadPointerLockRef = useRef(false)
-  const yawRef = useRef(0)
-  const pitchRef = useRef(0)
+  const pointerCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const look = useMemo(walkLook, [])
+  const mouse = useMemo(gimbal, [])
+  const wheel = useMemo(wheelLift, [])
+  const shoulderArm = useMemo(followCameraArm, [])
+  const entry = useRef<ReturnType<typeof walkEntry> | null>(null)
+  const needsPlacement = useRef(false)
+  const changedSeat = useRef(false)
+  const portrait = viewAspect(camera) < 0.8
+  const armScale =
+    body.scale *
+    ('getEffectiveFOV' in camera
+      ? Math.max(1, 0.48 / Math.tan((camera.getEffectiveFOV() * Math.PI) / 360))
+      : 1)
   const interactableTargetRef = useRef<FirstPersonInteractableTarget | null>(null)
   const hudLabelFrameRef = useRef(HUD_LABEL_SAMPLE_FRAMES - 1)
   const crouchKeyRef = useRef(false)
+  const pendingJump = useRef(false)
   const droneAscendKeyRef = useRef(false)
   const droneSlowKeyRef = useRef(false)
   const droneDescendKeyRef = useRef(false)
@@ -685,6 +806,34 @@ export const FirstPersonControls = () => {
   const suspendRef = useRef(false)
   const eyeOffsetRef = useRef(CAMERA_EYE_OFFSET)
   const [crouched, setCrouched] = useState(false)
+  const capsule = crouched ? CROUCH_CAPSULE : standingCapsule
+  const floatHeight = crouched ? CROUCH_FLOAT_HEIGHT : STAND_FLOAT_HEIGHT
+  const centerHeight = stanceHeight(capsule, floatHeight)
+  const previousHeight = useRef(centerHeight)
+  useLayoutEffect(() => {
+    const shift = centerHeight - previousHeight.current
+    previousHeight.current = centerHeight
+    const controller = controllerRef.current
+    if (!shift || !controller?.group || !controller.grounded) return
+    // Resize about the feet in the same commit as the model, before the next physics step.
+    controller.group.position.y += shift
+    eyeOffsetRef.current -= shift
+  }, [centerHeight])
+  const [hasWalker, setHasWalker] = useState(!isDroneMode)
+  useEffect(() => {
+    if (!isDroneMode) setHasWalker(true)
+  }, [isDroneMode])
+  useEffect(() => {
+    if (capture) setCrouched(false)
+  }, [capture])
+  // A remount while entering the viewer must not clear the phone's starting view.
+  useEffect(
+    () => () => {
+      if (!useEditor.getState().isFirstPersonMode)
+        useWalker.setState({ seated: false, follow: false, entryView: null, controlsHidden: false })
+    },
+    [],
+  )
   const captureShutterHold = useEditor((state) => state.captureShutterHold)
   const [isElevatorRideLocked, setIsElevatorRideLocked] = useState(false)
   const ridingElevatorRef = useRef<{
@@ -697,40 +846,19 @@ export const FirstPersonControls = () => {
   const elevatorColliderMeshesRef = useRef<ElevatorColliderMesh[]>([])
   const [world, setWorld] = useState<FirstPersonColliderWorld | null>(null)
   const [elevatorColliderMeshes, setElevatorColliderMeshes] = useState<ElevatorColliderMesh[]>([])
-  const [controllerStart, setControllerStart] = useState<{
-    position: [number, number, number]
-    yaw: number
-  } | null>(null)
+  const [controllerStart, setControllerStart] = useState<[number, number, number] | null>(null)
 
-  useEffect(() => {
-    const previousCameraMode = useViewer.getState().cameraMode
-    if (previousCameraMode === 'orthographic') {
-      useViewer.getState().setCameraMode('perspective')
-    }
-    return () => {
-      if (previousCameraMode === 'orthographic') {
-        useViewer.getState().setCameraMode('orthographic')
-      }
-    }
-  }, [])
+  useLayoutEffect(() => {
+    if (entryView) applyCameraView(camera, entryView)
+  }, [camera, entryView])
 
-  // While a snapshot is being framed the capture rig owns the fov (the user is
-  // driving it from the overlay's slider), so walkthrough neither applies its
-  // own nor restores one underneath it. Read imperatively: this must not re-run
-  // — and therefore restore — when capture mode toggles mid-walkthrough.
-  useEffect(() => {
-    const perspectiveCamera = camera as PerspectiveCamera
-    if (!perspectiveCamera.isPerspectiveCamera) return
-    if (useEditor.getState().isCaptureMode) return
-    const previousFov = perspectiveCamera.fov
-    perspectiveCamera.fov = WALKTHROUGH_FOV
-    perspectiveCamera.updateProjectionMatrix()
-    return () => {
-      if (useEditor.getState().isCaptureMode) return
-      perspectiveCamera.fov = previousFov
-      perspectiveCamera.updateProjectionMatrix()
-    }
-  }, [camera])
+  // Fullscreen can finish resizing after the phone has mounted its camera.
+  // Keep the world height of the shot without reapplying the starting pose.
+  useLayoutEffect(() => {
+    if (entryView?.projection !== 'orthographic' || !('top' in camera) || !size.height) return
+    camera.zoom = size.height / entryView.height
+    camera.updateProjectionMatrix()
+  }, [camera, entryView, size.height])
 
   useEffect(() => {
     useFirstPersonHud.getState().reset()
@@ -750,9 +878,9 @@ export const FirstPersonControls = () => {
   }, [])
 
   const rebuildColliderWorld = useCallback(() => {
-    replaceColliderWorld(buildFirstPersonColliderWorldFromRegistry())
+    replaceColliderWorld(buildFirstPersonColliderWorldFromRegistry(props.held?.id))
     replaceElevatorColliderMeshes(buildElevatorColliderMeshes())
-  }, [replaceColliderWorld, replaceElevatorColliderMeshes])
+  }, [replaceColliderWorld, replaceElevatorColliderMeshes, props])
 
   const setElevatorRideLocked = useCallback((locked: boolean) => {
     if (rideLockedRef.current === locked) return
@@ -760,12 +888,16 @@ export const FirstPersonControls = () => {
     setIsElevatorRideLocked(locked)
   }, [])
 
-  const setControllerApi = useCallback((api: BVHEcctrlApi | null) => {
-    controllerRef.current = api
-    if (api) {
-      api.setMovement(movementInputRef.current)
-    }
-  }, [])
+  const setControllerApi = useCallback(
+    (api: BVHEcctrlApi | null) => {
+      controllerRef.current = api
+      if (api) {
+        api.setMovement(movementInputRef.current)
+        if (api.model) api.model.rotation.y = look.yaw + Math.PI
+      }
+    },
+    [look],
+  )
 
   const resolveInteractableDoorId = useCallback((): AnyNodeId | null => {
     const nodes = useScene.getState().nodes
@@ -945,6 +1077,75 @@ export const FirstPersonControls = () => {
       return closestTarget
     }, [camera])
 
+  const spaces = useMemo(() => navigationSpaces(() => useEditor.getState().spaces), [])
+  const proximityCheck = useRef(0)
+  const aim = useMemo(() => {
+    const ray = new Raycaster()
+    ray.layers.enableAll()
+    return ray
+  }, [])
+  const seatedTarget = useRef<PropAction | undefined>(undefined)
+  const findSeatedTarget = useCallback(() => {
+    const rest = seat.current
+    const position = controllerRef.current?.group?.position
+    if (!world || !rest || !position || rest.lying || rest.recline > 0 || rest.progress !== 1)
+      return
+    return nearbyAction(
+      world.meshes,
+      position,
+      position.y - centerHeight + 9.81 / 1200,
+      rest.facing - Math.PI,
+      undefined,
+      body.scale,
+      aim,
+      true,
+    )
+  }, [world, centerHeight, body.scale, aim])
+  const findProp = useCallback((): PropAction | undefined => {
+    const controller = controllerRef.current
+    if (!controller?.group || !world || capture || rideLockedRef.current) return
+    if (props.gesture) return
+    if (seat.current)
+      return seated &&
+        seat.current.progress === 1 &&
+        seat.current.recline === (seat.current.lying ? 1 : 0)
+        ? { ...seat.current.action, type: 'stand' }
+        : undefined
+    if (!controller.grounded || crouched || crouchKeyRef.current || pendingJump.current) return
+    const center = controller.group.position
+    return nearbyAction(
+      world.meshes,
+      center,
+      center.y - centerHeight + 9.81 / 1200,
+      look.yaw,
+      props.held,
+      body.scale,
+      aim,
+    )
+  }, [capture, centerHeight, crouched, look, props, seated, world, body.scale, aim])
+  const findPassage = useCallback(() => {
+    const controller = controllerRef.current
+    if (
+      !controller?.group ||
+      !controller.grounded ||
+      !showActor ||
+      !world ||
+      sitting ||
+      props.gesture ||
+      crouched ||
+      rideLockedRef.current ||
+      useWalker.getState().controlsHidden
+    )
+      return
+    return wallPassage(
+      Object.values(spaces()),
+      world.meshes,
+      controller.group.position,
+      look.yaw,
+      centerHeight,
+      body.height,
+    )
+  }, [spaces, world, look, showActor, sitting, crouched, centerHeight, body.height, props])
   const resolveInteractableTarget = useCallback((): FirstPersonInteractableTarget | null => {
     const elevatorTarget = resolveInteractableElevatorTarget()
     if (elevatorTarget) return elevatorTarget
@@ -958,76 +1159,156 @@ export const FirstPersonControls = () => {
     return null
   }, [resolveInteractableDoorId, resolveInteractableElevatorTarget, resolveInteractableWindowId])
 
-  const toggleInteractableTarget = useCallback(() => {
-    // Drone is a camera, not an avatar: the click that re-acquires pointer lock
-    // must not swing a door open under the shot being framed. (In capture
-    // mode's walk camera the CLICK path is gated at handleMouseDown — there a
-    // locked-pointer click is the shutter — but E/R still open doors, so the
-    // photographer can stage the shot.)
-    if (isDroneMode) return
+  const toggleInteractableTarget = useCallback(
+    (command: 'use' | 'alternate' | 'operate' = 'use') => {
+      // Drone is a camera, not an avatar: the click that re-acquires pointer lock
+      // must not swing a door open under the shot being framed. (In capture
+      // mode's walk camera the CLICK path is gated on pointer release — there a
+      // locked-pointer click is the shutter — but E/R still open doors, so the
+      // photographer can stage the shot.)
+      if (isDroneMode || ['review', 'exporting'].includes(useWalkTake.getState().phase)) return
+      if (props.gesture || ((seat.current || props.held) && !interactableTargetRef.current)) return
+      const target = interactableTargetRef.current ?? resolveInteractableTarget()
+      if (!target || (command !== 'use' && !('item' in target))) return
+      if ('item' in target) {
+        let fresh = findProp()
+        const controller = controllerRef.current
+        if (!controller?.group || fresh?.id !== target.id || fresh.type !== target.type) return
+        const rest = seat.current
+        if (command === 'operate') {
+          if (fresh.type !== 'stand') return
+          const next = findSeatedTarget()
+          if (
+            !next ||
+            next.id !== seatedTarget.current?.id ||
+            (next.type !== 'press' && next.type !== 'switch')
+          )
+            return
+          fresh = next
+        }
+        if (command === 'alternate' && fresh.type === 'press' && portable(fresh.item))
+          fresh = { ...fresh, type: 'pickup' }
+        else if (
+          command === 'alternate' &&
+          !(fresh.type === 'stand' && rest?.action.seat.lounge && !rest.lying)
+        )
+          return
+        if (fresh.type === 'closer') return
+        if (fresh.type === 'stand' && rest && (rest.lying || command === 'alternate')) {
+          rest.lying = !rest.lying
+        } else if (fresh.type === 'seat' || fresh.type === 'stand') {
+          sendPad({ type: 'stop' })
+          controller.resetLinVel()
+          changedSeat.current = true
+          if (fresh.type === 'seat') {
+            const start = controller.group.position
+            seat.current = sitMotion(
+              fresh,
+              start,
+              controller.model?.rotation.y ?? look.yaw + Math.PI,
+              start.y - centerHeight + 9.81 / 1200,
+              body.scale,
+            )
+          } else setRising(true)
+          useWalker.setState({ seated: fresh.type === 'seat' })
+        } else if (fresh.type === 'replace') {
+          props.use(fresh)
+          rebuildColliderWorld()
+        } else {
+          sendPad({ type: 'stop' })
+          controller.resetLinVel()
+          props.start(fresh)
+        }
+        interactableTargetRef.current = null
+        useFirstPersonHud.getState().setHud({ interact: null })
+        proximityCheck.current = 0
+        return
+      }
+      if (target.type === 'wall') {
+        const passage = findPassage()
+        const controller = controllerRef.current
+        if (!controller?.group || passage?.id !== target.id || passage.entering !== target.entering)
+          return
+        controller.group.position.copy(passage.end)
+        controller.resetLinVel()
+        entry.current = null
+        interactableTargetRef.current = null
+        useFirstPersonHud.getState().setHud({ interact: null })
+        return
+      }
 
-    const target = interactableTargetRef.current ?? resolveInteractableTarget()
-    if (!target) return
-
-    if (target.type === 'elevator') {
-      if (target.buttonKind === 'cab') {
-        const state = useInteractive.getState().elevators[target.id]
-        if (state) {
-          ridingElevatorRef.current = {
-            elevatorId: target.id,
-            localControllerY: null,
-            previousCarY: state.carY,
+      if (target.type === 'elevator') {
+        if (target.buttonKind === 'cab') {
+          const state = useInteractive.getState().elevators[target.id]
+          if (state) {
+            ridingElevatorRef.current = {
+              elevatorId: target.id,
+              localControllerY: null,
+              previousCarY: state.carY,
+            }
           }
         }
-      }
-      if (target.action === 'open-door') {
-        openElevatorDoor(target.id)
-        return
-      }
-      if (target.levelId) {
-        const targetElevatorId =
-          target.buttonKind === 'landing'
-            ? resolveElevatorDispatchTarget({
-                elevators: useInteractive.getState().elevators,
-                levelId: target.levelId,
-                nodes: useScene.getState().nodes,
-                requestedElevatorId: target.id,
-              })
-            : target.id
-        requestElevatorLevel(targetElevatorId, target.levelId)
-      }
-      return
-    }
-
-    if (target.type === 'window') {
-      const node = useScene.getState().nodes[target.id]
-      if (
-        node?.type !== 'window' ||
-        node.openingKind === 'opening' ||
-        !isOperableWindowType(node.windowType)
-      ) {
+        if (target.action === 'open-door') {
+          openElevatorDoor(target.id)
+          return
+        }
+        if (target.levelId) {
+          const targetElevatorId =
+            target.buttonKind === 'landing'
+              ? resolveElevatorDispatchTarget({
+                  elevators: useInteractive.getState().elevators,
+                  levelId: target.levelId,
+                  nodes: useScene.getState().nodes,
+                  requestedElevatorId: target.id,
+                })
+              : target.id
+          requestElevatorLevel(targetElevatorId, target.levelId)
+        }
         return
       }
 
-      toggleWindowOpenState(target.id, { persist: false })
-      return
-    }
+      if (target.type === 'window') {
+        const node = useScene.getState().nodes[target.id]
+        if (
+          node?.type !== 'window' ||
+          node.openingKind === 'opening' ||
+          !isOperableWindowType(node.windowType)
+        ) {
+          return
+        }
 
-    const doorId = target.id
+        toggleWindowOpenState(target.id, { persist: false })
+        return
+      }
 
-    const node = useScene.getState().nodes[doorId]
-    if (node?.type !== 'door' || node.openingKind === 'opening') return
+      const doorId = target.id
 
-    toggleDoorOpenState(doorId, { persist: false })
-  }, [isDroneMode, resolveInteractableTarget])
+      const node = useScene.getState().nodes[doorId]
+      if (node?.type !== 'door' || node.openingKind === 'opening') return
+
+      toggleDoorOpenState(doorId, { persist: false })
+    },
+    [
+      isDroneMode,
+      resolveInteractableTarget,
+      findPassage,
+      findProp,
+      findSeatedTarget,
+      props,
+      body.scale,
+      centerHeight,
+      look,
+      rebuildColliderWorld,
+    ],
+  )
 
   const closeInteractableTarget = useCallback(() => {
-    if (isDroneMode) return
+    if (isDroneMode || ['review', 'exporting'].includes(useWalkTake.getState().phase)) return
 
     const target = interactableTargetRef.current ?? resolveInteractableTarget()
     if (!target) return
 
-    if (target.type === 'elevator') return
+    if ('item' in target || target.type === 'elevator' || target.type === 'wall') return
 
     if (target.type === 'window') {
       const node = useScene.getState().nodes[target.id]
@@ -1049,40 +1330,19 @@ export const FirstPersonControls = () => {
     closeDoorOpenState(target.id, { persist: false })
   }, [isDroneMode, resolveInteractableTarget])
 
-  const placedSpawn = useMemo<FirstPersonSpawn | null>(() => {
-    if (!(placedSpawnNode && placedSpawnNode.type === 'spawn')) return null
-
-    const spawnObject = sceneRegistry.nodes.get(placedSpawnNode.id)
-    if (spawnObject) {
-      spawnObject.updateWorldMatrix(true, false)
-      spawnObject.getWorldPosition(spawnWorldPosition)
-      spawnWorldEuler.setFromRotationMatrix(spawnObject.matrixWorld, 'YXZ')
-
-      return {
-        position: [
-          spawnWorldPosition.x,
-          spawnWorldPosition.y + FIRST_PERSON_SPAWN_EYE_HEIGHT,
-          spawnWorldPosition.z,
-        ],
-        yaw: spawnWorldEuler.y,
-      }
-    }
-
-    return {
-      position: [
-        placedSpawnNode.position[0],
-        placedSpawnNode.position[1] + FIRST_PERSON_SPAWN_EYE_HEIGHT,
-        placedSpawnNode.position[2],
-      ],
-      yaw: placedSpawnNode.rotation,
-    }
-  }, [placedSpawnNode])
+  const placedSpawn = useMemo(() => {
+    if (!placedSpawnNode) return null
+    const object = sceneRegistry.nodes.get(placedSpawnNode.id)
+    const floor = object
+      ? object.getWorldPosition(spawnWorldPosition)
+      : spawnWorldPosition.fromArray(placedSpawnNode.position)
+    return [floor.x, floor.y + centerHeight, floor.z]
+  }, [placedSpawnNode, centerHeight])
 
   useEffect(() => {
-    // Drone has no gravity, no floor and no collision, so the BVH collider world
-    // (a full-scene traversal, rebuilt on every door/window animation) is pure
-    // cost there. Switching modes disposes it and rebuilds on the way back.
-    if (!isDroneMode) rebuildColliderWorld()
+    // A drone-only session needs no BVH. Once walking, keep the controller
+    // mounted so a flight detour preserves the actor and recorded bone references.
+    if (hasWalker) rebuildColliderWorld()
 
     return () => {
       worldRef.current?.dispose()
@@ -1092,53 +1352,68 @@ export const FirstPersonControls = () => {
       setElevatorColliderMeshes([])
       setWorld(null)
     }
-  }, [isDroneMode, rebuildColliderWorld])
+  }, [hasWalker, rebuildColliderWorld])
 
   useEffect(() => {
-    if (isDroneMode) return
+    if (!hasWalker) return
     emitter.on('door:animation-completed', rebuildColliderWorld)
     emitter.on('window:animation-completed', rebuildColliderWorld)
     return () => {
       emitter.off('door:animation-completed', rebuildColliderWorld)
       emitter.off('window:animation-completed', rebuildColliderWorld)
     }
-  }, [isDroneMode, rebuildColliderWorld])
+  }, [hasWalker, rebuildColliderWorld])
 
-  // A walk session started before a drone detour would otherwise resume at its
-  // original spawn; drop it so the next walk re-derives one.
-  useEffect(() => {
-    if (isDroneMode) setControllerStart(null)
-  }, [isDroneMode])
-
-  // Drone picks up wherever the camera currently is — orbit pose or walk eye.
-  useEffect(() => {
-    if (!isDroneMode) return
-    droneEuler.setFromQuaternion(camera.quaternion)
-    yawRef.current = droneEuler.y
-    pitchRef.current = droneEuler.x
-    droneVelocityRef.current.set(0, 0, 0)
-
-    // Interaction prompts belong to walk; drop whatever its frame left behind.
-    if (useViewer.getState().hoveredId === interactableTargetRef.current?.id) {
-      useViewer.getState().setHoveredId(null)
+  useLayoutEffect(() => {
+    mouse.clear()
+    wheel.clear()
+    if (!capture) {
+      const actor = controllerRef.current?.group?.position
+      const level = selectedLevelId && sceneRegistry.nodes.get(selectedLevelId)
+      const floor = level ? level.getWorldPosition(new Vector3()).y : 0
+      frameWalkthrough(camera, view, floor, actor, useWalker.getState().orbitTarget)
+      useWalker.setState({ orbitTarget: undefined })
+      suspendRef.current = false
+      useViewer.getState().setWalkthroughSuspended(false)
     }
+    look.fromCamera(camera)
+    droneVelocityRef.current.set(0, 0, 0)
+    controllerRef.current?.resetLinVel()
+    if (view === 'drone' || capture) {
+      seat.current = null
+      seatedTarget.current = undefined
+      props.cancel()
+      useWalker.setState({ seated: false })
+      setRising(false)
+      if (props.held) {
+        props.use({ ...props.held, type: 'replace' })
+        rebuildColliderWorld()
+      }
+    }
+    proximityCheck.current = 0
+    needsPlacement.current =
+      view !== 'drone' && !seat.current && (capture || !controllerRef.current?.group)
+    entry.current = capture && needsPlacement.current ? walkEntry(camera.position) : null
+    changedSeat.current = false
     interactableTargetRef.current = null
     useFirstPersonHud.getState().reset()
-  }, [camera, isDroneMode])
+  }, [camera, look, mouse, wheel, view, capture, props, rebuildColliderWorld, selectedLevelId])
 
-  useEffect(() => {
-    if (!world) return
-    if (controllerStart) return
-
-    const spawn = placedSpawn ?? deriveFirstPersonSpawn(camera, world)
-    const [x, y, z] = spawn.position
-    yawRef.current = spawn.yaw
-    pitchRef.current = 0
-    setControllerStart({
-      position: [x, y - CONTROLLER_CENTER_FROM_EYE, z],
-      yaw: spawn.yaw,
-    })
-  }, [camera, controllerStart, placedSpawn, world])
+  useLayoutEffect(() => {
+    if (!world || !needsPlacement.current || view === 'drone') return
+    needsPlacement.current = false
+    const offset = CAMERA_EYE_OFFSET - standingDrop / 2
+    const start = walkStart(camera, world, centerHeight, offset, null)
+    if (!capture) {
+      camera.position.copy(start)
+      camera.position.y += offset
+      camera.updateMatrixWorld(true)
+    }
+    const controller = controllerRef.current
+    if (controller?.group) controller.group.position.copy(start)
+    if (controller?.model) controller.model.rotation.y = look.yaw + Math.PI
+    setControllerStart(start.toArray())
+  }, [camera, world, view, look, capture, centerHeight, standingDrop])
 
   useEffect(() => {
     const canvas = gl.domElement
@@ -1148,15 +1423,8 @@ export const FirstPersonControls = () => {
     return () => window.cancelAnimationFrame(frame)
   }, [gl])
 
-  // The pointer-lock effect below must be mount-stable. Its cleanup exits
-  // pointer lock, and `toggleInteractableTarget` is recreated whenever the
-  // camera object changes — which happens right after entry when the
-  // persisted orthographic mode swaps to perspective. If the async lock
-  // grant lands before that re-run, the cleanup's exitPointerLock fires an
-  // unlock the handler reads as "user left walkthrough", instantly
-  // cancelling a fresh entry (and arming the browser's ~1.25s re-lock
-  // cooldown, so the next presses fail too). Route the callback through a
-  // ref so the effect deps stay `[gl]`.
+  // Cleanup releases pointer lock, so changes to the active camera must
+  // not reinstall the listeners and inadvertently end the session.
   const toggleInteractableTargetRef = useRef(toggleInteractableTarget)
   useEffect(() => {
     toggleInteractableTargetRef.current = toggleInteractableTarget
@@ -1164,6 +1432,65 @@ export const FirstPersonControls = () => {
 
   useEffect(() => {
     const canvas = gl.domElement
+    if (!capture) {
+      let drag: { id: number; x: number; y: number; moved: boolean } | null = null
+      const cancel = () => {
+        const active = drag
+        drag = null
+        if (active && canvas.hasPointerCapture(active.id)) canvas.releasePointerCapture(active.id)
+      }
+      const down = (event: PointerEvent) => {
+        if (event.pointerType === 'touch' || event.button !== 0 || drag) return
+        focusFirstPersonCanvas(canvas)
+        if (suspendRef.current) {
+          suspendRef.current = false
+          useViewer.getState().setWalkthroughSuspended(false)
+          return
+        }
+        canvas.setPointerCapture(event.pointerId)
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+      }
+      const move = (event: PointerEvent) => {
+        if (!drag || drag.id !== event.pointerId) return
+        if (!(event.buttons & 1) || suspendRef.current) return cancel()
+        const dx = event.clientX - drag.x
+        const dy = event.clientY - drag.y
+        if (!drag.moved && Math.hypot(dx, dy) < 4) return
+        drag.moved = true
+        drag.x = event.clientX
+        drag.y = event.clientY
+        const scale =
+          LOOK_SENSITIVITY * (isDroneMode && droneSlowKeyRef.current ? DRONE_SLOW_MULTIPLIER : 1)
+        mouse.push(dx * scale, dy * scale)
+      }
+      const up = (event: PointerEvent) => {
+        if (!drag || drag.id !== event.pointerId) return
+        const click = !drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4
+        cancel()
+        if (click && !suspendRef.current && interactableTargetRef.current?.type !== 'wall')
+          toggleInteractableTargetRef.current()
+      }
+      const lost = (event: PointerEvent) => {
+        if (drag?.id === event.pointerId) cancel()
+      }
+      canvas.addEventListener('pointerdown', down)
+      canvas.addEventListener('pointermove', move)
+      canvas.addEventListener('pointerup', up)
+      canvas.addEventListener('pointercancel', lost)
+      canvas.addEventListener('lostpointercapture', lost)
+      window.addEventListener('blur', cancel)
+      return () => {
+        cancel()
+        canvas.removeEventListener('pointerdown', down)
+        canvas.removeEventListener('pointermove', move)
+        canvas.removeEventListener('pointerup', up)
+        canvas.removeEventListener('pointercancel', lost)
+        canvas.removeEventListener('lostpointercapture', lost)
+        window.removeEventListener('blur', cancel)
+        useViewer.getState().setWalkthroughSuspended(false)
+      }
+    }
+    pointerCanvasRef.current = canvas
     const handleMouseMove = (e: MouseEvent) => {
       if (document.pointerLockElement !== canvas) return
       // Shutter hold: the shot is rendering — a mouse twitch must not pan it.
@@ -1174,11 +1501,7 @@ export const FirstPersonControls = () => {
         (useEditor.getState().firstPersonMovementMode === 'drone' && droneSlowKeyRef.current
           ? DRONE_SLOW_MULTIPLIER
           : 1)
-      yawRef.current -= e.movementX * lookSensitivity
-      pitchRef.current = Math.max(
-        -(Math.PI / 2 - 0.05),
-        Math.min(Math.PI / 2 - 0.05, pitchRef.current - e.movementY * lookSensitivity),
-      )
+      mouse.push(e.movementX * lookSensitivity, e.movementY * lookSensitivity)
     }
 
     const handleClick = (event: MouseEvent) => {
@@ -1188,19 +1511,6 @@ export const FirstPersonControls = () => {
       if (document.pointerLockElement !== canvas) {
         canvas.requestPointerLock?.()
       }
-    }
-
-    const handleMouseDown = (event: MouseEvent) => {
-      if (document.pointerLockElement !== canvas) return
-      if (event.button !== 0) return
-
-      // Capture mode: the locked-pointer click is the SHUTTER (the snapshot
-      // overlay's window-capture listener already fired); doors stay on E/R.
-      if (useEditor.getState().isCaptureMode) return
-
-      event.preventDefault()
-      event.stopPropagation()
-      toggleInteractableTargetRef.current()
     }
 
     const handlePointerLockChange = () => {
@@ -1237,50 +1547,186 @@ export const FirstPersonControls = () => {
     handlePointerLockChange()
     document.addEventListener('mousemove', handleMouseMove)
     document.addEventListener('click', handleClick)
-    document.addEventListener('mousedown', handleMouseDown, true)
     document.addEventListener('pointerlockchange', handlePointerLockChange)
 
     return () => {
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('click', handleClick)
-      document.removeEventListener('mousedown', handleMouseDown, true)
       document.removeEventListener('pointerlockchange', handlePointerLockChange)
       useViewer.getState().setWalkthroughSuspended(false)
-      if (document.pointerLockElement === canvas) {
-        document.exitPointerLock()
-      }
+      // Effect replay can immediately reattach to the same locked canvas.
+      pointerCanvasRef.current = null
+      queueMicrotask(() => {
+        if (pointerCanvasRef.current !== canvas && document.pointerLockElement === canvas) {
+          document.exitPointerLock()
+        }
+      })
     }
-  }, [gl])
+  }, [gl, mouse, capture, isDroneMode, view])
+
+  const hasStandingClearance = useCallback((position: Vector3) => {
+    standClearanceRaycaster.set(position, standClearanceUp)
+    standClearanceRaycaster.far = STAND_CLEARANCE
+    const meshes: Mesh[] = []
+    if (worldRef.current) meshes.push(...worldRef.current.meshes)
+    for (const mesh of elevatorColliderMeshesRef.current) {
+      if (mesh.visible) meshes.push(mesh)
+    }
+    return standClearanceRaycaster.intersectObjects(meshes, false).length === 0
+  }, [])
 
   useEffect(() => {
     const canvas = gl.domElement
 
+    const held = new Set<string>()
+
+    const resetInput = () => {
+      mouse.clear()
+      wheel.clear()
+      held.clear()
+      pendingJump.current = false
+      Object.assign(movementInputRef.current, inactiveMovementInput)
+      controllerRef.current?.setMovement(inactiveMovementInput)
+      droneVelocityRef.current.set(0, 0, 0)
+      crouchKeyRef.current = false
+      droneAscendKeyRef.current = false
+      droneDescendKeyRef.current = false
+      droneSlowKeyRef.current = false
+    }
     const applyMovementKey = (event: KeyboardEvent, active: boolean) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
-        return false
-      }
-
-      const movement = getMovementInputForKey(event.code, active)
-      if (!movement) return false
-
+      const name = movementKeys[event.code]
+      if (!name) return false
       event.preventDefault()
-      Object.assign(movementInputRef.current, movement)
-      controllerRef.current?.setMovement(movement)
+      event.stopPropagation()
+      if (name === 'jump' && !isDroneMode) {
+        if (active && !event.repeat) pendingJump.current = true
+        return true
+      }
+      if (active) held.add(event.code)
+      else held.delete(event.code)
+      const down = active || [...held].some((code) => movementKeys[code] === name)
+      movementInputRef.current[name] = down
+      controllerRef.current?.setMovement({ [name]: down })
       return true
     }
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const handledMovement = applyMovementKey(event, true)
-      if (handledMovement) return
+    const actorAction = (code: string) => {
+      const state = useWalker.getState()
+      if (code === 'KeyV') useWalker.setState({ follow: !state.follow })
+      if (code === 'KeyH' && !seat.current && !props.gesture && !props.held) {
+        const next = (state.index + 1) % cast.length
+        const pos = controllerRef.current?.group?.position
+        if (pos && cast[next]!.height > cast[state.index]!.height && !hasStandingClearance(pos))
+          return
+        useWalker.setState({ index: next })
+      }
+      if (code === 'KeyF') {
+        if (useFirstPersonHud.getState().interact?.alternate)
+          toggleInteractableTargetRef.current('alternate')
+        else if (['seat', 'stand'].includes(interactableTargetRef.current?.type ?? ''))
+          toggleInteractableTargetRef.current()
+      }
+      if (code === 'KeyG') toggleInteractableTargetRef.current('operate')
+    }
 
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+    let expiry: ReturnType<typeof setTimeout> | undefined
+    const detach = bindPad((input) => {
+      if (input.type === 'controls') {
+        useWalker.setState({ controlsHidden: input.hidden })
         return
       }
+      if (input.type === 'stop') {
+        clearTimeout(expiry)
+        resetInput()
+        return
+      }
+      if (
+        (suspendRef.current && !['view', 'use', 'alternate', 'operate'].includes(input.type)) ||
+        useEditor.getState().isCaptureMode ||
+        ['review', 'exporting'].includes(useWalkTake.getState().phase)
+      )
+        return
+      if (input.type === 'view') {
+        const flying = input.mode === 'drone'
+        if (flying !== isDroneMode) {
+          resetInput()
+          useEditor.getState().setFirstPersonMovementMode(flying ? 'drone' : 'walk')
+        }
+        useWalker.setState({ follow: input.mode === 'follow' })
+        return
+      }
+      if (input.type === 'look') {
+        look.turn(input.x, input.y)
+      } else if (input.type === 'move') {
+        if (!isDroneMode && (seat.current || props.gesture)) return
+        const update = { joystick: { x: input.x, y: input.y }, run: input.boost }
+        Object.assign(movementInputRef.current, update)
+        controllerRef.current?.setMovement(update)
+        crouchKeyRef.current = !isDroneMode && input.crouch
+        droneAscendKeyRef.current = input.lift > 0
+        droneDescendKeyRef.current = input.lift < 0
+        clearTimeout(expiry)
+        // While a finger is down the phone repeats its state every 160 ms.
+        if (input.x || input.y || input.lift || input.crouch || input.boost)
+          expiry = setTimeout(resetInput, 600)
+      } else if (!isDroneMode) {
+        if (input.type === 'jump' && !seat.current && !props.gesture) pendingJump.current = true
+        if (input.type === 'use') toggleInteractableTargetRef.current()
+        if (input.type === 'actor') actorAction('KeyH')
+        if (
+          input.type === 'sit' &&
+          ['seat', 'stand'].includes(interactableTargetRef.current?.type ?? '')
+        )
+          toggleInteractableTargetRef.current()
+        if (input.type === 'alternate' || input.type === 'operate')
+          toggleInteractableTargetRef.current(input.type)
+      }
+    })
 
-      if (event.code === 'ControlLeft' || event.code === 'ControlRight') {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input,textarea,select'))
+      )
+        return
+      if (event.metaKey || event.isComposing) return
+      if (event.code !== 'Escape' && ['review', 'exporting'].includes(useWalkTake.getState().phase))
+        return
+      if (!useEditor.getState().isCaptureMode && !event.ctrlKey && !event.altKey) {
+        const view = viewKeys[event.code as keyof typeof viewKeys]
+        if (view || event.code === 'KeyU') {
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.repeat) return
+          if (view) sendPad({ type: 'view', mode: view })
+          else useWalker.setState((s) => ({ controlsHidden: !s.controlsHidden }))
+          return
+        }
+      }
+      if (suspendRef.current && event.code !== 'KeyP' && event.code !== 'Escape') return
+      if (!isDroneMode && !useEditor.getState().isCaptureMode) {
+        if (['KeyV', 'KeyH', 'KeyF', 'KeyG'].includes(event.code)) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.repeat) return
+          actorAction(event.code)
+          return
+        }
+        if (
+          (seat.current || props.gesture) &&
+          (movementKeys[event.code] || event.code === 'KeyC' || event.code.startsWith('Control'))
+        ) {
+          event.preventDefault()
+          return
+        }
+      }
+      if (applyMovementKey(event, true)) return
+
+      if (event.code === 'ControlLeft' || event.code === 'ControlRight' || event.code === 'KeyC') {
         // While paused (P), crouch is frozen as-is — ⌃⇧⌘4 (clipboard
         // screenshot) must not toggle it under the user.
-        if (!suspendRef.current) crouchKeyRef.current = true
+        held.add(event.code)
+        crouchKeyRef.current = true
       } else if (event.code === 'KeyQ') {
         // Drone descend. Space (already bound to jump) and E are the matching ascend.
         event.preventDefault()
@@ -1318,12 +1764,29 @@ export const FirstPersonControls = () => {
       } else if (event.code === 'KeyE' || event.code === 'KeyR') {
         event.preventDefault()
         event.stopPropagation()
-        toggleInteractableTarget()
+        if (
+          !event.repeat &&
+          !(
+            event.code === 'KeyR' &&
+            interactableTargetRef.current &&
+            !['door', 'window', 'elevator'].includes(interactableTargetRef.current.type)
+          )
+        )
+          toggleInteractableTargetRef.current()
       } else if (event.code === 'KeyT') {
         event.preventDefault()
         event.stopPropagation()
         closeInteractableTarget()
       } else if (event.code === 'KeyP') {
+        if (event.repeat) return
+        resetInput()
+        if (!useEditor.getState().isCaptureMode) {
+          event.preventDefault()
+          event.stopPropagation()
+          suspendRef.current = !suspendRef.current
+          useViewer.getState().setWalkthroughSuspended(suspendRef.current)
+          return
+        }
         // P toggles a cursor pause (advertised in the HUD): frees the pointer
         // without leaving first person — e.g. for an OS screenshot, which
         // needs a movable cursor — and click or P resumes.
@@ -1341,8 +1804,10 @@ export const FirstPersonControls = () => {
     }
 
     const handleKeyUp = (event: KeyboardEvent) => {
-      if ((event.code === 'ControlLeft' || event.code === 'ControlRight') && !suspendRef.current) {
-        crouchKeyRef.current = false
+      if (event.code === 'ControlLeft' || event.code === 'ControlRight' || event.code === 'KeyC') {
+        held.delete(event.code)
+        crouchKeyRef.current =
+          held.has('KeyC') || held.has('ControlLeft') || held.has('ControlRight')
       }
       if (event.code === 'KeyQ' && !suspendRef.current) {
         droneDescendKeyRef.current = false
@@ -1356,24 +1821,40 @@ export const FirstPersonControls = () => {
       applyMovementKey(event, false)
     }
 
-    const handleBlur = () => {
-      if (!suspendRef.current) {
-        crouchKeyRef.current = false
-        droneAscendKeyRef.current = false
-        droneDescendKeyRef.current = false
-        droneSlowKeyRef.current = false
-      }
+    const handleWheel = (event: WheelEvent) => {
+      if (
+        !isDroneMode ||
+        suspendRef.current ||
+        event.metaKey ||
+        (document.pointerLockElement !== canvas && event.target !== canvas) ||
+        useEditor.getState().captureShutterHold ||
+        ['review', 'exporting'].includes(useWalkTake.getState().phase)
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      wheel.push(event.deltaY, event.deltaMode, event.altKey)
     }
-
+    const handleBlur = () => resetInput()
+    const release = () => {
+      if (document.pointerLockElement !== canvas) resetInput()
+    }
+    document.addEventListener('pointerlockchange', release)
+    document.addEventListener('wheel', handleWheel, { capture: true, passive: false })
     document.addEventListener('keydown', handleKeyDown, true)
     document.addEventListener('keyup', handleKeyUp, true)
     window.addEventListener('blur', handleBlur)
     return () => {
+      document.removeEventListener('wheel', handleWheel, true)
       document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('keyup', handleKeyUp, true)
       window.removeEventListener('blur', handleBlur)
+      detach()
+      clearTimeout(expiry)
+      document.removeEventListener('pointerlockchange', release)
+      resetInput()
     }
-  }, [closeInteractableTarget, gl, isDroneMode, toggleInteractableTarget])
+  }, [closeInteractableTarget, gl, isDroneMode, look, mouse, wheel, hasStandingClearance, props])
 
   const syncElevatorColliderMeshes = useCallback(() => {
     const nodes = useScene.getState().nodes
@@ -1448,9 +1929,46 @@ export const FirstPersonControls = () => {
     }
   }, [])
 
-  useFrame(() => {
+  useFrame((_, dt) => {
+    const resting = seat.current
+    const controller = controllerRef.current
+    // An input may arrive between frames before React commits the animation
+    // and pauses the capsule. Never advance (or discard) the seat until then.
+    if (resting && sitting && controller?.group && !reviewing && !isDroneMode) {
+      resting.step(dt, seated, controller.group, controller.model)
+      if (seated && !showActor && resting.progress < 0.85) {
+        const error = look.yaw - resting.facing - Math.PI
+        look.turn(Math.atan2(Math.sin(error), Math.cos(error)) * (1 - Math.exp(-9 * dt)), 0)
+        camera.quaternion.copy(look.rotation)
+      }
+      if (!seated && resting.progress === 0) {
+        seat.current = null
+        setRising(false)
+      }
+    }
+    if (!reviewing && !isDroneMode && props.gesture && controller?.group) {
+      if (props.step(dt)) rebuildColliderWorld()
+      const g = props.gesture
+      if (g && controller.model && !resting) {
+        const d = g.target.clone().sub(controller.group.position)
+        const yaw = Math.atan2(d.x, d.z) - controller.model.rotation.y
+        controller.model.rotation.y +=
+          Math.atan2(Math.sin(yaw), Math.cos(yaw)) * (1 - Math.exp(-dt * 14))
+      }
+    }
+    if (reviewing || suspendRef.current || captureShutterHold) {
+      mouse.clear()
+      wheel.clear()
+      return
+    }
+    const pan = mouse.step(dt, capture ? 'normal' : 'off')
+    if (pan) look.turn(pan.x, pan.y)
     if (isDroneMode) return
+    camera.quaternion.copy(look.rotation)
     syncElevatorColliderMeshes()
+    if (controllerRef.current && pendingJump.current) {
+      controllerRef.current.setMovement({ jump: true })
+    }
   }, -1)
 
   const syncElevatorRide = useCallback(
@@ -1598,63 +2116,57 @@ export const FirstPersonControls = () => {
     [camera, setElevatorRideLocked],
   )
 
-  const hasStandingClearance = useCallback((position: Vector3) => {
-    standClearanceRaycaster.set(position, standClearanceUp)
-    standClearanceRaycaster.far = STAND_CLEARANCE
-    const meshes: Mesh[] = []
-    if (worldRef.current) meshes.push(worldRef.current.mesh)
-    for (const mesh of elevatorColliderMeshesRef.current) {
-      if (mesh.visible) meshes.push(mesh)
-    }
-    return standClearanceRaycaster.intersectObjects(meshes, false).length === 0
-  }, [])
-
   // Drone: a free camera driven straight from the look angles — no controller,
-  // no gravity or collision clamping. Arrow keys move along the view axes, Space or E
+  // no gravity or collision clamping. WASD follows horizontal heading, Space or E
   // rises, Q (or Ctrl) sinks, and Shift boosts.
   useFrame((_, delta) => {
-    if (!isDroneMode) return
+    if (!isDroneMode || exporting) return
+    if (controllerRef.current?.model) controllerRef.current.model.visible = false
+    if (reviewing) return
     // Shutter hold: freeze the drone mid-air while the shot renders.
-    if (useEditor.getState().captureShutterHold) return
+    if (useEditor.getState().captureShutterHold || suspendRef.current) return
 
     const step = Math.min(delta, 0.1)
     const movement = movementInputRef.current
 
-    droneEuler.set(pitchRef.current, yawRef.current, 0, 'YXZ')
-    camera.quaternion.setFromEuler(droneEuler)
-    droneForward.set(0, 0, -1).applyEuler(droneEuler)
-    droneRight.set(1, 0, 0).applyEuler(droneEuler)
-
-    droneDesiredVelocity.set(0, 0, 0)
-    if (movement.forward) droneDesiredVelocity.add(droneForward)
-    if (movement.backward) droneDesiredVelocity.sub(droneForward)
-    if (movement.rightward) droneDesiredVelocity.add(droneRight)
-    if (movement.leftward) droneDesiredVelocity.sub(droneRight)
-    if (movement.jump || droneAscendKeyRef.current) droneDesiredVelocity.y += 1
-    if (droneDescendKeyRef.current || crouchKeyRef.current) droneDesiredVelocity.y -= 1
+    camera.quaternion.copy(look.rotation)
+    levelFlight(
+      droneDesiredVelocity,
+      look.yaw,
+      (movement.joystick?.y ?? 0) + Number(!!movement.forward) - Number(!!movement.backward),
+      (movement.joystick?.x ?? 0) + Number(!!movement.rightward) - Number(!!movement.leftward),
+      Number(!!movement.jump || droneAscendKeyRef.current) -
+        Number(droneDescendKeyRef.current || crouchKeyRef.current),
+    )
     if (droneDesiredVelocity.lengthSq() > 0) {
-      droneDesiredVelocity
-        .normalize()
-        .multiplyScalar(
-          DRONE_SPEED *
-            (droneSlowKeyRef.current
-              ? DRONE_SLOW_MULTIPLIER
-              : movement.run
-                ? DRONE_RUN_MULTIPLIER
-                : 1),
-        )
+      droneDesiredVelocity.multiplyScalar(
+        DRONE_SPEED *
+          (droneSlowKeyRef.current
+            ? DRONE_SLOW_MULTIPLIER
+            : movement.run
+              ? DRONE_RUN_MULTIPLIER
+              : 1),
+      )
     }
 
     droneVelocityRef.current.lerp(droneDesiredVelocity, 1 - Math.exp(-step * DRONE_SMOOTHING))
     camera.position.addScaledVector(droneVelocityRef.current, step)
+    camera.position.y += wheel.step(step)
     camera.updateMatrixWorld(true)
+    if (take === 'recording') sampleTake(camera, lensPose(camera), null, 'drone', props)
   }, 2.5)
 
   useFrame((_, delta) => {
-    if (isDroneMode) return
+    if (isDroneMode || exporting) return
     if (!controllerRef.current?.group) return
 
     const group = controllerRef.current.group
+    aim.setFromCamera(centerScreenPoint, camera)
+    const jumping = pendingJump.current
+    if (pendingJump.current) {
+      pendingJump.current = false
+      controllerRef.current.setMovement({ jump: false })
+    }
 
     // Crouch follows the held key; standing back up waits for headroom.
     // Frozen while the cursor pause is active.
@@ -1662,10 +2174,19 @@ export const FirstPersonControls = () => {
       if (crouchKeyRef.current) setCrouched(true)
       else if (hasStandingClearance(group.position)) setCrouched(false)
     }
-    const targetEyeOffset = crouched ? CROUCH_EYE_OFFSET : CAMERA_EYE_OFFSET
+    const targetEyeOffset = crouched
+      ? CROUCH_EYE_OFFSET
+      : CAMERA_EYE_OFFSET -
+        standingDrop / 2 -
+        body.scale * (0.35 * (seat.current?.progress ?? 0) + 0.33 * (seat.current?.recline ?? 0))
     eyeOffsetRef.current +=
-      (targetEyeOffset - eyeOffsetRef.current) * Math.min(1, delta * EYE_LERP_SPEED)
+      (targetEyeOffset - eyeOffsetRef.current) * (1 - Math.exp(-delta * EYE_LERP_SPEED))
     cameraOffset.set(0, eyeOffsetRef.current, 0)
+    if (seat.current)
+      cameraOffset.addScaledVector(
+        new Vector3(Math.sin(seat.current.facing), 0, Math.cos(seat.current.facing)),
+        -(0.16 + seat.current.recline * 0.52) * body.scale * seat.current.progress,
+      )
 
     // The site ground collider is effectively unbounded, but scenes without a
     // site node only have finite fallback floors — if the controller still ends
@@ -1674,13 +2195,7 @@ export const FirstPersonControls = () => {
     // moved mid-walkthrough doesn't respawn the player at stale coordinates.
     const worldBounds = worldRef.current?.bounds
     if (worldBounds && group.position.y < worldBounds.min.y - VOID_FALL_RESPAWN_DEPTH) {
-      const respawnPosition = placedSpawn
-        ? [
-            placedSpawn.position[0],
-            placedSpawn.position[1] - CONTROLLER_CENTER_FROM_EYE,
-            placedSpawn.position[2],
-          ]
-        : controllerStart?.position
+      const respawnPosition = placedSpawn ?? controllerStart
       if (respawnPosition) {
         group.position.set(respawnPosition[0]!, respawnPosition[1]!, respawnPosition[2]!)
         controllerRef.current.resetLinVel()
@@ -1691,25 +2206,49 @@ export const FirstPersonControls = () => {
 
     group.rotation.y = 0
     camera.position.copy(group.position).add(cameraOffset)
-    cameraEuler.set(pitchRef.current, yawRef.current, 0, 'YXZ')
-    camera.quaternion.setFromEuler(cameraEuler)
-    camera.updateMatrixWorld(true)
+    const beforeRide = group.position.y
     syncElevatorRide(group)
+    const movement = movementInputRef.current
+    const moving = Boolean(
+      movement.forward ||
+        movement.backward ||
+        movement.leftward ||
+        movement.rightward ||
+        movement.joystick?.x ||
+        movement.joystick?.y ||
+        crouchKeyRef.current ||
+        changedSeat.current ||
+        jumping ||
+        group.position.y !== beforeRide,
+    )
+    changedSeat.current = false
     camera.position.copy(group.position).add(cameraOffset)
+    if (!showActor) entry.current?.(camera.position, moving, delta)
     camera.updateMatrixWorld(true)
 
-    const nextInteractableTarget = resolveInteractableTarget()
+    let nextInteractableTarget =
+      sitting || props.held || props.gesture ? null : resolveInteractableTarget()
     const previousInteractableTarget = interactableTargetRef.current
-    if (
-      getInteractableTargetKey(previousInteractableTarget) !==
-      getInteractableTargetKey(nextInteractableTarget)
-    ) {
-      interactableTargetRef.current = nextInteractableTarget
-      useViewer.getState().setHoveredId(nextInteractableTarget?.id ?? null)
+    if (!nextInteractableTarget && !capture && !reviewing) {
+      const now = performance.now()
+      if (now >= proximityCheck.current) {
+        proximityCheck.current = now + 100
+        seatedTarget.current = seat.current && !props.gesture ? findSeatedTarget() : undefined
+        nextInteractableTarget =
+          (!props.held && showActor ? findPassage() : undefined) ?? findProp() ?? null
+      } else if (
+        previousInteractableTarget &&
+        (previousInteractableTarget.type === 'wall' || 'item' in previousInteractableTarget)
+      ) {
+        nextInteractableTarget = previousInteractableTarget
+      }
     }
-
+    interactableTargetRef.current = nextInteractableTarget
+    const interact = resolveHudInteract(nextInteractableTarget, seat.current, seatedTarget.current)
     useFirstPersonHud.getState().setHud({
-      interact: resolveHudInteract(nextInteractableTarget),
+      interact: interact
+        ? { ...interact, target: getInteractableTargetKey(nextInteractableTarget) ?? undefined }
+        : null,
     })
 
     hudLabelFrameRef.current += 1
@@ -1718,33 +2257,69 @@ export const FirstPersonControls = () => {
       camera.getWorldPosition(hudWorldEyePosition)
       useFirstPersonHud.getState().setHud(resolveFirstPersonHudLabels(hudWorldEyePosition))
     }
+    // Keep interaction range at eye level even when the preview camera is behind the actor.
+    const model = controllerRef.current.model
+    const hands = !!props.gesture || !!props.held
+    if (model) {
+      model.visible = showActor || hands
+      if (model.visible || take === 'recording')
+        armView(model, !showActor && hands && take !== 'recording')
+    }
+    if (!reviewing) props.carry(camera.position, camera.quaternion, props.grip)
+    if ((showActor || take === 'recording') && model) {
+      const eye = take === 'recording' ? lensPose(camera) : null
+      camera.position.copy(group.position).add(cameraOffset)
+      const boom = shoulderArm(
+        camera.position,
+        armRotation.copy(camera.quaternion).multiply(shoulderFromLens),
+        firstPersonColliderMeshes,
+        armScale,
+        portrait,
+        delta,
+      )
+      camera.position.add(boom)
+      if (showActor) entry.current?.(camera.position, moving, delta)
+      model.visible = camera.position.distanceTo(group.position) > 1.05 * body.scale
+      if (eye) {
+        sampleTake(
+          camera,
+          eye,
+          model,
+          seat.current?.lying
+            ? 'lie'
+            : (props.gesture?.action.type ??
+                (crouched ? 'crouch' : controllerRef.current.grounded ? 'ground' : 'jump')),
+          props,
+        )
+        if (!showActor) {
+          model.visible = hands
+          if (hands) armView(model, true)
+          camera.position.copy(eye.position)
+        }
+      }
+      camera.updateMatrixWorld(true)
+    }
   }, 2.5)
 
-  useEffect(() => {
-    return () => {
-      if (useViewer.getState().hoveredId === interactableTargetRef.current?.id) {
-        useViewer.getState().setHoveredId(null)
-      }
-    }
-  }, [])
-
   const firstPersonColliderMeshes = useMemo(
-    () => (world ? [world.mesh, ...elevatorColliderMeshes] : elevatorColliderMeshes),
+    () => (world ? [...world.meshes, ...elevatorColliderMeshes] : elevatorColliderMeshes),
     [world, elevatorColliderMeshes],
   )
 
-  if (isDroneMode || !world) {
+  if (!world) {
     return null
   }
 
   return (
     <>
       {controllerStart && (
-        <KeyboardControls map={keyboardMap}>
+        // BVHEcctrl needs a provider. The document handler above owns key
+        // aliases, focus loss and pause, so Drei must not also latch these keys.
+        <KeyboardControls map={[]}>
           <BVHEcctrl
             acceleration={26}
-            airDragFactor={0.3}
-            colliderCapsuleArgs={crouched ? CROUCH_CAPSULE : STAND_CAPSULE}
+            airDragFactor={0.6}
+            colliderCapsuleArgs={capsule}
             colliderMeshes={firstPersonColliderMeshes}
             collisionCheckIteration={3}
             collisionPushBackDamping={0.1}
@@ -1755,20 +2330,41 @@ export const FirstPersonControls = () => {
             fallGravityFactor={4}
             floatCheckType="BOTH"
             floatDampingC={36}
-            floatHeight={crouched ? CROUCH_FLOAT_HEIGHT : STAND_FLOAT_HEIGHT}
+            floatHeight={floatHeight}
             floatPullBackHeight={0.35}
             floatSensorRadius={0.15}
             floatSpringK={1200}
             gravity={9.81}
-            jumpVel={5}
+            jumpVel={4.1}
+            sleepTimeout={Infinity}
             key="first-person-controller"
-            maxRunSpeed={crouched ? CROUCH_RUN_SPEED : 5}
+            maxRunSpeed={crouched ? CROUCH_RUN_SPEED : 5 * (capture ? 1 : body.scale)}
             maxSlope={1.2}
-            maxWalkSpeed={crouched ? CROUCH_WALK_SPEED : 2}
-            paused={isElevatorRideLocked || captureShutterHold}
-            position={controllerStart.position}
+            maxWalkSpeed={crouched ? CROUCH_WALK_SPEED : 2 * (capture ? 1 : body.scale)}
+            paused={
+              isDroneMode ||
+              isElevatorRideLocked ||
+              captureShutterHold ||
+              suspended ||
+              sitting ||
+              reviewing
+            }
+            position={controllerStart}
             ref={setControllerApi}
-          />
+          >
+            {!capture && hasWalker && (
+              <Suspense fallback={null}>
+                <Walker
+                  controller={controllerRef}
+                  crouched={crouched}
+                  paused={isDroneMode || (suspended && !sitting) || reviewing}
+                  seat={seat}
+                  props={props}
+                  centerHeight={centerHeight}
+                />
+              </Suspense>
+            )}
+          </BVHEcctrl>
         </KeyboardControls>
       )}
     </>
@@ -1778,9 +2374,9 @@ export const FirstPersonControls = () => {
 export const FirstPersonOverlay = ({ onExit }: { onExit: () => void }) => {
   const { t: uiText } = useI18n()
 
-  const hasPlacedSpawn = useScene((state) =>
-    Object.values(state.nodes).some((node) => node.type === 'spawn'),
-  )
+  const drone = useEditor((s) => s.firstPersonMovementMode === 'drone')
+  const { index, follow, seated } = useWalker()
+  const body = cast[index]!
   const floorLabel = useFirstPersonHud((state) => state.floorLabel)
   const zoneLabel = useFirstPersonHud((state) => state.zoneLabel)
   const interact = useFirstPersonHud((state) => state.interact)
@@ -1793,21 +2389,81 @@ export const FirstPersonOverlay = ({ onExit }: { onExit: () => void }) => {
     onExit()
   }, [onExit])
 
+  const [touch, setTouch] = useState(false)
+  useEffect(
+    () =>
+      setTouch(
+        window.matchMedia('(pointer: coarse)').matches ||
+          (navigator.maxTouchPoints > 0 && window.matchMedia('(hover: none)').matches),
+      ),
+    [],
+  )
+  if (touch)
+    return (
+      <TouchControls
+        send={sendPad}
+        onExit={handleExit}
+        actor={uiText(body.label)}
+        follow={follow}
+        seated={!drone && seated}
+        drone={drone}
+        interact={interact}
+      />
+    )
   return (
     <WalkthroughHud
       floorLabel={floorLabel}
       interact={interact}
       onExit={handleExit}
+      onUse={() => sendPad({ type: 'use' })}
+      onAlternate={() => sendPad({ type: 'alternate' })}
+      onOperate={() => sendPad({ type: 'operate' })}
+      hints={
+        drone
+          ? [
+              ['WASD', uiText('Level flight')],
+              [uiText('Wheel or E / Q'), uiText('Ascend / descend')],
+              ['Shift', uiText('Speed boost')],
+              ['Alt', uiText('Slow flight')],
+            ]
+          : seated
+            ? []
+            : [
+                ['WASD', uiText('Move')],
+                ['Shift', uiText('Sprint')],
+                ['Space', uiText('Jump')],
+                ['C', uiText('Hold to crouch')],
+                ['E', uiText('Interact')],
+                ['H', uiText('Change character')],
+              ]
+      }
+      actor={!drone ? `${uiText(body.label)} · ${Math.round(body.height * 100)} cm` : undefined}
       suspended={suspended}
       zoneLabel={zoneLabel}
     >
-      {!hasPlacedSpawn && (
-        <div className="corner-smooth rounded-full border border-border/40 bg-background/80 px-3 py-1 text-center text-muted-foreground text-xs shadow-elevation-3 backdrop-blur-xl">
-          {uiText(
-            'Place a spawn point from the Build tab to control where walkthrough starts.',
-          )}{' '}
-        </div>
-      )}
+      <div
+        className="pointer-events-auto flex rounded-full bg-zinc-950/85 p-1 text-white"
+        role="group"
+        aria-label={uiText('Switch view')}
+      >
+        {Object.values(viewKeys).map((mode, i) => (
+          <button
+            type="button"
+            key={mode}
+            aria-label={uiText(
+              mode === 'eye' ? 'First person' : mode === 'follow' ? 'Third person' : 'Drone view',
+            )}
+            aria-pressed={mode === (drone ? 'drone' : follow ? 'follow' : 'eye')}
+            className="flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium whitespace-nowrap hover:bg-white/15 aria-pressed:bg-white aria-pressed:text-zinc-950 max-[400px]:px-2"
+            onClick={() => sendPad({ type: 'view', mode })}
+          >
+            <kbd className="text-xs opacity-80">{i + 1}</kbd>
+            {uiText(
+              mode === 'eye' ? 'First person' : mode === 'follow' ? 'Third person' : 'Drone view',
+            )}
+          </button>
+        ))}
+      </div>
     </WalkthroughHud>
   )
 }

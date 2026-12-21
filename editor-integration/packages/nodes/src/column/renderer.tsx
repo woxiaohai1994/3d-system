@@ -21,6 +21,7 @@ import {
   resolveMaterialRef,
   resolveSlotDefaultMaterial,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from 'react'
@@ -2220,7 +2221,6 @@ function ColumnBody({ node }: { node: ColumnNode }) {
  *   - renders at the local origin so the caller's cursor group positions it.
  */
 export const ColumnPreview = ({ node }: { node: ColumnNode }) => {
-  const shading = useViewer((state) => state.shading)
   const textures = useViewer((state) => state.textures)
   const colorPreset = useViewer((state) => state.colorPreset)
   const groupRef = useRef<Group>(null)
@@ -2237,7 +2237,7 @@ export const ColumnPreview = ({ node }: { node: ColumnNode }) => {
     ghost.opacity = 0.5
     ghost.depthWrite = false
     return createSingleColumnMaterialMap(ghost)
-  }, [shading, textures, colorPreset, node.material, node.materialPreset])
+  }, [textures, colorPreset, node.material, node.materialPreset])
 
   useEffect(
     () => () => {
@@ -2279,7 +2279,6 @@ export const ColumnRenderer = ({ node: rawNode }: { node: ColumnNode }) => {
   )
   const handlers = useNodeEvents(node, 'column')
   const liveTransform = useLiveTransforms((state) => state.get(node.id))
-  const shading = useViewer((state) => state.shading)
   const textures = useViewer((state) => state.textures)
   const colorPreset = useViewer((state) => state.colorPreset)
   const sceneMaterials = useScene((state) => state.materials)
@@ -2294,7 +2293,7 @@ export const ColumnRenderer = ({ node: rawNode }: { node: ColumnNode }) => {
         textures,
         colorPreset,
       }),
-    [shading, textures, colorPreset, node, sceneMaterials],
+    [textures, colorPreset, node, sceneMaterials],
   )
 
   useRegistry(node.id, node.type, ref)

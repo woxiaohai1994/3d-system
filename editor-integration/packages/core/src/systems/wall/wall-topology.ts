@@ -10,7 +10,15 @@ import {
   WallNode as WallSchema,
   type WindowNode,
 } from '../../schema'
-import { getWallArcData, getWallCurveFrameAt, getWallCurveLength, isCurvedWall } from './wall-curve'
+import { rebindAttachments } from '../../services/point-attachment'
+import {
+  getWallArcData,
+  getWallCurveFrameAt,
+  getWallCurveLength,
+  getWallCurveParameter,
+  isCurvedWall,
+  wallArcParameter,
+} from './wall-curve'
 import type { WallPlanPoint } from './wall-move'
 
 const WALL_MIN_LENGTH = 0.01
@@ -105,27 +113,9 @@ function projectPointOntoWallCenterline(
   point: WallPlanPoint,
   wall: WallNode,
 ): { point: WallPlanPoint; wallT: number } | null {
-  if (isCurvedWall(wall)) {
-    const arc = getWallArcData(wall)
-    if (!arc) return null
-    const pointAngle = Math.atan2(point[1] - arc.center.y, point[0] - arc.center.x)
-    let directedAngle = (pointAngle - arc.startAngle) * arc.direction
-    while (directedAngle < 0) directedAngle += Math.PI * 2
-    const wallT = directedAngle / Math.abs(arc.delta)
-    if (wallT <= 0 || wallT >= 1) return null
-    return { point: wallPointAt(wall, wallT), wallT }
-  }
-
-  const dx = wall.end[0] - wall.start[0]
-  const dz = wall.end[1] - wall.start[1]
-  const lengthSquared = dx * dx + dz * dz
-  if (lengthSquared < 1e-9) return null
-  const wallT = ((point[0] - wall.start[0]) * dx + (point[1] - wall.start[1]) * dz) / lengthSquared
+  const wallT = getWallCurveParameter(wall, point[0], point[1])
   if (wallT <= 0 || wallT >= 1) return null
-  return {
-    point: [wall.start[0] + dx * wallT, wall.start[1] + dz * wallT],
-    wallT,
-  }
+  return { point: wallPointAt(wall, wallT), wallT }
 }
 
 function nearestWallProjection(
@@ -195,7 +185,10 @@ export function planWallSplitAtPoint(
       point: projection.point,
       changes: {
         create: split.create.map((node) => ({ node, parentId: args.levelId ?? undefined })),
-        update: split.update,
+        update: [
+          ...split.update,
+          ...rebindAttachments(nodes, new Map([[projection.wall.id, split.create]])),
+        ],
         delete: [projection.wall.id],
       },
     },
@@ -253,10 +246,7 @@ function curvedSegmentIntersections(
   for (const rawDraftT of [(-b - root) / (2 * a), (-b + root) / (2 * a)]) {
     if (rawDraftT < -1e-9 || rawDraftT > 1 + 1e-9) continue
     const point: WallPlanPoint = [start[0] + rawDraftT * dx, start[1] + rawDraftT * dz]
-    const angle = Math.atan2(point[1] - arc.center.y, point[0] - arc.center.x)
-    let directedAngle = (angle - arc.startAngle) * arc.direction
-    while (directedAngle < 0) directedAngle += Math.PI * 2
-    const rawWallT = directedAngle / Math.abs(arc.delta)
+    const rawWallT = wallArcParameter(arc, point[0], point[1])
     if (rawWallT < -1e-9 || rawWallT > 1 + 1e-9) continue
     if (results.some((candidate) => distanceSquared(candidate.point, point) < 1e-12)) continue
     results.push({
@@ -430,7 +420,7 @@ function splitWall(
 
   return {
     create: segments.map((segment, index) =>
-      WallSchema.parse({ ...segment, children: segmentChildren[index] }),
+      WallSchema.parse({ ...segment, parentId: wall.parentId, children: segmentChildren[index] }),
     ),
     update: updates,
   }
@@ -533,7 +523,10 @@ export function planWallInsertion(
         node,
         parentId: args.levelId,
       })),
-      update: splitPlans.flatMap(([, split]) => split.update),
+      update: [
+        ...splitPlans.flatMap(([, split]) => split.update),
+        ...rebindAttachments(nodes, new Map(splitPlans.map(([id, split]) => [id, split.create]))),
+      ],
       delete: splitPlans.map(([wallId]) => wallId as AnyNodeId),
     },
     insertedWalls,

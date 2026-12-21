@@ -13,11 +13,9 @@ const BUILTIN_PLUGIN_ID = 'pascal:core'
 
 const pluginIdsByKind = new Map<string, string>()
 
-// Inspector-card sections contributed by plugins, fanned out per node kind
-// (`Plugin.inspectorExtensions`). Filled by `loadPlugin`, cleared by the
-// test reset alongside `pluginIdsByKind`. Consumers re-derive on the
-// registry-version bump — plugins load asynchronously, after first mount.
-const inspectorExtensionsByKind = new Map<string, InspectorExtension[]>()
+// Keep load order across exact and wildcard matches, including kinds
+// registered later. Same-id HMR updates replace all previous targets.
+const inspectorExtensions = new Map<string, InspectorExtension>()
 
 // ---------------------------------------------------------------------------
 // Registry change notification. Plugin kinds register ASYNCHRONOUSLY (app
@@ -129,7 +127,7 @@ class NodeRegistryImpl implements NodeRegistry {
   _reset(): void {
     this.defs.clear()
     pluginIdsByKind.clear()
-    inspectorExtensionsByKind.clear()
+    inspectorExtensions.clear()
     notifyRegistryChanged()
   }
 
@@ -144,16 +142,14 @@ class NodeRegistryImpl implements NodeRegistry {
   _snapshot(): () => void {
     const defs = new Map(this.defs)
     const pluginIds = new Map(pluginIdsByKind)
-    const extensions = new Map(
-      Array.from(inspectorExtensionsByKind, ([kind, list]) => [kind, [...list]] as const),
-    )
+    const extensions = new Map(inspectorExtensions)
     return () => {
       this.defs.clear()
       for (const [kind, def] of defs) this.defs.set(kind, def)
       pluginIdsByKind.clear()
       for (const [kind, id] of pluginIds) pluginIdsByKind.set(kind, id)
-      inspectorExtensionsByKind.clear()
-      for (const [kind, list] of extensions) inspectorExtensionsByKind.set(kind, [...list])
+      inspectorExtensions.clear()
+      for (const [id, extension] of extensions) inspectorExtensions.set(id, extension)
       notifyRegistryChanged()
     }
   }
@@ -182,7 +178,10 @@ export function getNodePluginId(kind: string): string | undefined {
  * registry-version bump: plugins register asynchronously after mount.
  */
 export function getInspectorExtensions(kind: string): InspectorExtension[] {
-  return inspectorExtensionsByKind.get(kind) ?? []
+  return Array.from(inspectorExtensions.values()).filter(
+    ({ kinds, excludeKinds }) =>
+      (kinds.includes('*') || kinds.includes(kind)) && !excludeKinds?.includes(kind),
+  )
 }
 
 /**
@@ -230,8 +229,9 @@ export function isRegistrySelectable(kind: string): boolean {
  * kind. Selection highlighting is enabled by default, including for legacy or
  * unregistered kinds; definitions may explicitly opt out.
  */
-export function isSelectionHighlightEnabled(kind: string): boolean {
-  return nodeRegistry.get(kind)?.capabilities.selectionHighlight !== false
+export function isSelectionHighlightEnabled(kind: string, hover = false): boolean {
+  const highlight = nodeRegistry.get(kind)?.capabilities.selectionHighlight
+  return highlight === 'hover' ? hover : highlight !== false
 }
 
 /**
@@ -366,26 +366,12 @@ export async function loadPlugin(plugin: Plugin): Promise<void> {
     registerNode(def)
     pluginIdsByKind.set(def.kind, plugin.id)
   }
-  let extensionsChanged = false
   for (const extension of plugin.inspectorExtensions ?? []) {
-    for (const kind of extension.kinds) {
-      const list = inspectorExtensionsByKind.get(kind)
-      if (!list) {
-        inspectorExtensionsByKind.set(kind, [extension])
-        extensionsChanged = true
-        continue
-      }
-      // Same-id re-registration replaces in place (dev HMR re-runs
-      // `loadPlugin`); a fresh id appends in load order.
-      const existing = list.findIndex((e) => e.id === extension.id)
-      if (existing >= 0) list[existing] = extension
-      else list.push(extension)
-      extensionsChanged = true
-    }
+    inspectorExtensions.set(extension.id, extension)
   }
   // Nodes already notified per `registerNode`; bump once more so a plugin
   // that only contributes inspector extensions still re-renders consumers.
-  if (extensionsChanged) notifyRegistryChanged()
+  if (plugin.inspectorExtensions?.length) notifyRegistryChanged()
 }
 
 /**

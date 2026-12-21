@@ -273,9 +273,14 @@ test('the actual renderer follows preview frames, cancels cleanly, and agrees wi
   const bulbs = () => {
     const result: Vector3[] = []
     renderer.scene.instance.updateMatrixWorld(true)
+    // Several emissive shells can belong to one lamp. Measure each shared slot set once.
+    const seen = new Set<unknown>()
     renderer.scene.instance.traverse((object) => {
       const mesh = object as import('three').InstancedMesh
       if (!mesh.isInstancedMesh || !mesh.geometry.hasAttribute('lightEmission')) return
+      const slots = mesh.geometry.getAttribute('lampSlot')
+      if (seen.has(slots)) return
+      seen.add(slots)
       for (let i = 0; i < mesh.count; i++) {
         const at = new Matrix4()
         mesh.getMatrixAt(i, at)

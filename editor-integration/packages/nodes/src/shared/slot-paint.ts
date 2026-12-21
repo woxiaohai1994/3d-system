@@ -19,7 +19,7 @@ import {
   createMaterialFromPresetRef,
   registerMaterialCacheCleanup,
   setSurfaceRaycastLayers,
-  useViewer,
+  SCENE_MATERIAL_SHADING as shading,
 } from '@pascal-app/viewer'
 import { type Material, type Mesh, type Object3D, Raycaster } from 'three'
 
@@ -188,7 +188,6 @@ export function buildSlotPreviewMaterial(
   material: MaterialSchema | undefined,
   materialPreset: string | undefined,
 ): Material | null {
-  const shading = useViewer.getState().shading
   if (materialPreset) {
     const parsed = parseMaterialRef(materialPreset)
     if (parsed?.kind === 'scene') {

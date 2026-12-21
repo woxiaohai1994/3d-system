@@ -25,6 +25,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { useIsMobile } from '../../../hooks/use-mobile'
 import { useI18n } from '../../../i18n'
@@ -35,6 +36,8 @@ import {
   toggleExtension,
 } from '../../../lib/inspector-card-mode'
 import { hasInspectorRotation } from '../../../lib/inspector-rotation'
+import { editorHostPanelRegistry } from '../../../lib/plugin-panels'
+import useEditor from '../../../store/use-editor'
 import { cn } from '../../../lib/utils'
 import { useInspectorRotation } from '../../../store/use-inspector-rotation'
 import {
@@ -44,6 +47,31 @@ import {
 } from '../controls/component-thumbnail'
 import { PanelSection } from '../controls/panel-section'
 import { ErrorBoundary } from '../primitives/error-boundary'
+
+function SelectionSummaries() {
+  const panels = useSyncExternalStore(
+    editorHostPanelRegistry.subscribe,
+    editorHostPanelRegistry.getSnapshot,
+    editorHostPanelRegistry.getSnapshot,
+  )
+  const installed = useScene((s) => s.installedPlugins)
+  const workspace = useEditor((s) => s.workspaceMode)
+  return panels.map((panel) => {
+    const Summary = panel.selectionSummary
+    if (
+      !Summary ||
+      !(panel.workspaces ?? ['edit']).includes(workspace) ||
+      (panel.pluginId && !installed.includes(panel.pluginId))
+    ) return null
+    return (
+      <ErrorBoundary fallback={<></>} key={panel.id}>
+        <Suspense fallback={null}>
+          <Summary />
+        </Suspense>
+      </ErrorBoundary>
+    )
+  })
+}
 
 const DRAG_MARGIN = 8
 // Pointer travel (px) below which a header press is treated as a click
@@ -106,6 +134,7 @@ interface PanelWrapperProps {
   /** Pinned below the scrollable body, inside the panel card. */
   footer?: React.ReactNode
   className?: string
+  defaultExpanded?: boolean
   width?: number | string
 }
 
@@ -118,6 +147,7 @@ export function PanelWrapper({
   children,
   footer,
   className,
+  defaultExpanded = false,
   width = 320, // default width
 }: PanelWrapperProps) {
   const { t: uiText, label: localize } = useI18n()
@@ -171,7 +201,7 @@ export function PanelWrapper({
   // expands it to reveal the inspector body. Keep the desktop value shared
   // across inspector swaps (roof ↔ segment, etc.) so navigating between
   // related panels preserves whether the user left the inspector open.
-  const [collapsed, setCollapsedState] = useState(desktopInspectorCollapsed)
+  const [collapsed, setCollapsedState] = useState(defaultExpanded ? false : desktopInspectorCollapsed)
 
   const setCollapsed = useCallback((next: boolean | ((previous: boolean) => boolean)) => {
     setCollapsedState((previous) => {
@@ -367,6 +397,7 @@ export function PanelWrapper({
             'pointer-events-auto fixed top-20 right-4 z-50 flex max-h-[calc(100dvh-154px)] flex-col overflow-hidden rounded-xl border border-border/50 bg-sidebar/95 shadow-2xl backdrop-blur-xl dark:text-foreground',
         className,
       )}
+      data-inspector-panel=""
       ref={panelRef}
       style={
         isMobile
@@ -483,6 +514,8 @@ export function PanelWrapper({
           </div>
         </div>
       )}
+
+      {!activeExtension && <SelectionSummaries />}
 
       {/* Content — hidden while the panel is collapsed (desktop). The two
           expanded modes are EITHER/OR: extension mode renders ONLY that

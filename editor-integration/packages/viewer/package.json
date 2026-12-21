@@ -11,6 +11,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./mesh-detail": {
+      "types": "./dist/lib/mesh-detail.d.ts",
+      "import": "./dist/lib/mesh-detail.js",
+      "default": "./dist/lib/mesh-detail.js"
+    },
     "./capture": {
       "types": "./dist/capture/index.d.ts",
       "import": "./dist/capture/index.js",
@@ -41,6 +46,7 @@
     "three": "^0.186"
   },
   "dependencies": {
+    "meshoptimizer": "1.1.1",
     "three-bvh-csg": "^0.0.18",
     "three-mesh-bvh": "^0.9.8",
     "zustand": "^5"

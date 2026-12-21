@@ -23,7 +23,6 @@ import {
   type RoofType,
 } from '../schema/nodes/roof-segment'
 import { segmentPointToRoofWallFace } from '../schema/nodes/roof-segment-walls'
-import { SceneCameraNode as SceneCameraNodeSchema } from '../schema/nodes/scene-camera'
 import { ShelfNode as ShelfNodeSchema } from '../schema/nodes/shelf'
 import { SiteNode } from '../schema/nodes/site'
 import {
@@ -33,7 +32,6 @@ import {
 import { StairSegmentNode as StairSegmentNodeSchema } from '../schema/nodes/stair-segment'
 import { getEffectiveWallSurfaceMaterial, type WallSurfaceSide } from '../schema/nodes/wall'
 import { WindowNode as WindowNodeSchema } from '../schema/nodes/window'
-import { SceneAnimation } from '../schema/scene-animation'
 import {
   generateSceneMaterialId,
   SceneMaterial,
@@ -43,8 +41,6 @@ import { type AnyNode, type AnyNodeId, AnyNode as AnyNodeSchema } from '../schem
 import { syncAutoElevatorOpenings } from '../systems/elevator/elevator-opening-sync'
 import { syncAutoStairOpenings } from '../systems/stair/stair-opening-sync'
 import { syncStairRises } from '../systems/stair/stair-rise'
-import { reconcileFilmGraph, removeMissingAnimationTracks } from '../utils/film-graph'
-import { migrateFilmAnimation } from '../utils/film-migration'
 import { healSceneNodes } from '../utils/heal-scene-graph'
 import { removeRetiredDrawingSheetNodes } from '../utils/retired-scene-nodes'
 import { migrateVerticalSceneNodes } from '../utils/vertical-scene-migration'
@@ -743,11 +739,6 @@ function migrateNodes(nodes: Record<string, any>): {
   // "missing" — corrupting the level. Running elevators in a second pass after
   // all levels are stable avoids the race entirely.
   for (const [id, node] of Object.entries(patchedNodes)) {
-    // Apply projection/framing defaults to cameras saved before those fields existed.
-    if (node.type === 'scene-camera') {
-      const parsed = compiledNodeSchema(SceneCameraNodeSchema).safeParse(node)
-      if (parsed.success) patchedNodes[id] = { ...node, ...parsed.data }
-    }
     // 1. Item scale migration
     if (node.type === 'item' && !('scale' in node)) {
       patchedNodes[id] = { ...node, scale: [1, 1, 1] }
@@ -1146,26 +1137,6 @@ function migrateNodes(nodes: Record<string, any>): {
     }
   }
 
-  const cameras = Object.values(patchedNodes).filter((n) => n.type === 'scene-camera')
-  for (const node of Object.values(patchedNodes)) {
-    if (node.type !== 'site' || node.animation === undefined) continue
-    try {
-      const animation = migrateFilmAnimation(node.animation, cameras)
-      patchedNodes[node.id] = {
-        ...node,
-        animation,
-        metadata:
-          node.animation.version === 2
-            ? node.metadata
-            : {
-                ...node.metadata,
-                animationV1Backup: structuredClone(node.animation),
-              },
-      }
-    } catch (error) {
-      console.error('Animation migration failed; original data preserved', error)
-    }
-  }
   const vertical = migrateVerticalSceneNodes(patchedNodes)
   return { nodes: vertical.nodes as Record<string, AnyNode>, mintedMaterials }
 }
@@ -1562,15 +1533,6 @@ const useScene: UseSceneStore = createSceneStore(
             console.warn('[Scene] Removing unreachable node', node.id)
             delete cleanedNodes[node.id]
           }
-        }
-
-        for (const node of Object.values(cleanedNodes)) {
-          if (node.type !== 'site' || !node.animation) continue
-          const parsed = SceneAnimation.safeParse(node.animation)
-          if (!parsed.success) continue
-          const animation = removeMissingAnimationTracks(parsed.data, cleanedNodes)
-          if (animation.tracks.length !== parsed.data.tracks.length)
-            cleanedNodes[node.id] = { ...node, animation }
         }
 
         // Single tracked `set`: with zundo, every tracked write pushes the
@@ -2196,11 +2158,6 @@ function sceneOperationPatchNextState(
     else materials[id] = material
   }
 
-  try {
-    reconcileFilmGraph(beforeState.nodes, nextNodes)
-  } catch {
-    return null
-  }
   return { materials, nodes: nextNodes, rootNodeIds: nextRootNodeIds }
 }
 

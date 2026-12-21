@@ -7,7 +7,12 @@ export type EditorHostPanel = {
   label: string
   icon: IconRef
   component: LazyComponent
+  selectionAction?: import('react').ComponentType
+  /** Compact selection controls that stay available when the inspector is folded. */
+  selectionSummary?: import('react').ComponentType
   kinds?: readonly string[]
+  /** Use native 3D Select to pick one target on any visible level without moving it or the camera. */
+  selectionScope?: 'visible-levels'
   workspaces?: readonly EditorHostPanelWorkspace[]
   pluginId?: string
   description?: string
@@ -48,6 +53,15 @@ class EditorHostPanelRegistryImpl {
 
   panelForKind = (kind: string): string | undefined =>
     this.cached.find((panel) => panel.kinds?.includes(kind))?.id
+
+  selectsVisibleLevels(id: string, workspace: string, installed: readonly string[]): boolean {
+    const panel = this.panels.get(id)
+    return (
+      panel?.selectionScope === 'visible-levels' &&
+      (panel.workspaces ?? ['edit']).includes(workspace) &&
+      (!panel.pluginId || installed.includes(panel.pluginId))
+    )
+  }
 
   getDefaultInstalledPluginIds = (): string[] =>
     Array.from(

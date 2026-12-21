@@ -22,6 +22,7 @@ import {
   ViewerPresentations,
 } from '@pascal-app/viewer'
 import {
+  Activity,
   memo,
   Profiler,
   type ProfilerOnRenderCallback,
@@ -82,19 +83,15 @@ import type { SidebarTab } from '../ui/sidebar/tab-bar'
 import { useHostPanels } from '../ui/sidebar/use-plugin-panels'
 import { ViewerStage } from '../viewer/viewer-stage'
 import type { ViewerStageMode } from '../viewer/viewer-stage-modes'
-import { SceneCameraGizmo } from '../scene-camera/gizmo'
-import { usePathDrawing } from '../scene-camera/motion-path-drawing'
-import { useMotionReferences, useReferenceCameraId } from '../scene-camera/motion-references'
-import { SceneCameraRuntime } from '../scene-camera/runtime'
-import { SceneCameraOverlay } from '../scene-camera/overlay'
-import { useCameraStudio } from '../scene-camera/store'
-import { useSceneAnimation } from '../scene-animation/store'
+import {StudioRuntime} from '../studio/runtime'
+import {useStudio} from '../studio/button'
 import { CaptureCameraRig } from './capture-camera-rig'
 import { CustomCameraControls } from './custom-camera-controls'
 import { DeleteConfirmationDialog } from './delete-confirmation-dialog'
 import { EditorLayoutV2 } from './editor-layout-v2'
 import { ExportManager } from './export-manager'
 import { FenceTangentLines3D } from './fence-tangent-lines-3d'
+import { prepareWalkthrough } from './first-person/build-collider-world'
 import { FirstPersonControls, FirstPersonOverlay } from './first-person-controls'
 import { FloatingActionMenu } from './floating-action-menu'
 import { FloatingBuildingActionMenu } from './floating-building-action-menu'
@@ -817,6 +814,11 @@ const ViewerSceneContent = memo(function ViewerSceneContent({
   // boundary flags) so the framed shot stays clean.
   const isCaptureMode = useEditor((s) => s.isCaptureMode)
   const isPanMode = useEditor((s) => s.mode === 'pan')
+  useEffect(() => {
+    if (isLoading || isFirstPersonMode || isStudioMode || isCaptureMode || isVersionPreviewMode)
+      return
+    return prepareWalkthrough()
+  }, [isLoading, isFirstPersonMode, isStudioMode, isCaptureMode, isVersionPreviewMode])
   const noEditing =
     isVersionPreviewMode || isFirstPersonMode || isStudioMode || isCaptureMode || isPanMode
   return (
@@ -825,7 +827,6 @@ const ViewerSceneContent = memo(function ViewerSceneContent({
       {!(isFirstPersonMode || isStudioMode || isCaptureMode) && <SelectionManager />}
       {!noEditing && <BoxSelectTool />}
       {!noEditing && <NodeArrowHandles />}
-      {!noEditing && <SceneCameraGizmo />}
       {!noEditing && <GroupRotateHandle />}
       {!noEditing && <GroupSelectionBox3D />}
       {!noEditing && <WallOpeningHighlights />}
@@ -839,19 +840,19 @@ const ViewerSceneContent = memo(function ViewerSceneContent({
       <ExportManager />
       {isFirstPersonMode ? <ViewerZoneSystem /> : <ZoneSystem />}
       <CeilingSystem />
-      <CeilingSelectionAffordanceSystem />
+      {!isFirstPersonMode && <CeilingSelectionAffordanceSystem />}
       {!noEditing && <SelectionAffordanceManager />}
-      <RoofEditSystem />
-      <StairEditSystem />
+      {!isFirstPersonMode && <RoofEditSystem />}
+      {!isFirstPersonMode && <StairEditSystem />}
       {!(isLoading || isFirstPersonMode) && <SnapAwareGrid />}
       {!(isLoading || noEditing) && <ToolManager />}
       {isFirstPersonMode && <FirstPersonControls />}
       {isCaptureMode && <CaptureCameraRig />}
       <CustomCameraControls />
-      <SceneCameraRuntime />
+      <StudioRuntime />
       <ThumbnailGenerator onThumbnailCapture={onThumbnailCapture} />
       {!isFirstPersonMode && <SiteEdgeLabels />}
-      <InteractiveSystem />
+      {!isFirstPersonMode && <InteractiveSystem />}
       {presentationsReady ? <ViewerPresentations /> : null}
       {!noEditing && viewerSceneSlot}
     </>
@@ -1056,20 +1057,10 @@ const ViewerCanvas = memo(function ViewerCanvas({
   disablePostFx?: boolean
 }) {
   const viewMode = useEditor((s) => s.viewMode)
-  const referenceCameraId = useReferenceCameraId()
-  const referenceViewfinderOpen = useCameraStudio((s) =>
-    !!referenceCameraId && s.viewfinderId === referenceCameraId &&
-    !!s.viewfinderCanvas && !s.viewfinderCollapsed,
-  )
-  const motionOutputOpen = useSceneAnimation((s) =>
-    s.open && (s.previewing || s.exporting || (s.workspace === 'shot' && s.playing)),
-  )
-  const drawingInPlan = usePathDrawing((s) => s.nodeId !== null && s.view === '2d')
-  const needsCameraRender = referenceViewfinderOpen || motionOutputOpen || drawingInPlan
+  const needsCameraRender = useStudio(s=>s.open)
   const floorplanPaneRatio = useEditor((s) => s.floorplanPaneRatio)
   const setFloorplanPaneRatio = useEditor((s) => s.setFloorplanPaneRatio)
   const isPreviewMode = useEditor((s) => s.isPreviewMode)
-  const isCaptureMode = useEditor((s) => s.isCaptureMode)
   useUnitFocusRules()
   const presetIsolation = useEditor((s) =>
     s.captureMode.mode === 'preset' ? s.captureMode.isolated : null,
@@ -1169,14 +1160,18 @@ const ViewerCanvas = memo(function ViewerCanvas({
               ? { position: 'absolute', visibility: 'hidden', width: 1, height: 1, pointerEvents: 'none' }
               : { display: 'none' }}
         >
-          <DeleteCursorLayer
-            containerRef={viewer3dRef}
-            isVersionPreviewMode={isVersionPreviewMode}
-          />
-          <PaintCursorLayer
-            containerRef={viewer3dRef}
-            isVersionPreviewMode={isVersionPreviewMode}
-          />
+          {!isFirstPersonMode && (
+            <DeleteCursorLayer
+              containerRef={viewer3dRef}
+              isVersionPreviewMode={isVersionPreviewMode}
+            />
+          )}
+          {!isFirstPersonMode && (
+            <PaintCursorLayer
+              containerRef={viewer3dRef}
+              isVersionPreviewMode={isVersionPreviewMode}
+            />
+          )}
           {!showLoader && isCameraControlsHintVisible && !isFirstPersonMode ? (
             <ViewerCanvasControlsHint
               isPreviewMode={isPreviewMode}
@@ -1196,10 +1191,9 @@ const ViewerCanvas = memo(function ViewerCanvas({
             renderContext="editor"
             renderPaused={!show3d && !showLoader && !needsCameraRender}
             sceneReadyKey={sceneReadyKey}
-            // Walk/drone framing during snapshot capture is camera-only: the
-            // viewer's default selection manager would hover-highlight whatever
-            // the cursor crosses, which orbit capture never does.
-            selectionManager={isFirstPersonMode && !isCaptureMode ? 'default' : 'custom'}
+            // The editor mounts its own selection manager when tools are active.
+            // Never fall back to viewer click/hover picking during a walkthrough.
+            selectionManager="custom"
           >
             <ViewerSceneContent
               isFirstPersonMode={isFirstPersonMode}
@@ -1213,7 +1207,7 @@ const ViewerCanvas = memo(function ViewerCanvas({
           </Viewer>
         </div>
       </div>
-      {!(showLoader || isVersionPreviewMode) && <ZoneLabelEditorSystem />}
+      {!(showLoader || isVersionPreviewMode || isFirstPersonMode) && <ZoneLabelEditorSystem />}
     </ErrorBoundary>
   )
 })
@@ -1385,7 +1379,6 @@ function EditorContent({
     return () => {
       useViewer.getState().setProjectId(null)
       useFloorplanMode.getState().setProjectId(null)
-      useMotionReferences.setState({ pinnedIds: [], visible: true })
     }
   }, [projectId])
 
@@ -1515,7 +1508,6 @@ function EditorContent({
     if (isFirstPersonMode && !wasFirstPersonMode) {
       const viewer = useViewer.getState()
       firstPersonPreviousLevelRef.current = viewer.selection.levelId
-      viewer.setCameraMode('perspective')
       viewer.setWallMode('up')
       viewer.setWalkthroughMode(true)
       viewer.setSelection({ selectedIds: [], zoneId: null })
@@ -1547,18 +1539,18 @@ function EditorContent({
       disablePostFx={disablePostFx}
       hoverStyles={EDITOR_HOVER_STYLES}
       renderContext="editor"
-      selectionManager="default"
+      selectionManager={isFirstPersonMode ? 'custom' : 'default'}
     >
       <ExportManager />
       <ViewerZoneSystem />
       <CeilingSystem />
-      <RoofEditSystem />
-      <StairEditSystem />
+      {!isFirstPersonMode && <RoofEditSystem />}
+      {!isFirstPersonMode && <StairEditSystem />}
       {isFirstPersonMode && <FirstPersonControls />}
       <CustomCameraControls />
-      <SceneCameraRuntime />
+      <StudioRuntime />
       <ThumbnailGenerator onThumbnailCapture={onThumbnailCapture} />
-      <InteractiveSystem />
+      {!isFirstPersonMode && <InteractiveSystem />}
       {presentationsReady ? <ViewerPresentations /> : null}
     </Viewer>
   )
@@ -1656,13 +1648,13 @@ function EditorContent({
               navbarSlot={navbarSlot}
               overlays={
                 <>
-                  {!(isCaptureMode || stageOverlay) && <FloatingLevelSelector />}
-                  {!(isVersionPreviewMode || isCaptureMode || isStudioMode) && (
+                  {!(isFirstPersonMode || isCaptureMode || stageOverlay) && <FloatingLevelSelector />}
+                  {!(isFirstPersonMode || isVersionPreviewMode || isCaptureMode || isStudioMode) && (
                     <div className="pointer-events-auto">
                       <ActionMenu />
                     </div>
                   )}
-                  {!(isVersionPreviewMode || isCaptureMode || isStudioMode) && (
+                  {!(isFirstPersonMode || isVersionPreviewMode || isCaptureMode || isStudioMode) && (
                     <div className="pointer-events-auto">
                       <PanelManager
                         inspectorFooter={inspectorFooter}
@@ -1670,7 +1662,7 @@ function EditorContent({
                       />
                     </div>
                   )}
-                  {!isCaptureMode && (
+                  {!isCaptureMode && !isFirstPersonMode && (
                     <div className="pointer-events-auto">
                       <HelperManager />
                     </div>
@@ -1683,7 +1675,6 @@ function EditorContent({
                       onExit={() => useEditor.getState().setFirstPersonMode(false)}
                     />
                   )}
-                  {!isVersionPreviewMode && <SceneCameraOverlay projectId={projectId} />}
                   {viewerBanner}
                   {projectId ? <SnapshotCaptureOverlay projectId={projectId} /> : null}
                 </>
@@ -1696,8 +1687,12 @@ function EditorContent({
               viewerToolbarLeft={viewerToolbarLeft}
               viewerToolbarRight={viewerToolbarRight}
             />
-            <EditorCommands />
-            <CommandPalette emptyAction={commandPaletteEmptyAction} />
+            {!isFirstPersonMode && (
+              <>
+                <EditorCommands />
+                <CommandPalette emptyAction={commandPaletteEmptyAction} />
+              </>
+            )}
           </>
         )}
       </>
@@ -1734,33 +1729,38 @@ function EditorContent({
       ) : (
         <>
           {/* Sidebar */}
-          <SidebarSlot>
-            <AppSidebar
-              appMenuButton={appMenuButton}
-              commandPaletteEmptyAction={commandPaletteEmptyAction}
-              extraPanels={extraSidebarPanels}
-              settingsPanelProps={settingsPanelProps}
-              sidebarTop={sidebarTop}
-              sitePanelProps={sitePanelProps}
-            />
-          </SidebarSlot>
+          <Activity mode={isFirstPersonMode ? 'hidden' : 'visible'}>
+            <SidebarSlot>
+              <AppSidebar
+                appMenuButton={appMenuButton}
+                commandPaletteEmptyAction={commandPaletteEmptyAction}
+                extraPanels={extraSidebarPanels}
+                settingsPanelProps={settingsPanelProps}
+                sidebarTop={sidebarTop}
+                sitePanelProps={sitePanelProps}
+              />
+            </SidebarSlot>
+          </Activity>
 
           {/* Viewer area */}
           <div className="relative flex-1 overflow-hidden rounded-xl">{viewerCanvas}</div>
 
           {/* Fixed UI overlays scoped to the viewer area */}
-          <ViewerOverlays left={overlayLeft}>
-            <div className="pointer-events-auto">
-              <ActionMenu />
-            </div>
-            <div className="pointer-events-auto">
-              <PanelManager />
-            </div>
-            <div className="pointer-events-auto">
-              <HelperManager />
-            </div>
-            <SceneCameraOverlay projectId={projectId} />
-            <RiserDiagramPanel />
+          <ViewerOverlays left={isFirstPersonMode ? LAYOUT_PADDING : overlayLeft}>
+            {!isFirstPersonMode && (
+              <>
+                <div className="pointer-events-auto">
+                  <ActionMenu />
+                </div>
+                <div className="pointer-events-auto">
+                  <PanelManager />
+                </div>
+                <div className="pointer-events-auto">
+                  <HelperManager />
+                </div>
+                <RiserDiagramPanel />
+              </>
+            )}
             {isFirstPersonMode && (
               <FirstPersonOverlay onExit={() => useEditor.getState().setFirstPersonMode(false)} />
             )}

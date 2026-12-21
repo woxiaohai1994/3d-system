@@ -1,88 +1,40 @@
-import { capturePointAttachment } from '@pascal-app/core'
-import {
-  getRoofSegmentSurfaceY,
-  getRoofSegmentVisibleTopBounds,
-  type RoofNode,
-  type RoofSegmentNode,
-} from '@pascal-app/core/schema'
+import { type AnyNode } from '@pascal-app/core'
+import { nodeLevelFrame, transformPoint } from '@pascal-app/core/procedural-items'
+import type { RoofNode, RoofSegmentNode } from '@pascal-app/core/schema'
+import { captureLightAttachments } from './attachment'
+import { defaultBoundary, roofOutline } from './boundary-layout'
 import { bulbLook } from './quick-layout'
+import { eaveIntervals, roofIslands, roofRuns } from './roof-perimeter'
 import { isStringLight, StringLightNode, type Vec3 as Vec } from './schema'
 
-type P2 = [number, number]
-type Nodes = Record<string, { id: string; type: string; parentId: string | null; visible: boolean }>
+type Nodes = Record<string, AnyNode>
 export const sides = ['前檐', '右檐', '后檐', '左檐'] as const
-export function eaveBinding(roof: RoofNode, seg: RoofSegmentNode, side = 0) {
-  const b = getRoofSegmentVisibleTopBounds(seg)
-  // Map the requested facade to the nearest edge in the segment's frame.
-  const face = (((side - Math.round((roof.rotation + seg.rotation) / (Math.PI / 2))) % 4) + 4) % 4
-  const x = face === 3 ? b.minX : b.maxX
-  const z = face === 2 ? b.minZ : b.maxZ
-  const edge: P2[] =
-    face % 2 === 0
-      ? [
-          [b.minX, z],
-          [b.maxX, z],
-        ]
-      : [
-          [x, b.minZ],
-          [x, b.maxZ],
-        ]
-  if (face % 2 === 1 && seg.roofType === 'gable' && b.minZ < 0 && b.maxZ > 0)
-    edge.splice(1, 0, [x, 0])
-  const local = edge.map(([x, z]): Vec => [x, getRoofSegmentSurfaceY(seg, x, z) + 0.01, z])
-  const points = local.map(([x, y, z]): Vec => {
-    const cs = Math.cos(seg.rotation),
-      sn = Math.sin(seg.rotation)
-    const sx = seg.position[0] + x * cs + z * sn,
-      sz = seg.position[2] + z * cs - x * sn
-    const c = Math.cos(roof.rotation),
-      s = Math.sin(roof.rotation)
-    return [
-      roof.position[0] + sx * c + sz * s,
-      roof.position[1] + seg.position[1] + y,
-      roof.position[2] + sz * c - sx * s,
-    ]
-  })
-  const anchors = local.map((p, i) => ({
-    index: i,
-    nodeId: seg.id,
-    localPosition: p,
-    referencePosition: points[i]!,
-    attachment: capturePointAttachment(seg, p, { [seg.id]: seg }),
-  }))
-  return { points, anchors }
-}
-
 // Adding to an existing scene is opt-in, limited to selected roofs or one level.
 // Existing light paths (including hidden ones) are never duplicated or reset.
 export function missingEaves(nodes: Nodes, levelId: string | null, selected: string[], side = 0) {
   const all = Object.values(nodes)
-  const bound = new Set<string>()
-  for (const raw of all) {
+  const occupied = new Map<string, { a: Vec; b: Vec; offset?: number; normal?: Vec }[]>()
+  for (const raw of all as unknown[]) {
     if (!isStringLight(raw)) continue
-    for (let i = 1; i < raw.anchors.length; i++) {
-      const a = raw.anchors[i - 1]!,
-        b = raw.anchors[i]!
-      const seg = nodes[a.nodeId] as RoofSegmentNode | undefined
-      if (!seg || seg.type !== 'roof-segment' || b.nodeId !== a.nodeId || !seg.parentId) continue
-      const roof = nodes[seg.parentId] as RoofNode | undefined
-      if (roof?.type !== 'roof') continue
-      const bounds = getRoofSegmentVisibleTopBounds(seg)
-      const edges = [bounds.maxZ, bounds.maxX, bounds.minZ, bounds.minX]
-      edges.forEach((edge, face) => {
-        const axis = face % 2 ? 0 : 2
-        if (
-          Math.abs(a.localPosition[axis] - edge) > 0.05 ||
-          Math.abs(b.localPosition[axis] - edge) > 0.05 ||
-          Math.abs(a.localPosition[2 - axis]! - b.localPosition[2 - axis]!) < 0.001
-        )
-          return
-        const side =
-          (face + (Math.round((roof.rotation + seg.rotation) / (Math.PI / 2)) % 4) + 4) % 4
-        bound.add(seg.id + '@' + side)
+    for (let i = 0; i < raw.anchors.length - (raw.closed ? 0 : 1); i++) {
+      const a = raw.anchors[i]!,
+        b = raw.anchors[(i + 1) % raw.anchors.length]!
+      // A free knot or another object between two clips breaks the run.
+      if (b.index !== (a.index + 1) % raw.points.length) continue
+      if (nodes[a.nodeId]?.type !== 'roof-segment' || nodes[b.nodeId]?.type !== 'roof-segment')
+        continue
+      const spans = occupied.get(a.nodeId) ?? []
+      spans.push({
+        a: transformPoint(nodeLevelFrame(a.nodeId, nodes), a.localPosition),
+        b: transformPoint(nodeLevelFrame(b.nodeId, nodes), b.localPosition),
+        offset: raw.quickMount === 'eave' ? raw.boundary?.distance : undefined,
+        normal: a.normal,
       })
+      occupied.set(a.nodeId, spans)
     }
   }
+  const groups = new Map<string, ReturnType<typeof roofIslands>>()
+  const seen = new Set<ReturnType<typeof roofRuns>>()
   const specific = selected.some((id) => ['roof', 'roof-segment'].includes(nodes[id]?.type ?? ''))
   const result: StringLightNode[] = []
   for (const n of all) {
@@ -95,20 +47,56 @@ export function missingEaves(nodes: Nodes, levelId: string | null, selected: str
       continue
     const seg = n as RoofSegmentNode
     if (!['hip', 'gable', 'shed', 'flat'].includes(seg.roofType)) continue
-    for (const index of side === 4 ? [0, 1, 2, 3] : [side]) {
-      if (bound.has(n.id + '@' + index)) continue
+    if (seg.metadata?.isGhostPreview) continue
+    const islands = groups.get(roof.id) ?? roofIslands(nodes, seg.id)
+    groups.set(roof.id, islands)
+    const runs = roofRuns(nodes, seg.id, islands)
+    if (seen.has(runs)) continue
+    seen.add(runs)
+    const exposed = eaveIntervals(nodes, runs, defaultBoundary.distance)
+    for (const [i, run] of runs.entries()) {
+      if (exposed && !exposed[i]!.intervals.length) continue
+      const id = run.host.s.id
+      if (specific && !selected.includes(roof.id) && !selected.includes(id)) continue
+      const [x, z] = run.normal
+      const index = (Math.round(Math.atan2(x, z) / (Math.PI / 2)) + 4) % 4
+      if (side !== 4 && side !== index) continue
+      const length = Math.hypot(run.b[0] - run.a[0], run.b[1] - run.a[1])
+      const along = (p: Vec) => (p[0] - run.a[0]) * z - (p[2] - run.a[1]) * x
+      const distance = (p: Vec) => (p[0] - run.a[0]) * x + (p[2] - run.a[1]) * z
+      if (
+        occupied.get(id)?.some(({ a, b, offset, normal }) => {
+          // Manual continuation releases the boundary, but the retained
+          // supports still describe a row parallel to its outward face.
+          const sameFace = normal && normal[0] * x + normal[2] * z > 0.99
+          const inset = offset ?? (sameFace ? Math.max(0, distance(a)) : 0)
+          if (Math.abs(distance(a) - inset) > 0.05 || Math.abs(distance(b) - inset) > 0.05)
+            return false
+          const lo = Math.min(along(a), along(b)),
+            hi = Math.max(along(a), along(b))
+          return Math.min(hi, length) - Math.max(lo, 0) > 0.001
+        })
+      )
+        continue
       result.push(
-        StringLightNode.parse({
-          name: (roof.name || '屋顶') + ' · ' + sides[index] + ' C9',
-          ...bulbLook('c9', true),
-          curve: 'straight',
-          parentId: roof.parentId,
-          spacing: 0.3,
-          brightness: 2.2,
-          colors: ['#ffda93'],
-          ...eaveBinding(roof, seg, index),
-          metadata: { lighting: { side: index, channel: 'eave' } },
-        }),
+        captureLightAttachments(
+          StringLightNode.parse({
+            name: (roof.name || '屋顶') + ' · ' + sides[index] + ' C9',
+            ...bulbLook('c9', true),
+            curve: 'straight',
+            parentId: roof.parentId,
+            spacing: 0.3,
+            brightness: 2.2,
+            colors: ['#ffda93'],
+            fixture: 'clip',
+            clipAngle: 0,
+            clipMount: 'edge',
+            quickMount: 'eave',
+            ...roofOutline(nodes, id, { ...defaultBoundary, range: 'edge', edge: i }, runs).path,
+            metadata: { lighting: { side: index, channel: 'eave' } },
+          }),
+          nodes,
+        ),
       )
     }
   }

@@ -1,5 +1,6 @@
 // New kind-specific modules belong in nodes; viewer must not depend on nodes.
 // This extends the existing viewer-owned wall cutout and material implementation.
+import { SCENE_MATERIAL_SHADING } from '../../lib/materials'
 import {
   type AnyNodeId,
   getLibraryMaterialsVersion,
@@ -189,7 +190,6 @@ export class WallCutoutCache {
       this.libraryVersion !== libraryVersion ||
       (this.textureVersion !== textureVersion && this.selected.size > 0) ||
       previous.wallMode !== viewer.wallMode ||
-      previous.shading !== viewer.shading ||
       previous.textures !== viewer.textures ||
       previous.colorPreset !== viewer.colorPreset ||
       previous.sceneTheme !== viewer.sceneTheme
@@ -379,7 +379,7 @@ export class WallCutoutCache {
     }
     const materials = getMaterialsForWall(
       node,
-      viewer.shading,
+      SCENE_MATERIAL_SHADING,
       viewer.textures,
       viewer.colorPreset,
       viewer.sceneTheme,

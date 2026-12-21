@@ -1,5 +1,7 @@
 import type { AnyNodeId, NodeQuickAction } from '@pascal-app/core'
 import { updateLight } from './commands'
+import { locked } from './light-layers'
+import { beginLightDrawing } from './drawing-session'
 import { currentSupportPath } from './support-edit'
 import {
   defaultSurfaceLayout,
@@ -16,23 +18,54 @@ export function endpointStyle(
   node: StringLightNode,
   curve: 'straight' | 'sag',
 ): Partial<LightSettings> {
+  if (node.foliage) throw new Error('请通过「调整枝叶范围」重新布灯。')
   const current = currentSupportPath(node)
-  const last = current.points.length - 1
+  const spanKinds = current.spanKinds?.map((kind) =>
+    kind === 'sag' || kind === 'straight' ? curve : kind,
+  )
   return {
     mode: 'path',
-    points: [current.points[0]!, current.points[last]!],
-    anchors: current.anchors
-      .filter((a) => a.index === 0 || a.index === last)
-      .map((a) => ({ ...a, index: a.index === 0 ? 0 : 1 })),
-    closed: false,
+    points: current.points,
+    anchors: current.anchors,
+    closed: current.closed,
     blend: null,
+    ...(node.lineForm && {
+      lineForm: {
+        ...node.lineForm,
+        kind: curve === 'straight' ? 'straight' : 'drape',
+        knots: undefined,
+      },
+    }),
     curve,
+    spanKinds,
     spanSag: [],
   }
 }
 
 export function lightQuickActions({ node }: { node: StringLightNode }): NodeQuickAction[] {
-  if (node.mode !== 'path') return []
+  if (node.mode !== 'path' || locked(node)) return []
+  if (node.foliage) {
+    if (!node.surfaceTargets[0]) return []
+    return [
+      {
+        id: 'string-light:edit-foliage',
+        label: '调整枝叶范围',
+        title: '在原植物上调整范围、灯光密度或重新分布',
+        icon: { kind: 'url', src: STRING_LIGHT_ICON },
+        disabled: useEditor.getState().viewMode === '2d',
+        run: () => {
+          try {
+            beginLightDrawing(undefined, 'auto', node)
+          } catch (error) {
+            useLightDraft.setState({
+              error: error instanceof Error ? error.message : String(error),
+            })
+          }
+          return undefined
+        },
+      },
+    ]
+  }
   const surfaceTargets = node.surfaceTargets.length
     ? node.surfaceTargets
     : [...new Set(node.anchors.map((anchor) => anchor.nodeId))]
@@ -49,9 +82,9 @@ export function lightQuickActions({ node }: { node: StringLightNode }): NodeQuic
             : '缠绕',
     title:
       style === 'straight'
-        ? '拉直两端之间的灯串'
+        ? '拉直各跨，保留挂点'
         : style === 'sag'
-          ? '让两端之间自然下垂'
+          ? '所有悬挂段一起下垂'
           : style === 'follow'
             ? '沿挂点路径贴合模型表面'
             : '沿两端范围缠绕模型',
@@ -70,10 +103,6 @@ export function lightQuickActions({ node }: { node: StringLightNode }): NodeQuic
             ...(style === 'wrap' ? surfaceOptionsFromSupports(surfaceNode, node.parentId!) : {}),
             kind: style,
           })
-          if (result.missed || result.crossings || result.collisions)
-            throw new Error(
-              '这段表面存在空隙，或灯线、灯泡仍碰到模型。请微调挂点，或在「贴合与缠绕」中调整范围。',
-            )
           patch = { ...result.patch, surfaceTargets }
         } else patch = endpointStyle(node, style)
         updateLight(node.id, patch)

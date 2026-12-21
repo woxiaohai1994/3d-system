@@ -22,6 +22,7 @@ function sceneSnapshot(): SceneSnapshot {
 function isElevationRelevant(node: AnyNode | undefined): boolean {
   return (
     node?.type === 'roof' ||
+    node?.type === 'roof-segment' ||
     node?.type === 'wall' ||
     node?.type === 'slab' ||
     node?.type === 'level' ||

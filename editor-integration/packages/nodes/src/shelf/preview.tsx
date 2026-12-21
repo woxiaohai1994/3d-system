@@ -1,6 +1,6 @@
 'use client'
 
-import { useViewer } from '@pascal-app/viewer'
+import { SCENE_MATERIAL_SHADING as shading } from '@pascal-app/viewer'
 import { useEffect, useMemo } from 'react'
 import type { Material } from 'three'
 import { buildShelfGeometry } from './geometry'
@@ -32,8 +32,7 @@ import type { ShelfNode } from './schema'
  * to the grid plane below.
  */
 const ShelfPreview = ({ node }: { node: ShelfNode }) => {
-  const shading = useViewer((s) => s.shading)
-  const built = useMemo(() => buildShelfGeometry(node, undefined, shading), [node, shading])
+  const built = useMemo(() => buildShelfGeometry(node, undefined, shading), [node])
 
   useEffect(() => {
     const cloned: Material[] = []

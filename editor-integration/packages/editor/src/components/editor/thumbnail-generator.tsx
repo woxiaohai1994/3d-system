@@ -122,6 +122,9 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
 
   const generate = useCallback(
     async (event: ThumbnailGenerateEvent) => {
+      // WebGPU updates pass uniforms once per frame. Batched offscreen viewpoints
+      // must each get a fresh frame before reading back the shared target.
+      if (event.preview) await new Promise<void>((done) => requestAnimationFrame(() => done()))
       const { captureMode, cropRegion, standardSize, cameraPose, requestId } = event
       const snapLevels = event.snapLevels === true
       const transparent = event.transparent === true
@@ -132,9 +135,9 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
         isGenerating,
         async () => {
           const version = captureVersion.current
-          const onCapture = onThumbnailCaptureRef.current
+          const onCapture = event.preview ?? onThumbnailCaptureRef.current
           if (!onCapture) throw new Error('Snapshot storage is unavailable')
-          if (cameraPose && event.projectId !== useViewer.getState().projectId)
+          if (cameraPose && event.projectId !== (useViewer.getState().projectId ?? ''))
             throw new Error('The active project changed before capture')
           const thumbnailCamera = thumbnailCameraRef.current
           if (!thumbnailCamera) throw new Error('Snapshot camera is not ready')
@@ -253,7 +256,7 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
 
             restore(() => emitter.emit('thumbnail:after-capture', undefined))
             emitter.emit('thumbnail:before-capture', undefined)
-            if (cameraPose) {
+            if (cameraPose && !event.preview) {
               restore(snapLevelsToTruePositions())
               restore(temporarilyShowShadowOnly(scene))
               const wallMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>()
@@ -375,7 +378,7 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
           ) {
             throw new Error('The scene changed during capture. Try again.')
           }
-          if (cameraPose && event.projectId !== useViewer.getState().projectId) {
+          if (cameraPose && event.projectId !== (useViewer.getState().projectId ?? '')) {
             throw new Error('The active project changed during capture')
           }
           await onCapture(blob, cameraData)

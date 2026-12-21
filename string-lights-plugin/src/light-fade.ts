@@ -1,8 +1,3 @@
-export function lampLevel(theme: string | null | undefined) {
-  if (theme == null || theme === 'night') return 1
-  return theme === 'sunset' ? 0.68 : 0
-}
-
 // Retarget from the last rendered value, even when the user changes direction
 // during the delay. Fixed-time capture samples the destination independently.
 export function createLightFade(initial: number) {

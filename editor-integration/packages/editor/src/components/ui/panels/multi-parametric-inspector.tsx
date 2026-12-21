@@ -9,7 +9,7 @@ import {
   useScene,
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
-import { useCallback, useMemo } from 'react'
+import { lazy, Suspense, useCallback, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useI18n } from '../../../i18n'
 import { selectionMatchesSessionGroup } from '../../../lib/session-groups'
@@ -56,6 +56,12 @@ export function MultiParametricInspector({ footer }: { footer?: React.ReactNode 
   const def = nodeType ? nodeRegistry.get(nodeType) : undefined
   const parametrics = def?.parametrics as ParametricDescriptor<AnyNode> | undefined
 
+  const loadSection = parametrics?.multiSection
+  const Section = useMemo(() => (loadSection ? lazy(loadSection) : null), [loadSection])
+  const nodes = useScene(
+    useShallow((s) => Section ? nodeIds.map((id) => s.nodes[id]!).filter(Boolean) : []),
+  )
+
   const handleClose = useCallback(() => {
     setSelection({ selectedIds: [] })
   }, [setSelection])
@@ -65,10 +71,13 @@ export function MultiParametricInspector({ footer }: { footer?: React.ReactNode 
   const display = getTypeDisplay(nodeType)
   const title = matchedGroup
     ? `${matchedGroup.label} · ${breakdown}`
-    : breakdown || localize(display.label)
+    : nodeType.includes(':') && def?.presentation?.label
+      ? `${nodeIds.length} ${localize(def.presentation.label)}`
+      : breakdown || localize(display.label)
 
   return (
     <PanelWrapper
+      defaultExpanded={def?.extensions?.['editor:select-member-on-click'] === true}
       footer={footer}
       icon={display.icon}
       onClose={handleClose}
@@ -82,6 +91,14 @@ export function MultiParametricInspector({ footer }: { footer?: React.ReactNode 
             { name: matchedGroup.label },
           )}
         </div>
+      )}
+      {Section && nodes.every((node) => node.type === nodeType) && (
+        <Suspense fallback={null}>
+          <Section
+            nodes={nodes}
+            onUpdate={(change) => commitMultiNodeFields(nodeIds, change, parametrics)}
+          />
+        </Suspense>
       )}
       {parametrics.groups.map((group, gi) => (
         <MultiGroupFields

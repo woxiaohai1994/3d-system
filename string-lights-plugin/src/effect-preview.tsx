@@ -73,7 +73,7 @@ export function EffectPreview({ preset, value }: { preset: EffectPreset; value: 
       className="flex h-5 w-full items-center justify-between rounded-md bg-black/60 px-2"
       aria-hidden="true"
     >
-      {bulbs.map(({ color, phase }, i) => (
+      {bulbs.map(({ color, phase, station }) => (
         <span
           key={phase}
           className="h-1.5 w-1.5 rounded-full"
@@ -81,7 +81,9 @@ export function EffectPreview({ preset, value }: { preset: EffectPreset; value: 
             backgroundColor: color,
             opacity:
               0.25 +
-              0.75 * Math.min(1, brightness / 1.5) * effectStrength(preset.patch, i, phase, 0),
+              0.75 *
+                Math.min(1, brightness / 1.5) *
+                effectStrength(preset.patch, station, phase, 0),
             boxShadow: `0 0 5px 1px ${color}`,
           }}
         />

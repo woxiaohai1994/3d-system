@@ -189,9 +189,9 @@ const SHORTCUT_CATEGORIES: ShortcutCategory[] = [
     title: 'Camera',
     shortcuts: [
       {
-        keys: ['↑ / ↓ / ← / →'],
+        keys: ['WASD / ↑↓←→'],
         action: 'Move in first-person mode',
-        note: '↑↓←→ movement is available in first-person mode. In editing mode, A selects models.',
+        note: 'In editing mode, A selects models.',
       },
       {
         keys: ['Middle click'],

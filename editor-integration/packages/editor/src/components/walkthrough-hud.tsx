@@ -1,39 +1,28 @@
 'use client'
 
+import { Eye, EyeOff, Mouse } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useI18n } from '../i18n'
-import { cn } from '../lib/utils'
 import type { WalkthroughInteract } from '../store/use-first-person-hud'
+import { useWalker } from './editor/first-person/walker-state'
+
+import { WalkthroughCrosshair } from './walkthrough-crosshair'
 
 export type { WalkthroughInteract } from '../store/use-first-person-hud'
+export { WalkthroughCrosshair }
 
 export type WalkthroughHudProps = {
   floorLabel?: string | null
   zoneLabel?: string | null
   interact?: WalkthroughInteract
-  /** Pointer lock temporarily released (OS screenshot) — the pill flips to
-   *  "Click to resume" and lets clicks fall through to the canvas. */
+  hints?: [string, string][]
+  actor?: string
+  onUse?: () => void
+  onAlternate?: () => void
+  onOperate?: () => void
   suspended?: boolean
   onExit?: () => void
   children?: ReactNode
-}
-
-/** The centered walkthrough pointer: a dot that grows into a green ring over
- *  an interactable (door / window / elevator). Also mounted by the snapshot
- *  capture overlay so walk / drone framing keeps the same E-to-open pointer. */
-export function WalkthroughCrosshair({ interact }: { interact: WalkthroughInteract }) {
-  return (
-    <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
-      <div
-        className={cn(
-          'rounded-full transition-all duration-150',
-          interact
-            ? 'h-4 w-4 border-2 border-emerald-400 bg-emerald-400/10'
-            : 'h-1.5 w-1.5 bg-white/80 shadow-[0_0_2px_rgba(0,0,0,0.6)]',
-        )}
-      />
-    </div>
-  )
 }
 
 export function WalkthroughHud({
@@ -42,82 +31,112 @@ export function WalkthroughHud({
   interact = null,
   suspended = false,
   onExit,
+  hints,
+  actor,
+  onUse,
+  onAlternate,
+  onOperate,
   children,
 }: WalkthroughHudProps) {
   const { t: uiText } = useI18n()
 
-  const kbdClass = 'rounded border border-border/60 bg-white/10 px-1.5 py-0.5 font-mono text-[10px]'
-  const pillClass =
-    'flex items-center gap-1.5 rounded-full border border-border/40 bg-background/70 px-3 py-1 text-muted-foreground text-xs backdrop-blur-xl'
-  const exitContent = (
-    <>
-      <kbd className={kbdClass}>Esc</kbd>
-      {uiText('to exit')}{' '}
-    </>
+  const hidden = useWalker((s) => s.controlsHidden)
+  const kbdClass =
+    'rounded border border-white/30 bg-white/10 px-1.5 py-0.5 font-sans text-xs font-medium'
+  const toggle = (
+    <button
+      type="button"
+      className="pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-full bg-zinc-950/80 px-3 text-xs text-white hover:bg-zinc-950"
+      aria-label={uiText(hidden ? 'Show controls' : 'Hide controls')}
+      aria-keyshortcuts="U"
+      onClick={() => useWalker.setState({ controlsHidden: !hidden })}
+    >
+      {hidden ? <Eye size={15} /> : <EyeOff size={15} />}
+      <kbd className={kbdClass}>U</kbd>
+      {uiText(hidden ? 'Show controls' : 'Hide controls')}
+    </button>
   )
-
+  if (hidden) return <div className="absolute right-4 bottom-4 z-30">{toggle}</div>
+  const wall = interact?.target?.startsWith('wall:')
   return (
-    <div className="dark pointer-events-none absolute inset-0 z-30 text-foreground">
-      <div className="absolute top-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5">
-        {floorLabel && (
-          <div className="font-medium text-[10px] text-muted-foreground uppercase tracking-wider">
-            {floorLabel}
-          </div>
-        )}
-        {zoneLabel && (
-          <div className="corner-smooth rounded-full border border-border/40 bg-background/80 px-3 py-1 font-medium text-sm shadow-elevation-3 backdrop-blur-xl">
-            {zoneLabel}
-          </div>
-        )}
+    <div className="dark pointer-events-none absolute inset-0 z-30 text-white">
+      <div className="absolute inset-x-2 top-4 flex flex-col items-center gap-2">
         {children}
-      </div>
-
-      <WalkthroughCrosshair interact={interact} />
-
-      <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-2">
-        {suspended ? (
-          <div className={pillClass}>
-            <span className="font-medium text-foreground">{uiText('Click')}</span>
-            <span>{uiText('or')}</span>
-            <kbd className={kbdClass}>P</kbd>
-            <span>{uiText('to resume')}</span>
-            <span className="text-muted-foreground/60">·</span>
-            {exitContent}
+        {(actor || floorLabel || zoneLabel) && (
+          <div className="rounded-full bg-zinc-950/75 px-3 py-1 text-xs">
+            {[actor, floorLabel, zoneLabel].filter(Boolean).join(' · ')}
           </div>
-        ) : (
-          <>
-            <div className={pillClass}>
-              <kbd className={kbdClass}>P</kbd>
-              {uiText('free cursor')}{' '}
-            </div>
-            {onExit ? (
-              <button
-                className={cn(pillClass, 'pointer-events-auto')}
-                onClick={onExit}
-                type="button"
-              >
-                {exitContent}
-              </button>
-            ) : (
-              <div className={pillClass}>{exitContent}</div>
-            )}
-          </>
         )}
       </div>
-
+      <WalkthroughCrosshair interact={interact} />
       {interact && (
-        <div className="absolute top-1/2 left-1/2 mt-7 -translate-x-1/2 whitespace-nowrap">
-          <div className="corner-smooth flex items-center gap-1.5 rounded-full border border-border/40 bg-background/80 px-3 py-1 text-xs shadow-elevation-3 backdrop-blur-xl">
-            <kbd className="rounded border border-border/60 bg-white/10 px-1.5 py-0.5 font-mono text-[10px]">
-              E
-            </kbd>
-            <span className="text-muted-foreground">{uiText('or click to')}</span>
-            <span className="font-medium">
-              {interact.verb} {interact.label}
-            </span>
-          </div>
+        <div className="absolute top-1/2 left-1/2 mt-6 flex max-w-[94vw] -translate-x-1/2 items-center gap-2 rounded-full bg-zinc-950/90 px-3 py-1.5 text-sm whitespace-nowrap">
+          {wall && <span>{uiText('At the exterior wall')}</span>}
+          {interact.hint ? (
+            <span role="status">{interact.verb}</span>
+          ) : (
+            <button
+              type="button"
+              onClick={onUse}
+              className="pointer-events-auto flex min-h-8 min-w-0 items-center gap-1.5 rounded-full bg-white px-3 font-medium text-zinc-950 hover:bg-zinc-200"
+              aria-label={[interact.verb, interact.label].filter(Boolean).join(' ')}
+            >
+              <kbd className="rounded border border-black/20 px-1.5 text-xs">E</kbd>
+              <span className="truncate">
+                {interact.verb} {interact.label}
+              </span>
+            </button>
+          )}
+          {interact.alternate && (
+            <button
+              className="pointer-events-auto flex min-h-8 items-center gap-2 px-1"
+              type="button"
+              onClick={onAlternate}
+            >
+              <kbd className={kbdClass}>F</kbd>
+              {interact.alternate}
+            </button>
+          )}
+          {interact.operate && (
+            <button
+              className="pointer-events-auto flex min-h-8 items-center gap-2 px-1"
+              type="button"
+              onClick={onOperate}
+            >
+              <kbd className={kbdClass}>G</kbd>
+              {interact.operate}
+            </button>
+          )}
         </div>
       )}
+      <div className="absolute inset-x-3 bottom-4 flex flex-col items-center gap-2 text-sm">
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-xl bg-zinc-950/85 px-4 py-2.5">
+          <span className="flex items-center gap-1.5">
+            <Mouse size={15} />
+            {uiText('Drag to look')}
+          </span>
+          {hints?.map(([key, label]) => (
+            <span key={key} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <kbd className={kbdClass}>{key}</kbd>
+              {label}
+            </span>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+          <span className="flex min-h-9 items-center rounded-full bg-zinc-950/80 px-3">
+            {uiText(suspended ? 'Click the scene or press P to resume' : 'P to pause')}
+          </span>
+          {toggle}
+          <button
+            type="button"
+            className="pointer-events-auto flex min-h-9 items-center gap-1.5 rounded-full bg-zinc-950/80 px-3 hover:bg-zinc-950"
+            onClick={onExit}
+          >
+            <kbd className={kbdClass}>Esc</kbd>
+            {uiText('to exit')}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

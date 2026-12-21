@@ -71,7 +71,15 @@ export function collectAssembly(
     if (part.type === 'building') {
       part.parentId = null
       if (!full.has(part.id)) {
-        const { wallWash, variant, ...metadata } = part.metadata
+        const {
+          wallWash,
+          variant,
+          atlasParts,
+          atlasMembers,
+          atlasTheme,
+          atlasLights,
+          ...metadata
+        } = part.metadata
         part.metadata = { ...metadata, partialAssembly: true }
       }
     }
@@ -203,11 +211,8 @@ export function positionAssembly(asset: Assembly, { x, z, degrees }: Pose) {
   return copy
 }
 
-export function placeAssembly(asset: Assembly, pose: Pose) {
+export function assemblyPlugins(asset: Assembly) {
   const scene = useScene.getState()
-  if (scene.readOnly) throw new Error('当前工程只读。')
-  const site = scene.nodes[scene.rootNodeIds[0]!]
-  if (site?.type !== 'site') throw new Error('请先打开一个有地块的工程。')
   const plugins = new Set(scene.installedPlugins)
   for (const n of Object.values(asset.nodes)) {
     const def = nodeRegistry.get(n.type)
@@ -217,6 +222,15 @@ export function placeAssembly(asset: Assembly, pose: Pose) {
     if (plugin && plugin !== 'pascal:core') plugins.add(plugin)
     if (n.metadata?.wallWash) plugins.add('xiaohai:string-lights')
   }
+  return [...plugins]
+}
+
+export function placeAssembly(asset: Assembly, pose: Pose) {
+  const scene = useScene.getState()
+  if (scene.readOnly) throw new Error('当前工程只读。')
+  const site = scene.nodes[scene.rootNodeIds[0]!]
+  if (site?.type !== 'site') throw new Error('请先打开一个有地块的工程。')
+  const plugins = assemblyPlugins(asset)
   const copy = positionAssembly(asset, pose)
   for (const id of copy.rootNodeIds) copy.nodes[id]!.parentId = site.id
   // One history entry for nodes, the site's children, material instances and collections.
@@ -228,7 +242,7 @@ export function placeAssembly(asset: Assembly, pose: Pose) {
     },
     materials: { ...scene.materials, ...copy.materials },
     collections: { ...scene.collections, ...copy.collections },
-    installedPlugins: [...plugins],
+    installedPlugins: plugins,
   })
   for (const id of [site.id, ...Object.keys(copy.nodes)]) scene.markDirty(id as AnyNodeId)
   return copy.rootNodeIds

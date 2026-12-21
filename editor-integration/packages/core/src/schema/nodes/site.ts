@@ -2,9 +2,9 @@
 
 import dedent from 'dedent'
 import { z } from 'zod'
-import { migrateFilmAnimation } from '../../utils/film-migration'
 import { BaseNode, nodeType, objectId } from '../base'
-import { SceneAnimation } from '../scene-animation'
+
+import { StudioDocument } from '../studio'
 import { TerrainData } from '../terrain'
 
 // 2D Polygon
@@ -33,15 +33,8 @@ export const SiteNode = BaseNode.extend({
    * so ~11 KB of base64 zeroes does not land in every saved scene.
    */
   terrain: TerrainData.optional(),
-  animation: z.preprocess((raw, ctx) => {
-    if (raw === undefined) return raw
-    try {
-      return migrateFilmAnimation(raw)
-    } catch (error) {
-      ctx.addIssue({ code: 'custom', message: `动画迁移失败：${String(error)}` })
-      return z.NEVER
-    }
-  }, SceneAnimation.optional()),
+  studio: StudioDocument.optional(),
+  animation: z.unknown().optional(),
   children: z.array(z.string()).default([]),
 }).describe(
   dedent`

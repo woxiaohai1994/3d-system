@@ -1,6 +1,6 @@
 import type { AnyNode, AnyNodeId } from '@pascal-app/core'
 import type { SceneGraph } from '@pascal-app/core/clone-scene-graph'
-import { isStringLight, StringLightNode } from '@xiaohai/pascal-string-lights/schema'
+import { isStringLight, type StringLightNode, SavedStringLight } from '@xiaohai/pascal-string-lights/schema'
 import { z } from 'zod'
 import { apiGraphSchema } from './graph-schema'
 export const children = (n: AnyNode) =>
@@ -37,7 +37,7 @@ export function validateAssembly(asset: SceneGraph) {
     visited.add(id)
     const light: unknown = n
     if (isStringLight(light)) {
-      StringLightNode.parse(light)
+      SavedStringLight.parse(light)
       if (lightHosts(light).some((host) => !asset.nodes[host as AnyNodeId]))
         throw new Error('灯串缺少挂接物件，请连同支撑物一起保存。')
     }

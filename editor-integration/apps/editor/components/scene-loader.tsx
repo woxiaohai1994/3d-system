@@ -6,6 +6,7 @@
 import { useScene } from '@pascal-app/core'
 import { applySceneGraphToEditor, type SceneGraph } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
+import { preloadSceneItems } from '@pascal-app/nodes'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AIProvider } from '@/components/ai-panel'
@@ -73,6 +74,8 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const lightPreview = isLightPreviewQuery(searchParams)
+
+  useEffect(() => preloadSceneItems(initialScene.nodes), [initialScene])
 
   const handleLoad = useCallback(async () => upgradeHomes(initialScene), [initialScene])
 
@@ -208,7 +211,7 @@ export function SceneLoader({ initialScene, meta }: SceneLoaderProps) {
 
   return (
     <AIProvider key={meta.id} projectId={`scene:${meta.id}`}>
-      <div className="relative h-screen w-screen">
+      <div className="scene-editor relative h-screen w-screen">
         {conflict && (
           <div className="pointer-events-auto absolute top-4 left-1/2 z-50 w-full max-w-md -translate-x-1/2 rounded-lg border border-border bg-background p-4 shadow-xl">
             <h2 className="font-semibold text-sm">{t('Another session saved first — refresh?')}</h2>

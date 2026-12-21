@@ -12,20 +12,6 @@ import { SiteNode } from './schema'
 export const siteDefinition: NodeDefinition<typeof SiteNode> = {
   kind: 'site',
   schemaVersion: 5,
-  extensions: {
-    'pascal:node-reference-paths': [
-      ['animation', 'shots', '*', 'cameraId'],
-      ['animation', 'activeCameraId'],
-      ['animation', 'cameraMarkers', '*', 'cameraId'],
-      ['animation', 'tracks', '*', 'nodeId'],
-      ['animation', 'tracks', '*', 'parentId'],
-      ['animation', 'tracks', '*', 'follow', 'target', 'nodeId'],
-      ['animation', 'tracks', '*', 'points', '*', 'rig', 'target', 'nodeId'],
-      ['animation', 'tracks', '*', 'points', '*', 'rig', 'focus', 'target', 'nodeId'],
-      ['animation', 'tracks', '*', 'segments', '*', 'target', 'nodeId'],
-      ['animation', 'tracks', '*', 'segments', '*', 'center', 'nodeId'],
-    ],
-  },
   schema: SiteNode,
   category: 'site',
 

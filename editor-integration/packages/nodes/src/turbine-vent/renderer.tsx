@@ -17,6 +17,7 @@ import {
   createSurfaceRoleMaterial,
   resolveMaterialRef,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useFrame } from '@react-three/fiber'
@@ -49,7 +50,6 @@ const TurbineVentRenderer = ({ node: storeNode }: { node: TurbineVentNode }) => 
   const headRef = useRef<THREE.Group>(null)
   useRegistry(storeNode.id, 'turbine-vent', ref)
   const handlers = useNodeEvents(storeNode, 'turbine-vent')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -129,7 +129,6 @@ const TurbineVentRenderer = ({ node: storeNode }: { node: TurbineVentNode }) => 
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.slots,
     node.material,
     node.materialPreset,

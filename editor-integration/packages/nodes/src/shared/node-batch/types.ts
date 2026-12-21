@@ -8,7 +8,7 @@ import type { BufferGeometry, Material, Matrix4, Mesh, Object3D } from 'three'
  * `(levelId, material, attribute-signature, castShadow, receiveShadow)`;
  * membership changes are incremental instance adds/deletes.
  *
- * Batched kinds: items, columns, ceilings and slabs (level-parented), doors
+ * Batched kinds: items, columns, ceilings and slabs (level-parented), static items on level items, doors
  * and windows (wall-hosted, resolved to the host wall's level). Walls keep
  * their own merged-geometry batch and cutaway lifecycle.
  *
@@ -36,6 +36,8 @@ export type BatchEntry = {
   levelId: string
   /** Stable node/part identity for mutable surface geometry. */
   allocationKey?: string
+  /** Preserve the authored detail of previously unbatched hosted objects. */
+  hosted?: boolean
   /** Source mesh in the node's mounted subtree; draw-hidden while batched. */
   mesh: Mesh
   geometry: BufferGeometry

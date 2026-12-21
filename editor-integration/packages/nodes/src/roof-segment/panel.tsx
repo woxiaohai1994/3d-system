@@ -31,6 +31,7 @@ import { useI18n } from '@pascal-app/editor/i18n'
 import { useViewer } from '@pascal-app/viewer'
 import { Check, Copy, Move, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useCallback } from 'react'
+import { RoofSupportControl } from '../roof/support-control'
 
 const ROOF_TYPE_OPTIONS: { label: string; value: RoofType }[] = [
   { label: 'Hip', value: 'hip' },
@@ -109,6 +110,7 @@ export default function RoofSegmentPanel() {
   const node = useScene((s) =>
     selectedId ? (s.nodes[selectedId as AnyNode['id']] as RoofSegmentNode | undefined) : undefined,
   )
+  const host = useScene((s) => (node?.parentId ? s.nodes[node.parentId as AnyNodeId] : null))
   const autoRidgeVentEnabled = useScene((s) => {
     const current = selectedId
       ? (s.nodes[selectedId as AnyNode['id']] as RoofSegmentNode | undefined)
@@ -327,6 +329,10 @@ export default function RoofSegmentPanel() {
       title={node.name || uiText('Roof Segment')}
       width={300}
     >
+      {host?.type === 'roof' &&
+        host.children.length === 1 &&
+        !managedLeanToRoofSegment &&
+        node.roofType !== 'conical' && <RoofSupportControl node={host} />}
       <PanelSection title={uiText('Roof Type')}>
         <SegmentedControl
           onChange={(v) => handleRoofTypeChange(v)}

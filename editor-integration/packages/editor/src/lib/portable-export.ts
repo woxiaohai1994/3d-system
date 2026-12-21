@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createMeshesFromMultiMaterialMesh } from 'three/examples/jsm/utils/SceneUtils.js'
 import { StaticGeometryGenerator } from 'three-mesh-bvh'
 import { cloneExportUserData } from './export-user-data'
 
@@ -980,16 +981,37 @@ export function createUsdzScene(source: THREE.Object3D): THREE.Object3D {
   const cloneObject = (object: THREE.Object3D): THREE.Object3D => {
     let clone: THREE.Object3D
     const mesh = object as THREE.Mesh
-    if (mesh.isMesh && (mesh.geometry.getAttribute('position')?.count ?? 0) > 0) {
+    const materials = mesh.isMesh ? materialsOf(mesh) : []
+    if (materials.length && (mesh.geometry.getAttribute('position')?.count ?? 0) > 0) {
       const geometry = mesh.geometry.clone()
       geometry.applyMatrix4(mesh.matrixWorld)
       if (mesh.matrixWorld.determinant() < 0) reverseWindingPreservingNormals(geometry)
-      const material = Array.isArray(mesh.material)
-        ? mesh.material.length === 1
-          ? cloneMaterialForUsdz(mesh.material[0]!)
-          : mesh.material.map(cloneMaterialForUsdz)
-        : cloneMaterialForUsdz(mesh.material)
-      clone = new THREE.Mesh(geometry, material)
+      if (materials.length > 1 && geometry.groups.length) {
+        // Three's USDZ exporter writes materialBind subsets without declaring
+        // their family type. Bind one material per mesh on the baked clone.
+        geometry.groups = geometry.groups.filter(
+          (group) => group.count > 0 && materials[group.materialIndex ?? 0],
+        )
+        // SceneUtils reads normalized components but writes raw typed arrays.
+        for (const [key, attribute] of Object.entries(geometry.attributes)) {
+          if (!attribute.normalized) continue
+          const values = new Float32Array(attribute.count * attribute.itemSize)
+          for (let i = 0; i < values.length; i++)
+            values[i] = attribute.getComponent(
+              Math.floor(i / attribute.itemSize),
+              i % attribute.itemSize,
+            )
+          geometry.setAttribute(key, new THREE.BufferAttribute(values, attribute.itemSize))
+        }
+        const parts = createMeshesFromMultiMaterialMesh(new THREE.Mesh(geometry, materials))
+        for (const child of parts.children) {
+          const part = child as THREE.Mesh<THREE.BufferGeometry, THREE.Material>
+          part.material = cloneMaterialForUsdz(part.material)
+        }
+        clone = parts
+      } else {
+        clone = new THREE.Mesh(geometry, cloneMaterialForUsdz(materials[0]!))
+      }
     } else {
       clone = new THREE.Group()
     }

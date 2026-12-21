@@ -9,12 +9,21 @@ import type { StringLightNode, Vec3 } from './schema'
 type Nodes = Readonly<Record<string, AnyNode>>
 type FrameOf = (id: string) => Frame | undefined
 
+export function hasWrapAxis(light: StringLightNode) {
+  return (
+    light.mode === 'wrap' &&
+    light.surfaceTargets.length === 1 &&
+    light.anchors[0]?.index === 0 &&
+    light.anchors[0].nodeId === light.surfaceTargets[0]
+  )
+}
+
 export function bindLightScatter(
   light: StringLightNode,
   nodes: Nodes,
   frameOf: FrameOf = (id) => nodeSceneFrame(id, nodes),
 ): StringLightNode {
-  if (light.mode !== 'scatter') return light
+  if (light.mode !== 'scatter' && !hasWrapAxis(light)) return light
   const hostId =
     light.scatterAttachment?.nodeId ??
     (light.surfaceTargets.length === 1 ? light.surfaceTargets[0] : undefined)
@@ -36,8 +45,33 @@ export function resolveLightScatter(
   nodes: Nodes,
   frameOf: FrameOf = (id) => nodeSceneFrame(id, nodes),
 ): { node: StringLightNode; warning?: string } {
-  if (light.mode !== 'scatter' || !light.scatterAttachment) return { node: light }
+  if (light.mode !== 'scatter' && light.mode !== 'wrap') return { node: light }
   const target = frameOf(light.id)
+  if (!light.scatterAttachment) {
+    // Earlier wraps stored only the axis. Its foot follows the host but the original
+    // azimuth is unknown, so keep the saved phase until the next explicit binding.
+    if (!target || !hasWrapAxis(light)) return { node: light }
+    const { nodeId, localPosition: position, attachment } = light.anchors[0]!
+    const result = resolvePointSetAttachment(
+      { nodeId, points: [{ position, attachment }] },
+      target,
+      nodes,
+      frameOf,
+    )
+    if (!result) return { node: light }
+    const [x, y, z] = result.points[0]!
+    return {
+      node: {
+        ...light,
+        scatterFrame: [
+          [x, y, z],
+          [x + 1, y, z],
+          [x, y + 1, z],
+          [x, y, z + 1],
+        ],
+      },
+    }
+  }
   const resolved =
     target && resolvePointSetAttachment(light.scatterAttachment, target, nodes, frameOf)
   if (!resolved)

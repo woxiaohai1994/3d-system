@@ -1,5 +1,17 @@
 --- a/src/atmosphere/controls.tsx
 +++ b/src/atmosphere/controls.tsx
+@@ -45,9 +45,9 @@
+ } from './weather-audio'
+ import { useReducedMotionPreference } from './weather-preferences'
+
+-const SELECT_CLASS =
++export const SELECT_CLASS =
+   'min-h-9 w-full min-w-0 rounded-md border border-sidebar-border bg-sidebar px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring'
+-const BUTTON_CLASS =
++export const BUTTON_CLASS =
+   'flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md border border-sidebar-border px-3 text-xs hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50'
+ const PRESET_BUTTON_CLASS =
+   'flex min-h-14 min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs leading-tight transition-transform duration-150 [&:active:not(:focus-visible)]:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transform-none motion-reduce:transition-none'
 @@ -110,7 +110,7 @@
    icon: LucideIcon
  }[]
@@ -9,21 +21,100 @@
    label,
    value,
    choices,
-@@ -200,7 +200,12 @@
+@@ -158,7 +158,7 @@
+   title: string
+ }
+
+-function AdvancedDisclosure({
++export function AdvancedDisclosure({
+   children,
+   description,
+   icon: Icon,
+@@ -200,19 +200,29 @@
    )
  }
 
 -export default function AtmosphereControls() {
 +export type AtmosphereControlSlots = {
 +  sky?: ReactNode
++  advanced?: ReactNode
 +  weather?: ReactNode
 +}
 +
-+export default function AtmosphereControls({ sky, weather: weatherControls }: AtmosphereControlSlots) {
++export default function AtmosphereControls({ sky, advanced, weather: weatherControls }: AtmosphereControlSlots) {
    const { t: uiText, label: uiLabel } = useI18n()
 
++  const environmentEnabled = useEnvironmentStore((state) => state.environmentEnabled)
++  const setEnvironmentEnabled = useEnvironmentStore((state) => state.setEnvironmentEnabled)
    const settings = useEnvironmentStore((state) => state.skySettings)
-@@ -383,6 +388,7 @@
+   const enabled = useEnvironmentStore((state) => state.skyEnabled)
+   const playing = useEnvironmentStore((state) => state.skyPlaying)
+   const motion = useEnvironmentStore((state) => state.skyMotion)
+   const setEnabled = useEnvironmentStore((state) => state.setSkyEnabled)
+-  const setSettings = useEnvironmentStore((state) => state.setSkySettings)
++  const setSettings = (patch: Partial<SkySettings>) =>
++    useEnvironmentStore.getState().setSkySettings(patch, 'edit')
+   const setPlaying = useEnvironmentStore((state) => state.setSkyPlaying)
+   const setMotion = useEnvironmentStore((state) => state.setSkyMotion)
+   const weather = useEnvironmentStore((state) => state.weatherSettings)
+-  const setWeather = useEnvironmentStore((state) => state.setWeatherSettings)
++  const setWeather = (patch: Partial<WeatherSettings>) =>
++    useEnvironmentStore.getState().setWeatherSettings(patch, 'edit')
+   const controlId = useId()
+   const reducedMotion = useReducedMotionPreference()
+   const thunderConsented = useSyncExternalStore(
+@@ -249,11 +259,13 @@
+   const skyAvailable = enabled || precipitationActive
+   const weatherStateLabel =
+     weatherPreset?.label ?? (weather.storm ? 'Mixed · lightning' : 'Mixed rain and snow')
+-  const atmosphereStatus = enabled
+-    ? 'Environment sky active'
+-    : precipitationActive
+-      ? 'Weather sky active'
+-      : 'Scene theme active'
++  const atmosphereStatus = !environmentEnabled
++    ? 'Scene theme active'
++    : enabled
++      ? 'Environment sky active'
++      : precipitationActive
++        ? 'Weather sky active'
++        : 'Scene theme active'
+   const thunderHint = audioFeedback
+     ? audioFeedback
+     : reducedMotion
+@@ -305,6 +317,15 @@
+
+   return (
+     <div className="flex min-w-0 flex-col gap-4">
++      <label className="flex min-h-9 cursor-pointer items-center justify-between gap-3 px-3 text-xs font-medium">
++        <span>{uiText("Enable Environment")}</span>
++        <input
++          checked={environmentEnabled}
++          className="size-4 shrink-0 accent-primary"
++          onChange={(event) => setEnvironmentEnabled(event.target.checked)}
++          type="checkbox"
++        />
++      </label>
+       <div
+         aria-label={uiText("Atmosphere settings")}
+         aria-orientation="horizontal"
+@@ -370,19 +391,20 @@
+             </span>
+             <input
+               aria-describedby={`${controlId}-sky-status`}
+-              checked={enabled}
++              checked={environmentEnabled && enabled}
+               className="h-4 w-4 shrink-0 accent-primary"
+-              onChange={(event) => setEnabled(event.target.checked)}
++              onChange={(event) => setEnabled(event.target.checked, 'edit')}
+               type="checkbox"
+             />
+           </label>
+-          {!enabled ? (
++          {environmentEnabled && !enabled ? (
+             <p className={META_CLASS}>
+               {precipitationActive
+                 ? uiText("Precipitation temporarily supplies its weather sky; the environment sky toggle stays off.")
                  : uiText("Pascal’s scene theme currently supplies the background.")}
              </p>
            ) : null}
@@ -31,7 +122,7 @@
          </section>
 
          <fieldset
-@@ -536,6 +542,7 @@
+@@ -536,6 +558,7 @@
              onChange={(wind) => setWeather({ wind })}
              value={weather.wind}
            />
@@ -39,6 +130,82 @@
 
            {weather.storm ? (
              <div className="flex min-w-0 flex-col gap-1">
+@@ -662,6 +685,7 @@
+         role="tabpanel"
+       >
+         <h2 className="sr-only">{uiText("Advanced sky controls")}</h2>
++        {advanced}
+         {!skyAvailable ? (
+           <p className={META_CLASS} role="status">{uiText("Enable the environment sky or precipitation to edit advanced sky controls.")}{' '}</p>
+         ) : null}
+@@ -799,7 +823,7 @@
+               <input
+                 checked={motion}
+                 className="h-4 w-4 shrink-0 accent-primary"
+-                onChange={(event) => setMotion(event.target.checked)}
++                onChange={(event) => setMotion(event.target.checked, 'edit')}
+                 type="checkbox"
+               />
+             </label>
+--- a/src/atmosphere/time-orbit.tsx
++++ b/src/atmosphere/time-orbit.tsx
+@@ -2,7 +2,8 @@
+
+ import { useI18n } from '@pascal-app/editor/i18n'
+ import { Moon, Sun } from 'lucide-react'
+-import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
++import { useEffect, useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
++import { useEnvironmentStore } from '../store'
+ import { formatSkyTime, skyPeriod, wrap } from './settings'
+ import type { SolarState } from './solar'
+
+@@ -30,6 +31,7 @@
+ type Drag = {
+   pointer: number
+   initial: number
++  wasEnabled: boolean
+   hours: number
+   last: number | null
+   lastAngle: number
+@@ -56,6 +58,9 @@
+
+   const id = useId()
+   const drag = useRef<Drag | null>(null)
++  useEffect(() => () => {
++    if (drag.current) useEnvironmentStore.setState({ skyScrubbing: false })
++  }, [])
+   const valueRef = useRef(value)
+   const onChangeRef = useRef(onChange)
+   valueRef.current = value
+@@ -116,7 +121,11 @@
+     if (!active) return
+     drag.current = null
+     if (element.hasPointerCapture(active.pointer)) element.releasePointerCapture(active.pointer)
+-    if (cancel) onChangeRef.current(active.initial)
++    if (cancel) {
++      onChangeRef.current(active.initial)
++      useEnvironmentStore.getState().setEnvironmentEnabled(active.wasEnabled)
++    }
++    useEnvironmentStore.setState({ skyScrubbing: false })
+   }
+
+   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+@@ -227,6 +236,7 @@
+           drag.current = {
+             pointer: event.pointerId,
+             initial: wrap(valueRef.current, 24),
++            wasEnabled: useEnvironmentStore.getState().environmentEnabled,
+             hours: wrap(valueRef.current, 24),
+             last: null,
+             lastAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX),
+@@ -235,6 +245,7 @@
+             bounds,
+           }
+           event.currentTarget.setPointerCapture(event.pointerId)
++          useEnvironmentStore.setState({ skyScrubbing: true })
+         }}
+         onPointerMove={move}
+         onPointerUp={(event) => {
 --- a/src/panel.tsx
 +++ b/src/panel.tsx
 @@ -29,7 +29,7 @@

@@ -219,6 +219,8 @@ export interface SnapshotCaptureFailedEvent {
 }
 
 export interface ThumbnailGenerateEvent {
+  /** An ephemeral preview is delivered here without invoking snapshot storage. */
+  preview?: (blob: Blob) => void
   projectId: string
   requestId?: string
   /** World-space pose for a standard capture without moving the viewport camera. */

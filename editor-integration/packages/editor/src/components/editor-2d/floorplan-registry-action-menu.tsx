@@ -20,6 +20,7 @@ import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useReducedMotion } from '../../hooks/use-reduced-motion'
 import { useI18n } from '../../i18n'
+import { selectionLocked } from '../../lib/selection-grouping'
 import { resolveMoveActionNode } from '../../lib/direct-manipulation'
 import { getFloorplanNodeExtension } from '../../lib/floorplan/floorplan-extension'
 import {
@@ -39,7 +40,6 @@ import useInteractionScope, {
   useMovingNode,
 } from '../../store/use-interaction-scope'
 import { NodeActionMenu } from '../editor/node-action-menu'
-import { deleteSceneCamera } from '../scene-camera/delete-camera'
 import { IconRefGlyph } from '../ui/icon-ref'
 
 function SideAddGlyph({ direction }: { direction: 'left' | 'right' }) {
@@ -152,6 +152,7 @@ export function FloorplanRegistryActionMenu() {
   // Only show for registered kinds (skip legacy kinds — they have their
   // own FloorplanActionMenuLayer entries).
   const selectedKind = useScene((s) => (selectedId ? (s.nodes[selectedId]?.type ?? null) : null))
+  const locked = useScene((s) => selectionLocked(selectedId ? s.nodes[selectedId] : undefined))
   const canCurve = useScene((s) => {
     if (!selectedId) return false
     const selectedNode = s.nodes[selectedId]
@@ -256,8 +257,8 @@ export function FloorplanRegistryActionMenu() {
   const canMove =
     !registryMoveDisabled(node) &&
     (!!def.capabilities.movable || !!def.floorplanMoveTarget || !!def.affordanceTools?.move)
-  const canDuplicate = def.capabilities.duplicable !== false
-  const canDelete = def.capabilities.deletable !== false
+  const canDuplicate = !locked && def.capabilities.duplicable !== false
+  const canDelete = !locked && def.capabilities.deletable !== false
   const canAddHole = node.type === 'slab' || node.type === 'ceiling'
 
   const handleMove = () => {
@@ -362,10 +363,6 @@ export function FloorplanRegistryActionMenu() {
   }
 
   const handleDelete = () => {
-    if (node.type === 'scene-camera') {
-      deleteSceneCamera(selectedId)
-      return
-    }
     sfxEmitter.emit('sfx:item-delete')
     useScene.getState().deleteNode(selectedId)
     useViewer.getState().setSelection({ selectedIds: [] })

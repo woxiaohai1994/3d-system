@@ -1,3 +1,4 @@
+import { readDecorationGuide } from '@pascal-app/core/schema'
 import { Box3, Mesh, Vector3 } from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -71,6 +72,7 @@ export async function inspectModel(bytes: Buffer): Promise<ModelFacts> {
     sanitized.buffer.slice(sanitized.byteOffset, sanitized.byteOffset + sanitized.byteLength),
     '',
   )
+  const guide = readDecorationGuide(gltf.scene.children)
   const box = new Box3().setFromObject(gltf.scene, true)
   const dimensions = box.getSize(new Vector3()).toArray() as [number, number, number]
   let vertexCount = 0,
@@ -92,6 +94,8 @@ export async function inspectModel(bytes: Buffer): Promise<ModelFacts> {
         m.dispose()
     }
   })
+  if (guide === null)
+    throw new Error('模型的 OAK_LIGHTS 装饰数据无效，请检查模式、坐标和点数。')
   return {
     min: box.min.toArray() as ModelFacts['min'],
     max: box.max.toArray() as ModelFacts['max'],

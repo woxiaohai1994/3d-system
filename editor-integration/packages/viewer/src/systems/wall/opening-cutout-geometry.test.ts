@@ -155,6 +155,23 @@ describe('buildOpeningCutoutShape', () => {
   })
 })
 
+test('the native profile follows the effective window style even if an older arch value survived a style swap', () => {
+  const window = WindowNode.parse({
+    windowType: 'bay',
+    openingShape: 'arch',
+    openingKind: 'window',
+  })
+  const rect = { left: -1, right: 1, bottom: 0, top: 2 }
+  expect(containsPoint(buildOpeningCutoutShape(window, rect).getPoints(), 1, 2)).toBe(true)
+  expect(
+    containsPoint(
+      buildOpeningCutoutShape({ ...window, openingKind: 'opening' }, rect).getPoints(),
+      1,
+      2,
+    ),
+  ).toBe(false)
+})
+
 describe('buildOpeningCutoutGeometry', () => {
   test('extrudes the rect through the depth, centered on the mid-plane', () => {
     const door = DoorNode.parse({})

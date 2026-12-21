@@ -226,7 +226,9 @@ test('light footprint registers with shared moving and candidate anchor APIs, in
     expect(a.x - anchors[i]!.x).toBeCloseTo(1)
     expect(a.z - anchors[i]!.z).toBeCloseTo(2)
   })
-  const reference = { ...anchors[0]!, nodeId: 'other', x: anchors[0]!.x + 0.03, z: 20 }
+  // Place the candidate outside the entire footprint so the near edge is unambiguous.
+  const edge = anchors.reduce((a, b) => a.x > b.x ? a : b)
+  const reference = { ...edge, nodeId: 'other', x: edge.x + 0.03, z: 20 }
   expect(
     resolveAlignmentForActiveBuilding({ moving: anchors, candidates: [reference], threshold: 0.08 })
       .snap?.dx,
@@ -314,7 +316,10 @@ test('mounted drawing tool uses the same snapped point for preview and commit, c
     ({
       position,
       localPosition: position,
-      nativeEvent: { timeStamp: stamp++, detail: 1, altKey: false, target: null },
+      nativeEvent: {
+        timeStamp: stamp++, detail: 1, altKey: false,
+        target: { closest: (selector: string) => selector === '[data-floorplan-scene]' },
+      },
     }) as never
   try {
     renderer = await create(createElement(LightTool))
@@ -334,10 +339,10 @@ test('mounted drawing tool uses the same snapped point for preview and commit, c
     await act(async () => {
       emitter.emit('grid:click', event([2.13, 0, 7]))
     })
-    const id = useLightDraft.getState().nodeId!
-    const saved = useScene.getState().nodes[id as never] as unknown as { points: number[][] }
-    expect(saved.points[1]![0]).toBeCloseTo(2.1)
-    expect(saved.points[1]![1]).toBeCloseTo(2.5)
+    const { points, nodeId } = useLightDraft.getState()
+    expect(nodeId).toBeNull()
+    expect(points[1]![0]).toBeCloseTo(2.1)
+    expect(points[1]![1]).toBeCloseTo(2.5)
     await act(async () => {
       emitter.emit('grid:move', event([2.13, 0, 8]))
     })
@@ -346,9 +351,10 @@ test('mounted drawing tool uses the same snapped point for preview and commit, c
       useLightDraft.getState().finish?.()
     })
     expect(useAlignmentGuides.getState().guides).toHaveLength(0)
-    expect(
-      (useScene.getState().nodes[id as never] as unknown as { points: number[][] }).points,
-    ).toHaveLength(2)
+    const [id] = useViewer.getState().selection.selectedIds
+    const saved = useScene.getState().nodes[id as never] as unknown as { points: number[][] }
+    expect(saved.points).toEqual(points)
+    expect(saved.points).toHaveLength(2)
   } finally {
     await renderer?.unmount()
     useLightDraft.setState(originalDraft)

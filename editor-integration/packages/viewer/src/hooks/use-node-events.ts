@@ -6,6 +6,7 @@ import {
   type NodeEvent,
 } from '@pascal-app/core'
 import type { ThreeEvent } from '@react-three/fiber'
+import { isViewFocusBlocker } from '../lib/view-focus'
 import useViewer from '../store/use-viewer'
 import { isNodeHiddenByWallCutaway } from '../systems/wall/wall-cutaway-visibility'
 
@@ -18,7 +19,11 @@ type NodeByKind<K extends AnyNodeType> = Extract<AnyNode, { type: K }>
 
 export function useNodeEvents<K extends AnyNodeType>(node: NodeByKind<K>, type: K) {
   const emit = (suffix: EventSuffix, e: ThreeEvent<PointerEvent>) => {
-    if (suffix !== 'leave' && isNodeHiddenByWallCutaway(node.id)) return
+    if (
+      suffix !== 'leave' &&
+      (isNodeHiddenByWallCutaway(node.id) || isViewFocusBlocker(e.object, e.camera, node.id))
+    )
+      return
     const eventKey = `${type}:${suffix}` as `${K}:${EventSuffix}`
     const localPoint = e.object.worldToLocal(e.point.clone())
     const payload: NodeEvent<NodeByKind<K>> = {

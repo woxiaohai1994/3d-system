@@ -21,6 +21,8 @@ import {
   type RoofPlanBounds,
   type RoofSegmentNode,
   type RoofType,
+  collectSiblingRoofEntries,
+  roofOverlapEntry,
   roofOverlapEntryOwns,
   roofPlanBoundsOverlap,
   sceneRegistry,
@@ -1820,7 +1822,7 @@ function buildOccludingRoofInterior(
   const parent = nodes[node.parentId as AnyNodeId]
   if (parent?.type !== 'roof') return null
 
-  const roofEntries = collectSiblingRoofEntries(parent, nodes)
+  const roofEntries = collectSiblingRoofEntries(parent, nodes, getEffectiveNode)
   const currentEntry = roofEntries.find(({ segment }) => segment.id === node.id)
   if (!currentEntry) return null
   const targetRoofInverse = composeRoofTransform(parent).invert()
@@ -1871,48 +1873,6 @@ function buildOccludingRoofInterior(
   }
 
   return combinedInterior
-}
-
-function roofOverlapEntry(
-  roof: RoofNode,
-  segment: RoofSegmentNode,
-  nodes: Record<string, AnyNode>,
-) {
-  const supportSegment =
-    roof.support?.kind === 'roof' ? nodes[roof.support.roofSegmentId as AnyNodeId] : undefined
-  return {
-    roofId: String(roof.id),
-    segmentId: String(segment.id),
-    supportRoofId:
-      supportSegment?.type === 'roof-segment' && supportSegment.parentId
-        ? String(supportSegment.parentId)
-        : undefined,
-    supportRoofSegmentId:
-      roof.support?.kind === 'roof' ? String(roof.support.roofSegmentId) : undefined,
-    roofType: segment.roofType,
-    width: segment.width,
-    depth: segment.depth,
-  }
-}
-
-function collectSiblingRoofEntries(
-  targetRoof: RoofNode,
-  nodes: Record<string, AnyNode>,
-): Array<{ roof: RoofNode; segment: RoofSegmentNode }> {
-  const parent = targetRoof.parentId ? nodes[targetRoof.parentId as AnyNodeId] : undefined
-  const orderedRoofIds =
-    parent && 'children' in parent && Array.isArray(parent.children)
-      ? parent.children.filter((id): id is RoofNode['id'] => nodes[id]?.type === 'roof')
-      : [targetRoof.id]
-  if (!orderedRoofIds.includes(targetRoof.id)) orderedRoofIds.push(targetRoof.id)
-
-  return orderedRoofIds.flatMap((roofId) => {
-    const roof = getEffectiveNode(nodes[roofId] as RoofNode)
-    return (roof.children ?? []).flatMap((segmentId) => {
-      const segment = nodes[segmentId as AnyNodeId]
-      return segment?.type === 'roof-segment' ? [{ roof, segment: getEffectiveNode(segment) }] : []
-    })
-  })
 }
 
 function composeRoofTransform(roof: RoofNode): THREE.Matrix4 {

@@ -1,35 +1,80 @@
 --- a/src/atmosphere/layer.tsx
 +++ b/src/atmosphere/layer.tsx
-@@ -1,6 +1,6 @@
+@@ -1,6 +1,7 @@
  'use client'
- 
+
 -import { useScene } from '@pascal-app/core'
 +import { getScenePlaybackTime, registerScenePlaybackSampler, useScene } from '@pascal-app/core'
++import { useViewer } from '@pascal-app/viewer'
  import { useFrame, useThree } from '@react-three/fiber'
  import { type ComponentType, useEffect, useMemo, useRef } from 'react'
  import { useEnvironmentStore } from '../store'
-@@ -11,6 +11,7 @@
+@@ -11,8 +12,10 @@
  import { weatherRequiresSky } from './weather-sky'
  import { WeatherLayer } from './weather'
  import { WeatherSurfaces } from './weather-surfaces'
 +import { nightFactor, setSurroundingsNightFactor } from '../surroundings/night-lighting'
- 
+
  type AtmosphereLayerProps = {
++  initialHour?: number
    /** The host supplies its public viewer atmosphere seam; beta.5 does not publish it yet. */
-@@ -40,6 +41,7 @@
- 
- function ActiveAtmosphere({ atmosphereComponent: SceneAtmosphere }: AtmosphereLayerProps) {
+   atmosphereComponent: ComponentType<{ source: SkyProvider }>
+ }
+@@ -38,9 +41,30 @@
+   )
+ }
+
+-function ActiveAtmosphere({ atmosphereComponent: SceneAtmosphere }: AtmosphereLayerProps) {
++// Only the preview clock moves. Saving, undo and camera playback use the exact target.
++function timeTransition(from: number, target: number) {
++  const forward = wrap(target - from, 24)
++  // Prefer forward motion for a half-day jump, including round-off at midnight.
++  const distance = forward <= 12 + 1e-6 ? forward : forward - 24
++  if (Math.abs(distance) <= 0.5 || (typeof window !== 'undefined' &&
++    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) return null
++  // Give sunrise and sunset (05–07 and 17–19) four times the screen time.
++  const stretch = (hour: number) =>
++    hour + 3 * (2 * Math.floor(hour / 12) + Math.min(2, Math.max(0, wrap(hour, 12) - 5)))
++  const start = stretch(from)
++  const span = stretch(from + distance) - start
++  return { start, span, elapsed: 0, duration: 0.18 + Math.abs(distance) * 0.08 }
++}
++
++function ActiveAtmosphere({ atmosphereComponent: SceneAtmosphere, initialHour }: AtmosphereLayerProps) {
    const scene = useThree((state) => state.scene)
+-  const runtime = useMemo(() => ({ ...useEnvironmentStore.getState().skySettings }), [])
 +  const renderer = useThree((state) => state.gl)
-   const runtime = useMemo(() => ({ ...useEnvironmentStore.getState().skySettings }), [])
++  const runtime = useMemo(() => {
++    const settings = { ...useEnvironmentStore.getState().skySettings }
++    if (initialHour !== undefined && settings.sunMode === 'time' &&
++        timeTransition(initialHour, settings.timeOfDay)) settings.timeOfDay = initialHour
++    return settings
++  }, [])
    const weatherSignal = useMemo(() => getSceneWeatherSignal(scene), [scene])
    const weatherRuntime = useMemo(
-@@ -68,7 +70,20 @@
+     () => ({ ...useEnvironmentStore.getState().weatherSettings, flash: weatherSignal.flash }),
+@@ -50,6 +74,9 @@
+     () => createSkyProvider(runtime, weatherRuntime),
+     [runtime, weatherRuntime],
+   )
++  const transition = useRef<ReturnType<typeof timeTransition>>(null)
++  const sampling = useRef(false)
++  const startHour = useRef(initialHour)
+   const lastSettings = useRef(useEnvironmentStore.getState().skySettings)
+   const lastWeatherSettings = useRef(useEnvironmentStore.getState().weatherSettings)
+   const lastFlash = useRef(weatherSignal.flash)
+@@ -68,10 +95,34 @@
      }
    }, [scene, source])
- 
+
 +  useEffect(() => registerScenePlaybackSampler((seconds) => {
++    // Ordinary history commits also publish null, without entering playback.
++    if (seconds === null && !sampling.current) return
++    sampling.current = seconds !== null
 +    const state = useEnvironmentStore.getState()
++    transition.current = null
++    startHour.current = undefined
++    lastSettings.current = state.skySettings
 +    Object.assign(runtime, state.skySettings)
 +    if (seconds !== null && state.skyPlaying)
 +      runtime.timeOfDay = wrap(state.skySettings.timeOfDay + seconds * 24 / 120, 24)
@@ -45,6 +90,48 @@
      const state = useEnvironmentStore.getState()
      const settingsChanged = state.skySettings !== lastSettings.current
      const weatherChanged = state.weatherSettings !== lastWeatherSettings.current
++    const target = state.skySettings.timeOfDay
++    if (startHour.current !== undefined || target !== lastSettings.current.timeOfDay) {
++      transition.current = timeTransition(startHour.current ?? runtime.timeOfDay, target)
++      startHour.current = undefined
++    }
+     if (settingsChanged) {
+       Object.assign(runtime, state.skySettings)
+       lastSettings.current = state.skySettings
+@@ -82,6 +133,24 @@
+     }
+     const dt = Math.min(delta, 0.1)
+     if (state.skyMotion) cloudTime.current += dt
++    const change = transition.current
++    if (change) {
++      if (state.skyPlaying || state.skyScrubbing || runtime.sunMode !== 'time' ||
++          useViewer.getState().isExporting) {
++        transition.current = null
++        runtime.timeOfDay = target
++      } else {
++        // A slow first shader compilation must not eat the entire sunset.
++        change.elapsed += Math.min(dt, 0.05)
++        const t = Math.min(1, change.elapsed / change.duration)
++        const phase = change.start + change.span * t * t * (3 - 2 * t)
++        const local = wrap(phase, 18)
++        const hour = local < 5 ? local : local < 13 ? 5 + (local - 5) / 4 : local - 6
++        runtime.timeOfDay = t === 1 ? target : wrap(12 * Math.floor(phase / 18) + hour, 24)
++        if (t === 1) transition.current = null
++      }
++      setSurroundingsNightFactor(nightFactor(runtime, state.skyEnabled))
++    }
+     if (state.skyPlaying) {
+       runtime.timeOfDay = wrap(runtime.timeOfDay + (dt * 24) / 120, 24)
+       lastPublished.current += dt
+@@ -98,7 +167,7 @@
+       useEnvironmentStore.setState({ skySettings: settings })
+     }
+     const flashChanged = weatherSignal.flash !== lastFlash.current
+-    if (settingsChanged || weatherChanged || flashChanged || state.skyMotion || state.skyPlaying) {
++    if (change || settingsChanged || weatherChanged || flashChanged || state.skyMotion || state.skyPlaying) {
+       weatherRuntime.flash = weatherSignal.flash
+       source.update(runtime, cloudTime.current, weatherRuntime)
+       lastFlash.current = weatherSignal.flash
 --- a/src/atmosphere/weather.tsx
 +++ b/src/atmosphere/weather.tsx
 @@ -1,19 +1,22 @@
@@ -71,7 +158,30 @@
    Vector3,
    type Camera,
    type UniformNode,
-@@ -166,7 +169,7 @@
+@@ -57,6 +60,6 @@
+ function createDropGeometry(): BufferGeometry {
+-  const halfWidth = 0.012
+-  const halfHeight = 0.58
++  const halfWidth = 0.006
++  const halfHeight = 0.19
+   const positions = new Float32Array([
+     -halfWidth,
+     -halfHeight,
+@@ -129,7 +132,12 @@
+   material.name = 'environment-rain-material'
+   material.colorNode = TSL.vec3(0.68, 0.82, 1)
+   const visible = TSL.step(TSL.hash(seed.mul(113.9).add(21.7)), intensity)
+-  material.opacityNode = visible.mul(intensity.mul(0.34).add(0.09))
++  // Soften the camera-local volume. Avoid screen-filling streaks at the
++  // near plane and taper each drop into the mist, without another pass.
++  const distance = TSL.length(TSL.positionView)
++  const near = TSL.smoothstep(1.5, 5, distance)
++  const tail = TSL.smoothstep(-0.19, 0.19, TSL.positionGeometry.y)
++  material.opacityNode = visible.mul(near).mul(tail.mul(-0.78).add(1)).mul(intensity.mul(0.23).add(0.06))
+   material.maskNode = visible.greaterThan(0.5)
+   material.positionNode = TSL.vec3(
+     TSL.cameraPosition.x.add(randomX).add(drift).add(localX),
+@@ -166,7 +174,7 @@
    }
  }
  
@@ -80,7 +190,7 @@
    const resources = useMemo(
      () => createRainFieldResources(useEnvironmentStore.getState().weatherSettings),
      [],
-@@ -174,6 +177,9 @@
+@@ -174,6 +182,9 @@
    const getThree = useThree((state) => state.get)
  
    useEffect(() => () => disposeRainFieldResources(resources), [resources])
@@ -90,7 +200,7 @@
    useEffect(() => {
      resources.uniforms.intensity.value = settings.rain
      resources.uniforms.wind.value = settings.wind
-@@ -318,96 +324,85 @@
+@@ -318,96 +329,85 @@
    resources.positions.needsUpdate = true
  }
  
@@ -252,7 +362,7 @@
    const resources = useMemo(
      () => createSnowFieldResources(useEnvironmentStore.getState().weatherSettings),
      [],
-@@ -415,6 +410,9 @@
+@@ -415,6 +415,9 @@
    const getThree = useThree((state) => state.get)
  
    useEffect(() => () => disposeSnowFieldResources(resources), [resources])
@@ -262,7 +372,7 @@
    useEffect(() => {
      resources.uniforms.intensity.value = settings.snow
      resources.uniforms.wind.value = settings.wind
-@@ -433,19 +431,25 @@
+@@ -433,19 +436,25 @@
    const reducedMotion = useReducedMotionPreference()
    const pageVisible = usePageVisible()
    const renderPaused = useViewer((state) => state.renderPaused)

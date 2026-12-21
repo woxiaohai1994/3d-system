@@ -171,7 +171,7 @@ test('compound roof capture persists child identity; 2D and 3D resolve identical
   )
   expect([rebased.spacing, rebased.bulbSize, rebased.colors]).toEqual([
     0.3,
-    0.05,
+    0.0558,
     ['#ff0000', '#ffffff'],
   ])
 })

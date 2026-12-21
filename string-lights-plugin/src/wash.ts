@@ -48,7 +48,7 @@ export function washEmitters(
     power: new InstancedBufferAttribute(new Float32Array(j * 3), 3),
     beam: { cosine: Math.cos((26 * Math.PI) / 180) },
     reach: distance,
-    radius: 0.09,
-    intensity: 1,
+    radius: 0,
+    intensity: 0.092,
   }
 }

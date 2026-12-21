@@ -1,4 +1,14 @@
-import { type MotionSegment, type MotionTarget, sampleMotionEasing } from '@pascal-app/core'
+import {
+  bezierPoint,
+  pathLengths,
+  locatePathDistance,
+  pathDistanceAt,
+  inverseMotionEasing,
+  straightBezierHandles,
+  type MotionSegment,
+  type MotionTarget,
+  sampleMotionEasing,
+} from '@pascal-app/core'
 import { Euler, Quaternion, Vector3 } from 'three'
 import { createPathOrientation } from './path-orientation'
 
@@ -97,32 +107,35 @@ export function createTransformMotionEvaluator(
     const a = points[index]!,
       b = points[index + 1]!,
       segment = segments[index]!
-    let start = v(a.position),
-      end = v(b.position)
-    let handles = segment.handles
-    if (segment.path === 'bezier' && segment.knots?.length) {
-      const knots = segment.knots
-      const next = knots.findIndex((k) => k.at > u)
-      const right = next < 0 ? undefined : knots[next]
-      const left = knots[(next < 0 ? knots.length : next) - 1]
-      start = v(left?.position ?? a.position)
-      end = v(right?.position ?? b.position)
-      handles = [
-        left?.outgoing ?? segment.handles?.[0] ?? [0, 0, 0],
-        right?.incoming ?? segment.handles?.[1] ?? [0, 0, 0],
-      ]
-      u = (u - (left?.at ?? 0)) / ((right?.at ?? 1) - (left?.at ?? 0))
-    }
     if (segment.path === 'bezier') {
-      const tangent = end.clone().sub(start).divideScalar(3)
-      const c = start.clone().add(handles ? v(handles[0]) : tangent)
-      const d = end.clone().add(handles ? v(handles[1]) : tangent.clone().negate())
-      return start
-        .multiplyScalar((1 - u) ** 3)
-        .addScaledVector(c, 3 * (1 - u) ** 2 * u)
-        .addScaledVector(d, 3 * (1 - u) * u ** 2)
-        .addScaledVector(end, u ** 3)
+      const knots = segment.knots
+      if (!knots?.length)
+        return v(
+          bezierPoint(
+            a.position,
+            b.position,
+            segment.handles ?? straightBezierHandles(a.position, b.position),
+            u,
+          ),
+        )
+      const next = knots.findIndex((k) => k.at > u)
+      const right = knots[next],
+        left = knots[(next < 0 ? knots.length : next) - 1]
+      const t = (u - (left?.at ?? 0)) / ((right?.at ?? 1) - (left?.at ?? 0))
+      return v(
+        bezierPoint(
+          left?.position ?? a.position,
+          right?.position ?? b.position,
+          [
+            left?.outgoing ?? segment.handles?.[0] ?? [0, 0, 0],
+            right?.incoming ?? segment.handles?.[1] ?? [0, 0, 0],
+          ],
+          t,
+        ),
+      )
     }
+    const start = v(a.position),
+      end = v(b.position)
     if (segment.path === 'orbit' && segment.center) {
       const center = anchors(segment.center)
       const x = start.clone().sub(center),
@@ -173,13 +186,21 @@ export function createTransformMotionEvaluator(
       end = raw(index, 1),
       dt = interval(index)
     if (segment.path === 'smooth') {
-      const m0 = velocity(index).multiplyScalar(dt),
-        m1 = velocity(index + 1).multiplyScalar(dt)
-      return start
-        .multiplyScalar(2 * u * u * u - 3 * u * u + 1)
-        .addScaledVector(m0, u * u * u - 2 * u * u + u)
-        .addScaledVector(end, -2 * u * u * u + 3 * u * u)
-        .addScaledVector(m1, u * u * u - u * u)
+      return v(
+        bezierPoint(
+          start.toArray(),
+          end.toArray(),
+          [
+            velocity(index)
+              .multiplyScalar(dt / 3)
+              .toArray(),
+            velocity(index + 1)
+              .multiplyScalar(-dt / 3)
+              .toArray(),
+          ],
+          u,
+        ),
+      )
     }
     const result = raw(index, u)
     if (segment.path === 'bezier' || segment.rhythm !== 'continuous') return result
@@ -202,23 +223,28 @@ export function createTransformMotionEvaluator(
     return result
   }
   const distances = new Map<number, number[]>()
-  const uniformProgress = (index: number, u: number) => {
+  const segmentLengths = (index: number) => {
     let lengths = distances.get(index)
     if (!lengths) {
-      lengths = [0]
-      let previous = path(index, 0)
-      for (let n = 1; n <= 128; n++) {
-        const current = path(index, n / 128)
-        lengths.push(lengths[n - 1]! + current.distanceTo(previous))
-        previous = current
-      }
+      const samples = Array.from({ length: 129 }, (_, n) => path(index, n / 128))
+      lengths = pathLengths(samples, (a, b) => a.distanceTo(b))
       distances.set(index, lengths)
     }
-    const distance = lengths[128]! * u
-    const at = lengths.findIndex((length) => length >= distance)
-    if (at <= 0) return u
-    const span = lengths[at]! - lengths[at - 1]!
-    return (at - 1 + (span > 1e-10 ? (distance - lengths[at - 1]!) / span : 0)) / 128
+    return lengths
+  }
+  const timeFractionAt = (index: number, u: number) => {
+    const segment = segments[index]!
+    if (segment.rhythm === 'hold') return u === 1 ? 1 : 0
+    if (segment.rhythm === 'continuous') return u
+    const lengths = segmentLengths(index),
+      total = lengths.at(-1)!
+    const progress = total > 1e-10 ? pathDistanceAt(lengths, u) / total : u
+    return segment.rhythm === 'ease' ? inverseMotionEasing(segment.easing, progress) : progress
+  }
+  const uniformProgress = (index: number, u: number) => {
+    const lengths = segmentLengths(index)
+    const total = lengths.at(-1)!
+    return total > 1e-10 ? locatePathDistance(lengths, total * u).u : u
   }
   const pathOrientation = createPathOrientation(points, segments, path, options.forwardAxis ?? 1)
   const sampleSegment = (index: number, u: number) => {
@@ -289,5 +315,6 @@ export function createTransformMotionEvaluator(
     sampleState,
     duration,
     positionAt: path,
+    timeFractionAt,
   }
 }

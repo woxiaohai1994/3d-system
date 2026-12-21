@@ -18,15 +18,13 @@ import { applyLightShading, type LightDisplayMaterial } from './shading'
 test('presets compose without changing bulb geometry, spacing, seed or environmental variation', () => {
   const base = parseLightSettings({
     bulbHead: 'c6',
-    arrangement: 'alternating',
-    mountJitter: 0.5,
     seed: 37,
     bulbSize: 0.022,
     spacing: 0.27,
   })
   const layout = makeLayout(base).bulbs.map(({ color, ...rest }) => rest)
   for (const color of colorPresets) {
-    const patch = colorPresetPatch(color.id, false)
+    const patch = colorPresetPatch(color.id)
     expect(
       Object.keys(patch).every((key) => ['colors', 'colorRule', 'blockSize'].includes(key)),
     ).toBe(true)
@@ -34,7 +32,6 @@ test('presets compose without changing bulb geometry, spacing, seed or environme
       const glow = effectPresetPatch(effect.id)
       expect(Object.keys(glow).sort()).toEqual(['brightness', 'effect', 'effectSpeed'])
       const changed = parseLightSettings({ ...base, ...patch, ...glow })
-      expect(changed.smart).toBe(false)
       expect(matchesPreset(changed, patch)).toBe(true)
       expect(matchesPreset(changed, glow)).toBe(true)
       expect(makeLayout(changed).bulbs.map(({ color, ...rest }) => rest)).toEqual(layout)
@@ -43,27 +40,24 @@ test('presets compose without changing bulb geometry, spacing, seed or environme
   }
 })
 
-test('smart template cannot enable smart implicitly and fixed templates preserve smart preference', () => {
+test('random palettes are repeatable and replacing presets leaves defaults intact', () => {
   const presets = [
     {
       ...colorPresets[0]!,
-      id: 'smart-random',
+      id: 'seeded',
       patch: { colors: ['#ff0000', '#00ff00'], colorRule: 'random' as const },
     },
   ]
-  expect(() => colorPresetPatch('smart-random', false, presets)).toThrow('开启智能款')
-  const smart = parseLightSettings({
-    smart: true,
-    ...colorPresetPatch('smart-random', true, presets),
-  })
-  expect(smart.colorRule).toBe('random')
-  expect(makeLayout(smart)).toEqual(makeLayout(smart))
-  expect(parseLightSettings({ ...smart, smart: false }).colorRule).toBe('sequence')
-  expect(parseLightSettings({ ...smart, ...colorPresetPatch('warm-white', true) }).smart).toBe(true)
-  const patch = colorPresetPatch('warm-white', false)
+  const random = parseLightSettings(colorPresetPatch('seeded', presets))
+  expect(random.colorRule).toBe('random')
+  expect(makeLayout(random)).toEqual(makeLayout(random))
+  expect(parseLightSettings({ ...random, ...colorPresetPatch('warm-white') }).colorRule).toBe(
+    'uniform',
+  )
+  const patch = colorPresetPatch('warm-white')
   patch.colors[0] = '#000000'
-  expect(colorPresetPatch('warm-white', false).colors).toEqual(['#ffe2a0'])
-  expect(() => colorPresetPatch('missing', true)).toThrow()
+  expect(colorPresetPatch('warm-white').colors).toEqual(['#ffe2a0'])
+  expect(() => colorPresetPatch('missing')).toThrow()
   expect(() => effectPresetPatch('missing')).toThrow()
 })
 
@@ -81,7 +75,7 @@ test('glow presets reach per-instance emission; animation changes brightness wit
     const n = parseLightSettings({
       distribution: 'count',
       count: 12,
-      ...colorPresetPatch('orange-purple', false),
+      ...colorPresetPatch('orange-purple'),
       ...effectPresetPatch(preset.id),
     })
     const built = buildLightGeometry(n)
@@ -147,7 +141,7 @@ test('saved library overrides system presets, adds custom presets and rejects un
 
 test('solid and untextured display materials retain animated emission and restore without changing shared materials', () => {
   const node = parseLightSettings({
-    ...colorPresetPatch('red-blue-white', false),
+    ...colorPresetPatch('red-blue-white'),
     ...effectPresetPatch('sparkle'),
   })
   const built = buildLightGeometry(node)
@@ -157,19 +151,19 @@ test('solid and untextured display materials retain animated emission and restor
   const original = bulb.material as MeshStandardNodeMaterial
   const shared = createSurfaceRoleMaterial('furnishing', 'clay') as LightDisplayMaterial
   const sharedEmission = shared.emissiveNode
-  for (const textures of [true, false]) {
-    const restore = applyLightShading(built.group, 'solid', textures, 'clay', 'studio')
+  for (const time of [0.41, 0.91, 1.41]) {
+    const restore = applyLightShading(built.group)
     const replacement = bulb.material as LightDisplayMaterial
-    expect(replacement).not.toBe(original)
+    expect(replacement).toBe(original)
     expect(replacement.emissiveNode).toBe(original.emissiveNode)
     const before = Array.from(bulb.geometry.getAttribute('lightEmission').array)
-    built.animate(textures ? 0.41 : 0.91)
+    built.animate(time)
     expect(Array.from(bulb.geometry.getAttribute('lightEmission').array)).not.toEqual(before)
     expect(shared.emissiveNode).toBe(sharedEmission)
     restore()
     expect(bulb.material).toBe(original)
   }
-  const restore = applyLightShading(built.group, 'rendered', true, 'clay', 'studio')
+  const restore = applyLightShading(built.group)
   expect(bulb.material).toBe(original)
   restore()
   built.dispose()

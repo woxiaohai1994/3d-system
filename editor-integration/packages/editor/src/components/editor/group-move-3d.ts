@@ -16,6 +16,7 @@ import { useViewer } from '@pascal-app/viewer'
 import { type Camera, Plane, type Raycaster, Vector2, Vector3 } from 'three'
 import { GROUP_MOVE_DRAG_LABEL } from '../../lib/contextual-help'
 import { isHistoryShortcut } from '../../lib/history'
+import { selectsMemberOnClick } from '../../lib/selection-grouping'
 import { sfxEmitter } from '../../lib/sfx-bus'
 import useAlignmentGuides from '../../store/use-alignment-guides'
 import useEditor, {
@@ -77,7 +78,8 @@ export function armGroupMove3d(args: {
   const sceneNodes = useScene.getState().nodes
   if (classifyParticipant(sceneNodes[nodeId], levelId, sceneNodes) === null) return false
 
-  suppressBoxSelectForPointer(args.nativeEvent)
+  const selectMember = selectsMemberOnClick(selectedIds, sceneNodes)
+  suppressBoxSelectForPointer(args.nativeEvent, { markHandled: !selectMember })
 
   const ndc = new Vector2()
   const setNDC = (x: number, y: number) => {
@@ -331,10 +333,10 @@ export function armGroupMove3d(args: {
   const onUp = (e: PointerEvent) => {
     if (e.pointerId !== pointerId) return
     if (!session) {
-      // Plain click — enter the group pick-up, parity with the single-item
-      // click-to-move. Eat the click so the selection manager's click
-      // handling doesn't collapse the multi-selection underneath it.
       removeListeners()
+      // The selection box arms from an arbitrary anchor. Let the canvas
+      // resolve the actual member under the pointer on release.
+      if (selectMember) return
       swallowNextClick()
       useViewer.getState().setInputDragging(true)
       setTimeout(() => useViewer.getState().setInputDragging(false), 0)

@@ -247,3 +247,31 @@ describe('floorplan camera sync', () => {
     ])
   })
 })
+
+test('inspection keeps a pending 2D target through a temporary 3D close-up and resumes navigation', () => {
+  const applied: CameraPose[] = []
+  const published: number[] = []
+  const bridge = createFloorplanCameraSyncBridge({
+    applyCameraPose: (pose) => applied.push(pose),
+    publishNavigationPose: (pose) => published.push(pose.viewWidth),
+  })
+  bridge.receiveCameraPose(cameraPose)
+  bridge.receiveNavigationPose({
+    source: '2d',
+    revision: 1,
+    target: [10, 1, -4],
+    azimuth: 0.1,
+    viewWidth: 7,
+  })
+  const restore = bridge.beginInspection()
+  bridge.receiveCameraPose({ ...cameraPose, viewWidth: 0.65 })
+  bridge.receiveCameraPose({ ...cameraPose, viewWidth: 0.54 })
+  restore()
+  restore()
+  expect(applied).toHaveLength(2)
+  expect(applied[1]).toEqual(applied[0])
+  expect(applied[1]?.target).toEqual([10, 1, -4])
+  bridge.receiveCameraPose(applied[1]!)
+  bridge.receiveCameraPose({ ...cameraPose, viewWidth: 18 })
+  expect(published).toEqual([12, 18])
+})

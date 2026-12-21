@@ -9,6 +9,9 @@ import { useI18n } from '@pascal-app/editor/i18n'
 import { MAX_ENVIRONMENT_BRIGHTNESS, normalizeEnvironmentBrightness } from '@pascal-app/viewer'
 import { useCallback, useEffect, useRef } from 'react'
 
+import { EnvironmentAdvanced } from './environment-advanced'
+import { beginAtmosphereDrag } from './project-environment'
+
 function EnvironmentBrightness({ site, readOnly }: { site: SiteNode; readOnly: boolean }) {
   const { t } = useI18n()
   const dragging = useRef(false)
@@ -43,6 +46,7 @@ function EnvironmentBrightness({ site, readOnly }: { site: SiteNode; readOnly: b
 
   return (
     <fieldset
+      data-brightness-preview=""
       disabled={readOnly}
       className="min-w-0 disabled:opacity-50"
       onPointerDownCapture={(event) => {
@@ -120,13 +124,53 @@ function GroundSnow({ site, readOnly }: { site: SiteNode; readOnly: boolean }) {
 export default function EnvironmentSettings() {
   const site = useScene((s) => s.nodes[s.rootNodeIds[0]!])
   const readOnly = useScene((s) => s.readOnly)
+  const drag = useRef<{ pointer: number; finish: (commit: boolean) => void } | null>(null)
+  const finish = useCallback((pointer: number, commit: boolean) => {
+    const active = drag.current
+    if (active?.pointer !== pointer) return
+    drag.current = null
+    active.finish(commit)
+  }, [])
+  useEffect(() => {
+    if (!site?.id || readOnly) return
+    return () => {
+      if (drag.current) finish(drag.current.pointer, false)
+    }
+  }, [finish, site?.id, readOnly])
   if (site?.type !== 'site') return <EnvironmentPanel />
   return (
-    <EnvironmentPanel
-      atmosphere={{
-        sky: <EnvironmentBrightness site={site} readOnly={readOnly} />,
-        weather: <GroundSnow site={site} readOnly={readOnly} />,
+    <div
+      className="contents"
+      role="presentation"
+      onPointerDownCapture={(event) => {
+        const input = event.target
+        if (
+          drag.current ||
+          !event.isPrimary ||
+          event.button !== 0 ||
+          !(input instanceof HTMLInputElement) ||
+          input.type !== 'range' ||
+          input.closest('[data-brightness-preview]') ||
+          useEnvironmentStore.getState().activeSection !== 'atmosphere'
+        )
+          return
+        const end = beginAtmosphereDrag(site.id)
+        if (end) {
+          drag.current = { pointer: event.pointerId, finish: end }
+          input.setPointerCapture(event.pointerId)
+        }
       }}
-    />
+      onPointerUp={(event) => finish(event.pointerId, true)}
+      onPointerCancel={(event) => finish(event.pointerId, false)}
+      onLostPointerCapture={(event) => finish(event.pointerId, false)}
+    >
+      <EnvironmentPanel
+        atmosphere={{
+          sky: <EnvironmentBrightness site={site} readOnly={readOnly} />,
+          advanced: <EnvironmentAdvanced key={site.id} site={site} readOnly={readOnly} />,
+          weather: <GroundSnow site={site} readOnly={readOnly} />,
+        }}
+      />
+    </div>
   )
 }

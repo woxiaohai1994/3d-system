@@ -40,6 +40,7 @@ import { ADDITION, Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg'
 import { computeBoundsTree } from 'three-mesh-bvh'
 import { ensureRenderableGeometryAttributes, prepareBrushForCSG } from '../../lib/csg-utils'
 import { setGroupsSortedByMaterial } from '../../lib/geometry-groups'
+import { BUILD_BUDGET_MS, buildStart } from '../../lib/build-budget'
 import { timeSpan } from '../../lib/perf-tracks'
 import { buildTerrainPerimeterFillGeometry } from '../../lib/terrain-perimeter-fill'
 import { clearLevelMiterCache, getCachedLevelMiters } from './level-miter-cache'
@@ -615,7 +616,6 @@ let useFrameNb = 0
 const DRAG_FLUSH_MS = 80
 const MAX_WALL_REBUILDS_PER_FRAME = 8
 const WALL_PROGRESSIVE_DIRTY_THRESHOLD = MAX_WALL_REBUILDS_PER_FRAME
-const WALL_PROGRESSIVE_TIME_BUDGET_MS = 8
 const HEAVY_WALL_OPENINGS = 6
 let lastWallDirtyAtMs = 0
 let unmountedFrames = 0
@@ -630,7 +630,7 @@ function wallRebuildExitReason(
 ): 'cap' | 'budget' | 'heavy' | null {
   if (!initialBuild && rebuiltThisFrame >= MAX_WALL_REBUILDS_PER_FRAME) return 'cap'
   if (rebuiltThisFrame === 0) return null
-  if (elapsedMs >= WALL_PROGRESSIVE_TIME_BUDGET_MS) return 'budget'
+  if (elapsedMs >= BUILD_BUDGET_MS) return 'budget'
   const wall = nodes[wallId as AnyNodeId]
   if (wall?.type !== 'wall') return null
   let cutouts = 0
@@ -752,7 +752,7 @@ function consumeWallBuildFrame(initialBuild: boolean) {
   const useProgressiveWallRebuilds =
     initialBuild || dirtyWallCount > WALL_PROGRESSIVE_DIRTY_THRESHOLD
   let rebuiltWallsThisFrame = 0
-  const rebuildFrameStartedAt = now
+  const rebuildFrameStartedAt = useProgressiveWallRebuilds && hasDirtyWalls ? buildStart(now) : now
   let deferWallRebuilds = false
   let exitReason: 'cap' | 'budget' | 'heavy' | null = null
 
@@ -849,7 +849,7 @@ function consumeWallBuildFrame(initialBuild: boolean) {
     const useProgressiveAdjacentRebuilds =
       initialBuild || pendingCount > WALL_PROGRESSIVE_DIRTY_THRESHOLD
     let rebuiltAdjacentThisFrame = 0
-    const adjacentFrameStartedAt = performance.now()
+    const adjacentFrameStartedAt = buildStart()
     let deferAdjacentRebuilds = false
 
     for (const [levelId, pendingIds] of pendingAdjacentByLevel) {

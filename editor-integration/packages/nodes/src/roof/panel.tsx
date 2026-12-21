@@ -32,6 +32,7 @@ import { useViewer } from '@pascal-app/viewer'
 import { Copy, Move, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { RoofSupportControl } from './support-control'
 
 export default function RoofPanel() {
   const { t: uiText } = useI18n()
@@ -291,18 +292,7 @@ export default function RoofPanel() {
           unit="m"
           value={node.position[0]}
         />
-        {node.support?.kind !== 'roof' && (
-          <SegmentedControl
-            onChange={(mode) =>
-              handleUpdate({ support: { kind: mode === 'walls' ? 'walls' : 'level' } })
-            }
-            options={[
-              { label: 'Follows walls', value: 'walls' },
-              { label: 'Custom', value: 'custom' },
-            ]}
-            value={node.support?.kind === 'walls' ? 'walls' : 'custom'}
-          />
-        )}
+        <RoofSupportControl node={node} />
         {node.support?.kind === 'walls' ? (
           <div className="px-1 text-[11px] text-muted-foreground">
             {uiText('Currently {value}', {

@@ -1,4 +1,16 @@
-import { abs, float, max, min, mix, screenSize, screenUV, smoothstep, vec2 } from 'three/tsl'
+import {
+  abs,
+  Fn,
+  float,
+  If,
+  max,
+  min,
+  mix,
+  screenSize,
+  screenUV,
+  smoothstep,
+  vec2,
+} from 'three/tsl'
 
 import { unpackRGBToNormal } from './tsl-compat'
 
@@ -73,5 +85,13 @@ export function inkedEdges({
   // TSL's typed overloads are finicky across versions; the runtime is proven in
   // the aesthetic sandbox, so cast at the mask/mix boundary.
   const edgeMask: any = min(max(depthEdge, normalEdge).mul(opacity).mul(distanceFade), float(1))
-  return (mix as any)(sceneRgb, inkColor, edgeMask)
+  // Night and edge-free previews can skip the entire depth/normal stencil.
+  // The branch is uniform across the frame, including in viewport captures.
+  return Fn(() => {
+    const color = sceneRgb.toVar()
+    If(float(opacity).greaterThan(0), () => {
+      color.assign(mix(sceneRgb, inkColor, edgeMask))
+    })
+    return color
+  })()
 }

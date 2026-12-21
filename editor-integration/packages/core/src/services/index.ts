@@ -49,6 +49,7 @@ export {
   getCeilingHeightAt,
   resolveCeilingHeight,
 } from './level-height'
+export { intersectsPassage, type LevelPassage, levelPassages } from './level-passages'
 export {
   type AxisLock,
   applyAxisLock,
@@ -93,12 +94,18 @@ export {
   type VerticalFeature,
   type WallExtent,
 } from './opening-guides'
+export * from './placement-obstacle'
 export {
+  ATTACHMENT_LIFECYCLE_EXTENSION,
+  type AttachmentLifecycle,
   capturePointAttachment,
+  isOwnedAttachmentRemoval,
+  openingFaceDepth,
   POINT_ATTACHMENT_EXTENSION,
   PointAttachment,
   type PointAttachmentProvider,
   resolvePointAttachment,
+  wallAttachmentHeights,
 } from './point-attachment'
 export {
   capturePointSetAttachment,

@@ -114,21 +114,22 @@ test('season and local finishes do not overwrite a hand-edited light or adjacent
   const site = nodes[rootNodeIds[0]!]!
   const building = nodes[site.children![0]!]!
   const own = members(nodes, building.id)
-  const wires = own.filter(isStringLight)
-  const garage = wires.find((n) => tag(n)?.role === 'garage')!
+  expect(own.filter(isStringLight)).toHaveLength(0)
+  const ramp = own.find((n) => tag(n)?.role === 'garage' && n.type === 'roof')!
+  const garage = missingEaves(nodes, null, [ramp.id], 4)[0]!
   garage.visible = false
+  nodes[garage.id] = garage
+  nodes[garage.parentId!]!.children!.push(garage.id)
   const changes = editBuilding(nodes, building, {
     season: 3,
     festival: 2,
     paint: 'preset-charcoal',
     shape: 'hip',
   })
-  expect(changes.find((c) => c.id === garage.id)?.data.points).toHaveLength(2)
-  expect(changes.find((c) => c.id === garage.id)?.data.visible).toBeUndefined()
+  expect(changes.some(c=>c.id===garage.id)).toBe(false)
   expect(changes.every((c) => own.some((n) => n.id === c.id))).toBe(true)
   expect(variant(building)?.season).toBe(2)
-  const ramp = own.find((n) => tag(n)?.role === 'garage' && n.type === 'roof')!
-  expect(missingEaves(nodes, null, [ramp.id])).toHaveLength(0)
+  expect(missingEaves(nodes, null, [ramp.id],4).length).toBeGreaterThan(0)
 })
 test('hang on only the selected roof once, retaining wall-relative anchors', () => {
   const level = LevelNode.parse({ level: 0 })
@@ -138,7 +139,7 @@ test('hang on only the selected roof once, retaining wall-relative anchors', () 
     rotation: Math.PI / 2,
     roofType: 'gable',
   })
-  const nodes: Nodes = { [roof.id]: roof, [segment.id]: segment }
+  const nodes: Nodes = { [level.id]: level, [roof.id]: roof, [segment.id]: segment }
   const [wire] = missingEaves(nodes, null, [segment.id])
   expect(wire?.points.length).toBe(3)
   expect(wire!.anchors.every((a) => a.nodeId === segment.id)).toBe(true)
@@ -160,7 +161,8 @@ test('surveyed intervals and deterministic twinkling survive while white mode re
   ]
   const n = StringLightNode.parse({
     points,
-    arrangement: 'direct',
+    wire: 'twist',
+    bulbHead: 'mini',
     curve: 'straight',
     distribution: 'count',
     count: 3,
@@ -176,7 +178,10 @@ test('surveyed intervals and deterministic twinkling survive while white mode re
     (o) => o instanceof InstancedMesh && o.instanceColor,
   ) as InstancedMesh
   const colors = mesh.instanceColor
-  const clean = applyLightShading(next.group, 'rendered', false, 'white', 'studio')
+  const keep = applyLightShading(next.group, 'rendered', false, 'white', 'studio', true)
+  expect(mesh.instanceColor).toBe(colors)
+  keep()
+  const clean = applyLightShading(next.group, 'rendered', false, 'white', 'studio', false)
   expect(mesh.instanceColor).toBeNull()
   clean()
   expect(mesh.instanceColor).toBe(colors)

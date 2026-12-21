@@ -1,4 +1,5 @@
 'use client'
+import { Choice, ChoiceMenu } from '@pascal-app/editor/ui/dropdown-menu'
 import { type AnyNodeId, useScene } from '@pascal-app/core'
 import type { RoofSegmentNode } from '@pascal-app/core/schema'
 import { useEditor, useViewer } from '@pascal-app/editor'
@@ -9,7 +10,7 @@ import { editBuilding, members, variant } from '@/lib/backlot/edit'
 import { roomsFor } from '@/lib/backlot/rooms'
 import { useVisit } from './room-visit'
 
-const finishes = [
+const finishes: [string, string][] = [
   ['preset-softwhite', '暖白'],
   ['preset-sage', '鼠尾草绿'],
   ['flooring-rusticbrick', '红砖'],
@@ -20,25 +21,25 @@ const finishes = [
 export function AssetShelf() {
   const { look } = useVisit()
   const [key, setKey] = useState<(typeof oakKeys)[number]>('pavilion')
-  const names = useMemo(() => oakKeys.map((k) => [k, oakAsset(k).name]), [])
+  const names = useMemo(() => oakKeys.map((k) => [k, oakAsset(k).name] as const), [])
   const asset = useMemo(() => oakAsset(key), [key])
   return (
     <section>
       <h3>
         橡树庄园资产 <small>{names.length} 组</small>
       </h3>
-      <select
+      <ChoiceMenu
         className="w-full"
         aria-label="可复用模型"
         value={key}
-        onChange={(e) => setKey(e.target.value as typeof key)}
+        onPick={(pickedValue) => setKey(pickedValue as typeof key)}
       >
         {names.map(([k, name]) => (
-          <option value={k} key={k}>
+          <Choice value={k} key={k}>
             {name}
-          </option>
+          </Choice>
         ))}
-      </select>
+      </ChoiceMenu>
       <div className="flex items-center justify-between">
         <small>{asset.dimensions.map((x) => x.toFixed(1)).join(' × ')} m</small>
         <button
@@ -90,74 +91,74 @@ export function AssemblyProperties({ buildingId }: { buildingId: string }) {
       <div className="my-2 space-y-2">
         {state && (
           <fieldset disabled={readOnly} className="grid grid-cols-2 gap-1">
-            <select
+            <ChoiceMenu
               aria-label="节日装饰"
               value={state.festival}
-              onChange={(e) => edit({ festival: +e.target.value })}
+              onPick={(pickedValue) => edit({ festival: +pickedValue })}
             >
               {festivals.map((name, i) => (
-                <option key={name} value={i}>
+                <Choice key={name} value={i}>
                   {name}
-                </option>
+                </Choice>
               ))}
-            </select>
-            <select
+            </ChoiceMenu>
+            <ChoiceMenu
               aria-label="植被季节"
               value={state.season}
-              onChange={(e) => edit({ season: +e.target.value })}
+              onPick={(pickedValue) => edit({ season: +pickedValue })}
             >
               {seasons.map((name, i) => (
-                <option key={name} value={i}>
+                <Choice key={name} value={i}>
                   植被 · {name}
-                </option>
+                </Choice>
               ))}
-            </select>
-            <select
+            </ChoiceMenu>
+            <ChoiceMenu
               aria-label="车库屋顶"
               value={state.shape}
-              onChange={(e) => edit({ shape: e.target.value === 'hip' ? 'hip' : 'gable' })}
+              onPick={(pickedValue) => edit({ shape: pickedValue === 'hip' ? 'hip' : 'gable' })}
             >
-              <option value="gable">车库双坡顶</option>
-              <option value="hip">车库四坡顶</option>
-            </select>
+              <Choice value="gable">车库双坡顶</Choice>
+              <Choice value="hip">车库四坡顶</Choice>
+            </ChoiceMenu>
             {state.kind === 'street' && (
               <>
-                <select
+                <ChoiceMenu
                   aria-label="屋瓦材质"
                   value={state.roofFinish ?? 'roof-classicshingles'}
-                  onChange={(e) => edit({ roofFinish: e.target.value })}
+                  onPick={(pickedValue) => edit({ roofFinish: pickedValue })}
                 >
-                  <option value="roof-classicshingles">屋面 · 经典瓦</option>
-                  <option value="roof-weatheredshingles">屋面 · 风化瓦</option>
-                  <option value="preset-charcoal">屋面 · 炭灰</option>
-                  <option value="roof-claytiles">屋面 · 陶瓦</option>
-                </select>
+                  <Choice value="roof-classicshingles">屋面 · 经典瓦</Choice>
+                  <Choice value="roof-weatheredshingles">屋面 · 风化瓦</Choice>
+                  <Choice value="preset-charcoal">屋面 · 炭灰</Choice>
+                  <Choice value="roof-claytiles">屋面 · 陶瓦</Choice>
+                </ChoiceMenu>
                 <div className="contents">
-                  <select
+                  <ChoiceMenu
                     aria-label="外墙材质"
                     value={state.paint}
-                    onChange={(e) => edit({ paint: e.target.value })}
+                    onPick={(pickedValue) => edit({ paint: pickedValue })}
                   >
                     {finishes.map(([k, v]) => (
-                      <option key={k} value={k}>
+                      <Choice key={k} value={k}>
                         {v}
-                      </option>
+                      </Choice>
                     ))}
-                  </select>
+                  </ChoiceMenu>
                   {pitch !== undefined && (
-                    <select
+                    <ChoiceMenu
                       aria-label="主屋顶坡度"
                       value={pitch}
-                      onChange={(e) => edit({ pitch: Number(e.target.value) })}
+                      onPick={(pickedValue) => edit({ pitch: Number(pickedValue) })}
                     >
                       {[...new Set([18, 21, 26, 32, 38, 42, 48, pitch])]
                         .sort((a, b) => a - b)
                         .map((v) => (
-                          <option key={v} value={v}>
+                          <Choice key={v} value={v}>
                             坡度 {v}°
-                          </option>
+                          </Choice>
                         ))}
-                    </select>
+                    </ChoiceMenu>
                   )}
                 </div>
               </>
@@ -165,22 +166,22 @@ export function AssemblyProperties({ buildingId }: { buildingId: string }) {
           </fieldset>
         )}
         {rooms.length > 0 && (
-          <select
+          <ChoiceMenu
             aria-label="室内浏览"
             className="w-full"
             value={visit ? rooms.findIndex((r) => r.name === visit.room.name) : -1}
-            onChange={(e) => {
-              const room = rooms[+e.target.value]
+            onPick={(pickedValue) => {
+              const room = rooms[+pickedValue]
               look(room ? { room } : null)
             }}
           >
-            <option value={-1}>选择房间进入</option>
+            <Choice value={-1}>选择房间进入</Choice>
             {rooms.map((room, i) => (
-              <option key={room.level.id + i} value={i}>
+              <Choice key={room.level.id + i} value={i}>
                 {room.name}
-              </option>
+              </Choice>
             ))}
-          </select>
+          </ChoiceMenu>
         )}
         {visit && (
           <button type="button" onClick={() => look(null)}>

@@ -1,66 +1,39 @@
 import type { LightSettings } from './schema'
 
 export type BulbHead = NonNullable<LightSettings['bulbHead']>
-export type Arrangement = NonNullable<LightSettings['arrangement']>
 
-// Saved v1 scenes used style for both geometry and placement; keep their appearance on load.
-export function bulbHead(n: LightSettings): BulbHead {
-  return (
-    n.bulbHead ?? (n.style === 'fairy-pair' ? 'mini' : n.style === 'inline' ? 'silver' : n.style)
-  )
+export function acceptsHead(head: BulbHead, fixture: LightSettings['fixture']) {
+  if (fixture === 'clip' || fixture === 'stake') return head === 'c9'
+  return fixture === 'strand' || head !== 's14'
 }
-export function arrangement(n: LightSettings): Arrangement {
-  return (
-    n.arrangement ??
-    (n.style === 's14'
-      ? 'pendant'
-      : n.style === 'fairy-pair'
-        ? n.paired
-          ? 'paired'
-          : 'alternating'
-        : n.style === 'inline'
-          ? 'inline'
-          : 'direct')
-  )
+export const heads = {
+  mini: { size: 0.00516, wire: 'twist', emitter: 0.0297 },
+  c6: { size: 0.0095, wire: 'twist', emitter: 0.0297 },
+  s14: { size: 0.0558, wire: 'outdoor', emitter: 0.0613 },
+  c9: { size: 0.0289, wire: 'pair', emitter: 0.046 },
+} as const
+const radii = { twist: 0.001065, pair: 0.00245, outdoor: 0.0019 }
+export const jackets = { green: '#145044', black: '#232427', clear: '#dce5ea' }
+export function cableSpec(head: BulbHead, jacket: NonNullable<LightSettings['jacket']> = 'green') {
+  const material = head === 's14' ? 'black' : jacket
+  const wire = heads[head].wire
+  return { wire, jacket: material, cableColor: jackets[material], cableRadius: radii[wire] }
 }
-export const headSizes: Record<BulbHead, number> = {
-  s14: 0.045,
-  c6: 0.022,
-  c9: 0.03,
-  mini: 0.005,
-  silver: 0.003,
-}
-
-// Larger bulbs used by the outdoor installation presets. Saved sizes are never normalized.
-export const outdoorSizes: Record<BulbHead, number> = {
-  s14: 0.06,
-  c9: 0.045,
-  c6: 0.029,
-  mini: 0.018,
-  silver: 0.008,
+export function wrapRise(t: number, turns: number, level: boolean) {
+  if (!level) return t
+  const cycles = t * turns
+  const step = Math.floor(cycles)
+  const u = Math.min(1, Math.max(0, (cycles - step - 0.62) / 0.26))
+  return (step + u * u * (3 - 2 * u)) / turns
 }
 
 export function naturalnessPatch(amount: number): Partial<LightSettings> {
   const v = Math.min(1, Math.max(0, amount))
   return {
     naturalness: v,
-    sidePattern: 'random',
-    sideRandomness: v,
-    mountJitter: (v * Math.PI) / 2,
     axialJitter: v * Math.PI,
     angleJitter: (v * Math.PI) / 4,
     cableJitter: v * 0.12,
     sway: v * 0.08,
-  }
-}
-export function arrangementPatch(form: Arrangement): Partial<LightSettings> {
-  return {
-    arrangement: form,
-    orientation:
-      form === 'alternating' || form === 'paired'
-        ? 'branch'
-        : form === 'inline'
-          ? 'tangent'
-          : 'down',
   }
 }

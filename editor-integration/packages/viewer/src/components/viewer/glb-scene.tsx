@@ -1,6 +1,6 @@
 'use client'
 
-import { type AnyNode, bakePolicyOf, type SurfaceRole } from '@pascal-app/core'
+import { type AnyNode, bakePolicyOf } from '@pascal-app/core'
 import { Html, useAnimations } from '@react-three/drei'
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
@@ -11,7 +11,6 @@ import { MeshBasicNodeMaterial } from 'three/webgpu'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import { useGLTFKTX2 } from '../../hooks/use-gltf-ktx2'
 import { ZONE_LAYER } from '../../lib/layers'
-import { createSurfaceRoleMaterial } from '../../lib/materials'
 import { applyShadowOnly, clearShadowOnly } from '../../lib/shadow-only'
 import useViewer from '../../store/use-viewer'
 import { GlbInteractive, type GlbInteractiveItem } from './glb-interactive'
@@ -20,20 +19,6 @@ import { GlbReplaceInstances } from './glb-replace-instances'
 
 /** Vertical gap added per floor in `exploded` level mode (matches LevelSystem). */
 const EXPLODED_GAP = 5
-
-/** Baked `kind` → surface role, so monochrome can recolor by role like the
- *  parametric viewer (textures-off collapses each face to its themed clay). */
-const ROLE_BY_KIND: Record<string, SurfaceRole> = {
-  wall: 'wall',
-  slab: 'floor',
-  floor: 'floor',
-  ceiling: 'ceiling',
-  roof: 'roof',
-  'roof-segment': 'roof',
-  window: 'glazing',
-  door: 'joinery',
-  item: 'furnishing',
-}
 
 /** A building floor discovered in the baked GLB, ordered bottom-to-top. */
 export type GlbLevel = { id: `level_${string}`; label: string }
@@ -317,28 +302,6 @@ export function GlbScene({
   const raycaster = useThree((state) => state.raycaster)
   const controls = useThree((state) => state.controls) as LookAtControls | null
   const walkthroughMode = useViewer((s) => s.walkthroughMode)
-  const textures = useViewer((s) => s.textures)
-  const sceneTheme = useViewer((s) => s.sceneTheme)
-
-  // Monochrome: strip the baked textures and recolor every building mesh with a
-  // flat themed-clay material by surface role — mirrors the parametric viewer's
-  // textures-off path. The original baked material is stashed on the mesh
-  // (`userData.__bakedMaterial`) so it survives the cached GLTF across remounts.
-  useEffect(() => {
-    gltf.scene.traverse((object) => {
-      const role = ROLE_BY_KIND[(object.userData as PascalExtras).kind ?? '']
-      if (!role) return
-      object.traverse((child) => {
-        const mesh = child as THREE.Mesh
-        if (!mesh.isMesh || mesh.layers.isEnabled(ZONE_LAYER)) return
-        const ud = mesh.userData as { __bakedMaterial?: THREE.Material | THREE.Material[] }
-        if (!ud.__bakedMaterial) ud.__bakedMaterial = mesh.material
-        mesh.material = textures
-          ? ud.__bakedMaterial
-          : createSurfaceRoleMaterial(role, 'clay', THREE.DoubleSide, sceneTheme)
-      })
-    })
-  }, [gltf.scene, textures, sceneTheme])
 
   // The baked scene isn't wrapped in <SceneBvh> (the community viewer runs with
   // useBvh={false}), so hover/pick raycasts against the baked building were

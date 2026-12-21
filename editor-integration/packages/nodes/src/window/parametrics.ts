@@ -22,4 +22,5 @@ export const windowParametrics: ParametricDescriptor<WindowNode> = {
   // has 15+ controls (sashes, dividers, sill, frame, opening shape)
   // that don't fit the generic auto-inspector.
   customPanel: () => import('./panel'),
+  multiSection: async () => ({ default: (await import('./panel')).WindowMultiSection }),
 }

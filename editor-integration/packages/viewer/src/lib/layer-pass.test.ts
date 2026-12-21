@@ -119,6 +119,7 @@ test('private pass orders the main update, retains scene properties, and clears 
   const main = new PassNode(PassNode.COLOR, scene, camera)
   const calls: string[] = []
   main.updateBefore = () => {
+    main.setSize(width, 100)
     calls.push('main')
     scene.updateMatrixWorld()
     return undefined
@@ -173,9 +174,15 @@ test('private pass orders the main update, retains scene properties, and clears 
   tick()
   tick()
   expect(calls.slice(-3)).toEqual(['main', 'clear', 'main'])
+  const stableVersion = layer.version
+  tick()
+  expect(layer.version).toBe(stableVersion)
   width = 200
   tick()
   expect(calls.at(-1)).toBe('clear')
+  expect(layer.version).toBe(stableVersion + 1)
+  tick()
+  expect(layer.version).toBe(stableVersion + 1)
   index.dispose()
   layer.dispose()
 })

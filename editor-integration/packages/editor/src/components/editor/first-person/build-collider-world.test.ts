@@ -7,9 +7,11 @@ import {
   CeilingNode,
   ColumnNode,
   createTerrainField,
+  DoorNode,
   ElevatorNode,
   encodeTerrainField,
   flattenPatch,
+  ItemNode,
   LevelNode,
   nodeRegistry,
   registerNode,
@@ -17,10 +19,19 @@ import {
   SiteNode,
   SlabNode,
   sceneRegistry,
+  useInteractive,
   useScene,
 } from '@pascal-app/core'
 import { hideFromScene, STAND_CLEARANCE, showInScene } from '@pascal-app/viewer'
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Raycaster,
+  SphereGeometry,
+  Vector3,
+} from 'three'
 import { buildFirstPersonColliderWorldFromRegistry } from './build-collider-world'
 
 function registerColliderDefinition(
@@ -108,11 +119,11 @@ describe('buildFirstPersonColliderWorldFromRegistry', () => {
       try {
         raycaster.set(new Vector3(0, 3, 0), new Vector3(0, -1, 0))
         raycaster.far = STAND_CLEARANCE
-        expect(raycaster.intersectObject(world.mesh, false)[0]!.point.y).toBeCloseTo(2.1)
+        expect(raycaster.intersectObjects(world.meshes, false)[0]!.point.y).toBeCloseTo(2.1)
         raycaster.set(new Vector3(0, 1, 0), new Vector3(0, 1, 0))
-        expect(raycaster.intersectObjects([world.mesh], false)[0]!.point.y).toBeCloseTo(1.9)
+        expect(raycaster.intersectObjects(world.meshes, false)[0]!.point.y).toBeCloseTo(1.9)
         raycaster.set(new Vector3(0, 2.5, 0), new Vector3(0, 1, 0))
-        expect(raycaster.intersectObjects([world.mesh], false)).toHaveLength(0)
+        expect(raycaster.intersectObjects(world.meshes, false)).toHaveLength(0)
       } finally {
         world.dispose()
       }
@@ -266,11 +277,100 @@ describe('buildFirstPersonColliderWorldFromRegistry', () => {
     const raycaster = new Raycaster()
     const standOn = (x: number, z: number) => {
       raycaster.set(new Vector3(x, 500, z), new Vector3(0, -1, 0))
-      return raycaster.intersectObject(world.mesh, false)[0]?.point.y ?? null
+      return raycaster.intersectObjects(world.meshes, false)[0]?.point.y ?? null
     }
     expect(standOn(3, 3)).toBeCloseTo(2.5, 4)
     expect(standOn(-3, -3)).toBeCloseTo(0, 4)
 
     world.dispose()
+  })
+  test('reuses static chunks across exits, updating transforms, shape and carried props independently', () => {
+    registerColliderDefinition('column', ColumnNode, 'structure')
+    registerColliderDefinition('shelf', ShelfNode, 'furnish')
+    const column = ColumnNode.parse({ id: 'column_reuse' })
+    const shelf = ShelfNode.parse({ id: 'shelf_reuse' })
+    setSceneNodes([column, shelf])
+    mountNode(column, [1, 2, 1], [0, 1, 0])
+    mountNode(shelf, [1, 1, 1], [3, 0.5, 0])
+    const root = sceneRegistry.nodes.get(shelf.id)!
+    const source = root.children[0] as Mesh
+    const read = () => buildFirstPersonColliderWorldFromRegistry()!
+    const first = read()
+    const [wall, prop] = first.meshes
+    first.dispose()
+    const next = read()
+    expect(next.meshes[0]).toBe(wall!)
+    expect(next.meshes[1]).toBe(prop!)
+    expect(buildFirstPersonColliderWorldFromRegistry(shelf.id)!.meshes).toHaveLength(1)
+    root.position.x = 2
+    const moved = read()
+    expect(moved.meshes[0]).toBe(wall!)
+    expect(moved.meshes[1]).not.toBe(prop!)
+    expect(moved.bounds!.max.x).toBeCloseTo(5.5)
+    const attr = source.geometry.getAttribute('position')
+    attr.setX(0, 2)
+    attr.needsUpdate = true
+    const changed = read()
+    expect(changed.bounds!.max.x).toBeCloseTo(7)
+    expect(changed.meshes[1]).not.toBe(moved.meshes[1]!)
+    source.visible = false
+    expect(read().meshes).toHaveLength(1)
+    source.visible = true
+    expect(read().meshes).toHaveLength(2)
+  })
+
+  test('opening a door refreshes only its leaf and changes obstruction', () => {
+    registerColliderDefinition('door', DoorNode, 'structure')
+    registerColliderDefinition('column', ColumnNode, 'structure')
+    const door = DoorNode.parse({ id: 'door_cached', width: 1, height: 2 })
+    const post = ColumnNode.parse({ id: 'column_unrelated' })
+    setSceneNodes([door, post])
+    mountRegistryGroup(door, [0, 1, 0])
+    mountNode(post, [1, 2, 1], [3, 1, 0])
+    const ray = new Raycaster(new Vector3(0, 1, 2), new Vector3(0, 0, -1), 0, 5)
+    const read = () => buildFirstPersonColliderWorldFromRegistry()!
+    const closed = read()
+    expect(ray.intersectObjects(closed.meshes, false)).not.toHaveLength(0)
+    try {
+      useInteractive.getState().setDoorOpenState(door.id, { swingAngle: Math.PI / 2 })
+      const open = read()
+      expect(open.meshes[0]).not.toBe(closed.meshes[0]!)
+      expect(open.meshes[1]).toBe(closed.meshes[1]!)
+      expect(ray.intersectObjects(open.meshes, false)).toHaveLength(0)
+    } finally {
+      useInteractive.getState().removeDoorOpenState(door.id)
+    }
+    expect(ray.intersectObjects(read().meshes, false)).not.toHaveLength(0)
+  })
+
+  test('dense small plants get a walk-only box, preserving original geometry and accurate furniture', () => {
+    registerColliderDefinition('item', ItemNode, 'furnish')
+    const plant = ItemNode.parse({
+      id: 'item_plant',
+      asset: {
+        id: 'pot',
+        name: 'plant',
+        category: 'oak-plants',
+        dimensions: [0.6, 0.6, 0.6],
+        src: '/plant.glb',
+        thumbnail: '',
+      },
+    })
+    const chair = ItemNode.parse({
+      ...plant,
+      id: 'item_chair',
+      asset: { ...plant.asset, category: 'oak-seats' },
+    })
+    setSceneNodes([plant, chair])
+    const geometry = new SphereGeometry(0.3, 40, 32)
+    for (const node of [plant, chair]) {
+      mountRegistryGroup(node)
+      sceneRegistry.nodes.get(node.id)!.add(new Mesh(geometry))
+    }
+    const [box, exact] = buildFirstPersonColliderWorldFromRegistry()!.meshes
+    expect(box!.geometry.index!.count).toBe(36)
+    expect(exact!.geometry.getAttribute('position').count).toBe(geometry.index!.count)
+    expect(geometry.boundsTree).toBeUndefined()
+    geometry.dispose()
   })
 })

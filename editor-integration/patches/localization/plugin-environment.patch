@@ -2,11 +2,23 @@
 +++ b/src/atmosphere/controls.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import {
    ChevronRight,
    Cloud,
+@@ -44,9 +45,9 @@
+ } from './weather-audio'
+ import { useReducedMotionPreference } from './weather-preferences'
+
+-const SELECT_CLASS =
++export const SELECT_CLASS =
+   'min-h-9 w-full min-w-0 rounded-md border border-sidebar-border bg-sidebar px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring'
+-const BUTTON_CLASS =
++export const BUTTON_CLASS =
+   'flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md border border-sidebar-border px-3 text-xs hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50'
+ const PRESET_BUTTON_CLASS =
+   'flex min-h-14 min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs leading-tight transition-transform duration-150 [&:active:not(:focus-visible)]:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transform-none motion-reduce:transition-none'
 @@ -56,7 +57,7 @@
  const WEATHER_PRESETS = [
    {
@@ -24,7 +36,7 @@
 +  { label: 'Strong wind', value: 0.85, max: 1 },
  ] as const
  type AtmosphereTab = 'sky' | 'weather' | 'advanced'
- 
+
 @@ -109,7 +110,7 @@
    icon: LucideIcon
  }[]
@@ -42,7 +54,7 @@
 +
    // Labels describe bands; exact values stay untouched until a choice is clicked.
    const selected = choices.find((choice) => value <= choice.max)
- 
+
    return (
      <fieldset className="min-w-0" onKeyDown={(event) => event.stopPropagation()}>
 -      <legend className="mb-2 text-xs text-sidebar-foreground/80">{label}</legend>
@@ -59,7 +71,15 @@
            </button>
          ))}
        </div>
-@@ -162,6 +165,8 @@
+@@ -155,13 +158,15 @@
+   title: string
+ }
+
+-function AdvancedDisclosure({
++export function AdvancedDisclosure({
+   children,
+   description,
+   icon: Icon,
    id,
    title,
  }: AdvancedDisclosureProps) {
@@ -81,32 +101,78 @@
              </span>
            </span>
            <ChevronRight
-@@ -195,7 +200,14 @@
+@@ -195,17 +200,29 @@
    )
  }
- 
+
 -export default function AtmosphereControls() {
 +export type AtmosphereControlSlots = {
 +  sky?: ReactNode
++  advanced?: ReactNode
 +  weather?: ReactNode
 +}
 +
-+export default function AtmosphereControls({ sky, weather: weatherControls }: AtmosphereControlSlots) {
++export default function AtmosphereControls({ sky, advanced, weather: weatherControls }: AtmosphereControlSlots) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
++  const environmentEnabled = useEnvironmentStore((state) => state.environmentEnabled)
++  const setEnvironmentEnabled = useEnvironmentStore((state) => state.setEnvironmentEnabled)
    const settings = useEnvironmentStore((state) => state.skySettings)
    const enabled = useEnvironmentStore((state) => state.skyEnabled)
    const playing = useEnvironmentStore((state) => state.skyPlaying)
-@@ -299,7 +311,7 @@
+   const motion = useEnvironmentStore((state) => state.skyMotion)
+   const setEnabled = useEnvironmentStore((state) => state.setSkyEnabled)
+-  const setSettings = useEnvironmentStore((state) => state.setSkySettings)
++  const setSettings = (patch: Partial<SkySettings>) =>
++    useEnvironmentStore.getState().setSkySettings(patch, 'edit')
+   const setPlaying = useEnvironmentStore((state) => state.setSkyPlaying)
+   const setMotion = useEnvironmentStore((state) => state.setSkyMotion)
+   const weather = useEnvironmentStore((state) => state.weatherSettings)
+-  const setWeather = useEnvironmentStore((state) => state.setWeatherSettings)
++  const setWeather = (patch: Partial<WeatherSettings>) =>
++    useEnvironmentStore.getState().setWeatherSettings(patch, 'edit')
+   const controlId = useId()
+   const reducedMotion = useReducedMotionPreference()
+   const thunderConsented = useSyncExternalStore(
+@@ -242,11 +259,13 @@
+   const skyAvailable = enabled || precipitationActive
+   const weatherStateLabel =
+     weatherPreset?.label ?? (weather.storm ? 'Mixed · lightning' : 'Mixed rain and snow')
+-  const atmosphereStatus = enabled
+-    ? 'Environment sky active'
+-    : precipitationActive
+-      ? 'Weather sky active'
+-      : 'Scene theme active'
++  const atmosphereStatus = !environmentEnabled
++    ? 'Scene theme active'
++    : enabled
++      ? 'Environment sky active'
++      : precipitationActive
++        ? 'Weather sky active'
++        : 'Scene theme active'
+   const thunderHint = audioFeedback
+     ? audioFeedback
+     : reducedMotion
+@@ -298,8 +317,17 @@
+
    return (
      <div className="flex min-w-0 flex-col gap-4">
++      <label className="flex min-h-9 cursor-pointer items-center justify-between gap-3 px-3 text-xs font-medium">
++        <span>{uiText("Enable Environment")}</span>
++        <input
++          checked={environmentEnabled}
++          className="size-4 shrink-0 accent-primary"
++          onChange={(event) => setEnvironmentEnabled(event.target.checked)}
++          type="checkbox"
++        />
++      </label>
        <div
 -        aria-label="Atmosphere settings"
 +        aria-label={uiText("Atmosphere settings")}
          aria-orientation="horizontal"
          className="grid min-w-0 grid-cols-3 gap-1.5"
          role="tablist"
-@@ -332,7 +344,7 @@
+@@ -332,7 +360,7 @@
                type="button"
              >
                <Icon aria-hidden size={14} strokeWidth={1.8} />
@@ -115,7 +181,7 @@
              </button>
            )
          })}
-@@ -349,18 +361,16 @@
+@@ -349,42 +377,41 @@
            className="flex min-w-0 flex-col gap-2"
            aria-labelledby={`${controlId}-status-heading`}
          >
@@ -137,8 +203,17 @@
                </span>
              </span>
              <input
-@@ -374,17 +384,18 @@
-           {!enabled ? (
+               aria-describedby={`${controlId}-sky-status`}
+-              checked={enabled}
++              checked={environmentEnabled && enabled}
+               className="h-4 w-4 shrink-0 accent-primary"
+-              onChange={(event) => setEnabled(event.target.checked)}
++              onChange={(event) => setEnabled(event.target.checked, 'edit')}
+               type="checkbox"
+             />
+           </label>
+-          {!enabled ? (
++          {environmentEnabled && !enabled ? (
              <p className={META_CLASS}>
                {precipitationActive
 -                ? 'Precipitation temporarily supplies its weather sky; the environment sky toggle stays off.'
@@ -159,7 +234,7 @@
            <section className={SECTION_CLASS} aria-labelledby={`${controlId}-sun-heading`}>
              <div className="flex min-w-0 items-center justify-between gap-3">
                <div className="min-w-0">
-@@ -392,12 +403,10 @@
+@@ -392,12 +419,10 @@
                    id={`${controlId}-sun-heading`}
                    className="flex items-center gap-1.5 text-xs font-semibold"
                  >
@@ -174,7 +249,7 @@
                    </p>
                  ) : null}
                </div>
-@@ -411,12 +420,12 @@
+@@ -411,12 +436,12 @@
                    type="button"
                  >
                    {playing ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
@@ -189,7 +264,7 @@
                <select
                  className={SELECT_CLASS}
                  value={skyPresetId}
-@@ -427,12 +436,10 @@
+@@ -427,12 +452,10 @@
                    setEnabled(true)
                  }}
                >
@@ -204,7 +279,7 @@
                    </option>
                  ))}
                </select>
-@@ -446,21 +453,16 @@
+@@ -446,21 +469,16 @@
                  value={settings.timeOfDay}
                />
              ) : (
@@ -229,8 +304,8 @@
 +          <p className={META_CLASS} role="status">{uiText("Enable the environment sky to adjust sun and time controls.")}{' '}</p>
          ) : null}
        </div>
- 
-@@ -474,11 +476,9 @@
+
+@@ -474,11 +492,9 @@
          <section className={SECTION_CLASS} aria-labelledby={`${controlId}-weather-heading`}>
            <div className="flex min-w-0 items-start justify-between gap-2">
              <div className="min-w-0">
@@ -244,7 +319,7 @@
                </p>
              </div>
              <button
-@@ -486,12 +486,11 @@
+@@ -486,12 +502,11 @@
                onClick={() => applyWeatherPreset(WEATHER_PRESETS[0])}
                type="button"
              >
@@ -252,14 +327,14 @@
 -            </button>
 +              <RotateCcw size={13} aria-hidden />{' '}{uiText("Reset")}{' '}</button>
            </div>
- 
+
            <fieldset className="min-w-0">
 -            <legend className="mb-2 text-xs text-sidebar-foreground/80">Weather type</legend>
 +            <legend className="mb-2 text-xs text-sidebar-foreground/80">{uiText("Weather type")}</legend>
              <div className="grid min-w-0 grid-cols-2 gap-2">
                {WEATHER_PRESETS.map((preset) => {
                  const Icon = WEATHER_PRESET_ICONS[preset.id]
-@@ -512,21 +511,19 @@
+@@ -512,21 +527,19 @@
                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-background/50">
                        <Icon aria-hidden size={16} strokeWidth={1.8} />
                      </span>
@@ -284,7 +359,7 @@
                onChange={(rain) => setWeather({ rain })}
                value={weather.rain}
              />
-@@ -534,22 +531,23 @@
+@@ -534,22 +547,23 @@
            {!mixedWeather && weather.snow > 0 ? (
              <WeatherChoices
                choices={PRECIPITATION_LEVELS}
@@ -311,7 +386,7 @@
                  <input
                    aria-describedby={`${controlId}-thunder-hint`}
                    checked={weather.thunderAudio && thunderConsented}
-@@ -581,19 +579,19 @@
+@@ -581,19 +595,19 @@
                  role="status"
                  aria-live="polite"
                >
@@ -320,7 +395,7 @@
                </p>
              </div>
            ) : null}
- 
+
            <AdvancedDisclosure
 -            description="Exact amounts and mixed weather."
 +            description={uiText("Exact amounts and mixed weather.")}
@@ -335,7 +410,7 @@
                max={100}
                min={0}
                onChange={(value) => {
-@@ -609,7 +607,7 @@
+@@ -609,7 +623,7 @@
                value={weather.rain * 100}
              />
              <ParameterRange
@@ -344,7 +419,7 @@
                max={100}
                min={0}
                onChange={(value) => {
-@@ -625,7 +623,7 @@
+@@ -625,7 +639,7 @@
                value={weather.snow * 100}
              />
              <ParameterRange
@@ -353,8 +428,8 @@
                max={100}
                min={0}
                onChange={(value) => setWeather({ wind: value / 100 })}
-@@ -635,10 +633,8 @@
- 
+@@ -635,10 +649,8 @@
+
              <label className="flex min-h-9 min-w-0 items-center justify-between gap-3 text-xs">
                <span className="min-w-0">
 -                <span className="block">Storm lightning</span>
@@ -366,10 +441,10 @@
                </span>
                <input
                  checked={weather.storm}
-@@ -656,17 +652,11 @@
+@@ -656,17 +668,11 @@
                />
              </label>
- 
+
 -            <p className={META_CLASS}>Cloud cover is in Advanced → Clouds.</p>
 -            <p className={META_CLASS}>
 -              Rain thickens and darkens the base clouds; snow cools the sky. Rain wets surfaces;
@@ -387,12 +462,13 @@
            ) : null}
          </section>
        </div>
-@@ -678,25 +668,23 @@
+@@ -678,25 +684,24 @@
          id={`${controlId}-advanced-panel`}
          role="tabpanel"
        >
 -        <h2 className="sr-only">Advanced sky controls</h2>
 +        <h2 className="sr-only">{uiText("Advanced sky controls")}</h2>
++        {advanced}
          {!skyAvailable ? (
 -          <p className={META_CLASS} role="status">
 -            Enable the environment sky or precipitation to edit advanced sky controls.
@@ -419,7 +495,7 @@
                <select
                  className={SELECT_CLASS}
                  value={settings.sunMode}
-@@ -713,13 +701,13 @@
+@@ -713,13 +718,13 @@
                    }
                  }}
                >
@@ -436,7 +512,7 @@
                  max={359}
                  min={0}
                  onChange={(northOffset) => setSettings({ northOffset })}
-@@ -730,7 +718,7 @@
+@@ -730,7 +735,7 @@
              ) : (
                <>
                  <ParameterRange
@@ -445,7 +521,7 @@
                    max={90}
                    min={-90}
                    onChange={(sunElevation) => setSettings({ sunElevation })}
-@@ -740,7 +728,7 @@
+@@ -740,7 +745,7 @@
                    value={settings.sunElevation}
                  />
                  <ParameterRange
@@ -454,7 +530,7 @@
                    max={359}
                    min={0}
                    onChange={(sunAzimuth) => setSettings({ sunAzimuth })}
-@@ -748,19 +736,19 @@
+@@ -748,19 +753,19 @@
                    unit="°"
                    value={settings.sunAzimuth}
                  />
@@ -463,7 +539,7 @@
                </>
              )}
            </AdvancedDisclosure>
- 
+
            <AdvancedDisclosure
 -            description="Shape haze, fog depth, and scene exposure."
 +            description={uiText("Shape haze, fog depth, and scene exposure.")}
@@ -478,7 +554,7 @@
                max={10}
                min={1}
                onChange={(turbidity) => setSettings({ turbidity })}
-@@ -770,7 +758,7 @@
+@@ -770,7 +775,7 @@
                value={settings.turbidity}
              />
              <ParameterRange
@@ -487,7 +563,7 @@
                max={2000}
                min={0}
                onChange={(fogStart) => setSettings({ fogStart })}
-@@ -779,7 +767,7 @@
+@@ -779,7 +784,7 @@
                value={settings.fogStart}
              />
              <ParameterRange
@@ -496,7 +572,7 @@
                max={5000}
                min={settings.fogStart + 20}
                onChange={(fogEnd) => setSettings({ fogEnd })}
-@@ -788,7 +776,7 @@
+@@ -788,7 +793,7 @@
                value={settings.fogEnd}
              />
              <ParameterRange
@@ -505,9 +581,9 @@
                max={3}
                min={-3}
                onChange={(exposureCompensation) => setSettings({ exposureCompensation })}
-@@ -800,13 +788,13 @@
+@@ -800,13 +805,13 @@
            </AdvancedDisclosure>
- 
+
            <AdvancedDisclosure
 -            description="Adjust cloud coverage, motion, and appearance."
 +            description={uiText("Adjust cloud coverage, motion, and appearance.")}
@@ -522,7 +598,7 @@
                max={100}
                min={0}
                onChange={(value) => setSettings({ cloudCoverage: value / 100 })}
-@@ -814,7 +802,7 @@
+@@ -814,16 +819,16 @@
                value={settings.cloudCoverage * 100}
              />
              <label className="flex min-h-9 min-w-0 items-center justify-between gap-3 text-xs">
@@ -531,7 +607,9 @@
                <input
                  checked={motion}
                  className="h-4 w-4 shrink-0 accent-primary"
-@@ -823,7 +811,7 @@
+-                onChange={(event) => setMotion(event.target.checked)}
++                onChange={(event) => setMotion(event.target.checked, 'edit')}
+                 type="checkbox"
                />
              </label>
              <ParameterRange
@@ -540,7 +618,7 @@
                max={4}
                min={0.25}
                onChange={(cloudScale) => setSettings({ cloudScale })}
-@@ -833,7 +821,7 @@
+@@ -833,7 +838,7 @@
                value={settings.cloudScale}
              />
              <ParameterRange
@@ -549,7 +627,7 @@
                max={40}
                min={2}
                onChange={(value) => setSettings({ cloudSoftness: value / 100 })}
-@@ -841,7 +829,7 @@
+@@ -841,7 +846,7 @@
                value={settings.cloudSoftness * 100}
              />
              <ParameterRange
@@ -558,9 +636,9 @@
                max={40}
                min={0}
                onChange={(value) => setSettings({ cloudSpeed: value / 1000 })}
-@@ -852,13 +840,13 @@
+@@ -852,13 +857,13 @@
            </AdvancedDisclosure>
- 
+
            <AdvancedDisclosure
 -            description="Choose rendering and tune celestial light."
 +            description={uiText("Choose rendering and tune celestial light.")}
@@ -575,7 +653,7 @@
                <select
                  className={SELECT_CLASS}
                  value={settings.provider}
-@@ -866,8 +854,8 @@
+@@ -866,8 +871,8 @@
                    setSettings({ provider: event.target.value as SkySettings['provider'] })
                  }
                >
@@ -586,7 +664,7 @@
                </select>
              </label>
              <details className="group/physical min-w-0 rounded-md border border-sidebar-border bg-sidebar/40">
-@@ -879,12 +867,8 @@
+@@ -879,12 +884,8 @@
                    strokeWidth={1.8}
                  />
                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -601,7 +679,7 @@
                  </span>
                  <ChevronRight
                    aria-hidden
-@@ -895,7 +879,7 @@
+@@ -895,7 +896,7 @@
                </summary>
                <div className="flex min-w-0 flex-col gap-3 border-t border-sidebar-border px-2.5 py-3">
                  <ParameterRange
@@ -610,7 +688,7 @@
                    max={2}
                    min={0}
                    onChange={(rayleigh) => setSettings({ rayleigh })}
-@@ -905,7 +889,7 @@
+@@ -905,7 +906,7 @@
                    value={settings.rayleigh}
                  />
                  <ParameterRange
@@ -619,7 +697,7 @@
                    max={0.02}
                    min={0}
                    onChange={(mie) => setSettings({ mie })}
-@@ -915,7 +899,7 @@
+@@ -915,7 +916,7 @@
                    value={settings.mie}
                  />
                  <ParameterRange
@@ -628,7 +706,7 @@
                    max={0.9}
                    min={0}
                    onChange={(mieG) => setSettings({ mieG })}
-@@ -925,7 +909,7 @@
+@@ -925,7 +926,7 @@
                    value={settings.mieG}
                  />
                  <ParameterRange
@@ -637,7 +715,7 @@
                    max={(0.03 * 180) / Math.PI}
                    min={(0.00465 * 180) / Math.PI}
                    onChange={(value) => setSettings({ sunRadius: (value * Math.PI) / 180 })}
-@@ -935,7 +919,7 @@
+@@ -935,7 +936,7 @@
                    value={(settings.sunRadius * 180) / Math.PI}
                  />
                  <ParameterRange
@@ -646,7 +724,7 @@
                    max={100}
                    min={1}
                    onChange={(sunRadiance) => setSettings({ sunRadiance })}
-@@ -946,42 +930,40 @@
+@@ -946,42 +947,40 @@
                </div>
              </details>
              <ParameterRange
@@ -661,7 +739,7 @@
 -            <p className={META_CLASS}>Artistic phase: 0% new, 100% full.</p>
 +            <p className={META_CLASS}>{uiText("Artistic phase: 0% new, 100% full.")}</p>
            </AdvancedDisclosure>
- 
+
            <AdvancedDisclosure
 -            description="Inspect individual sky rendering passes."
 +            description={uiText("Inspect individual sky rendering passes.")}
@@ -701,9 +779,9 @@
 -            </p>
 +            <p className={META_CLASS}>{uiText("Background only. Reflections, fog, and lighting keep the full sky.")}{' '}</p>
            </AdvancedDisclosure>
- 
+
            <button
-@@ -992,15 +974,11 @@
+@@ -992,15 +991,11 @@
              }}
              type="button"
            >
@@ -712,7 +790,7 @@
 +            <RotateCcw size={14} aria-hidden />{' '}{uiText("Reset sky")}{' '}</button>
          </fieldset>
        </div>
- 
+
 -      <p className={META_CLASS}>
 -        Project appearance is saved in this browser, not in exported geometry. It stays active when
 -        you return to other tools.
@@ -723,14 +801,26 @@
  }
 --- a/src/atmosphere/time-orbit.tsx
 +++ b/src/atmosphere/time-orbit.tsx
-@@ -1,5 +1,6 @@
+@@ -1,7 +1,9 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { Moon, Sun } from 'lucide-react'
- import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
+-import { useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
++import { useEffect, useId, useRef, type KeyboardEvent, type PointerEvent } from 'react'
++import { useEnvironmentStore } from '../store'
  import { formatSkyTime, skyPeriod, wrap } from './settings'
-@@ -51,6 +52,8 @@
+ import type { SolarState } from './solar'
+
+@@ -29,6 +31,7 @@
+ type Drag = {
+   pointer: number
+   initial: number
++  wasEnabled: boolean
+   hours: number
+   last: number | null
+   lastAngle: number
+@@ -51,8 +54,13 @@
    disabled: boolean
    onChange: (hours: number) => void
  }) {
@@ -738,8 +828,26 @@
 +
    const id = useId()
    const drag = useRef<Drag | null>(null)
++  useEffect(() => () => {
++    if (drag.current) useEnvironmentStore.setState({ skyScrubbing: false })
++  }, [])
    const valueRef = useRef(value)
-@@ -154,9 +157,7 @@
+   const onChangeRef = useRef(onChange)
+   valueRef.current = value
+@@ -113,7 +121,11 @@
+     if (!active) return
+     drag.current = null
+     if (element.hasPointerCapture(active.pointer)) element.releasePointerCapture(active.pointer)
+-    if (cancel) onChangeRef.current(active.initial)
++    if (cancel) {
++      onChangeRef.current(active.initial)
++      useEnvironmentStore.getState().setEnvironmentEnabled(active.wasEnabled)
++    }
++    useEnvironmentStore.setState({ skyScrubbing: false })
+   }
+
+   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+@@ -154,9 +166,7 @@
      <div className="min-w-0 rounded-xl border border-sidebar-border bg-sidebar">
        <div className="flex items-center justify-between gap-2 px-3 pt-3">
          <div className="min-w-0">
@@ -750,7 +858,7 @@
            <input
              id={`${id}-time`}
              type="time"
-@@ -171,12 +172,12 @@
+@@ -171,12 +181,12 @@
              onKeyDown={(event) => event.stopPropagation()}
            />
          </div>
@@ -766,7 +874,7 @@
              disabled={disabled}
              className="flex h-11 w-11 items-center justify-center rounded-lg text-sidebar-foreground/50 hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-foreground disabled:cursor-not-allowed"
              onClick={() => {
-@@ -187,9 +188,9 @@
+@@ -187,9 +197,9 @@
            </button>
            <button
              type="button"
@@ -778,7 +886,7 @@
              disabled={disabled}
              className="flex h-11 w-11 items-center justify-center rounded-lg text-sidebar-foreground/50 hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-foreground disabled:cursor-not-allowed"
              onClick={() => {
-@@ -202,7 +203,7 @@
+@@ -202,7 +212,7 @@
        </div>
        <div
          role="slider"
@@ -787,7 +895,23 @@
          aria-valuemin={0}
          aria-valuemax={24}
          aria-valuenow={Math.round(normalized * 60) / 60}
-@@ -410,18 +411,13 @@
+@@ -226,6 +236,7 @@
+           drag.current = {
+             pointer: event.pointerId,
+             initial: wrap(valueRef.current, 24),
++            wasEnabled: useEnvironmentStore.getState().environmentEnabled,
+             hours: wrap(valueRef.current, 24),
+             last: null,
+             lastAngle: Math.atan2(event.clientY - centerY, event.clientX - centerX),
+@@ -234,6 +245,7 @@
+             bounds,
+           }
+           event.currentTarget.setPointerCapture(event.pointerId)
++          useEnvironmentStore.setState({ skyScrubbing: true })
+         }}
+         onPointerMove={move}
+         onPointerUp={(event) => {
+@@ -410,18 +422,13 @@
        </div>
        <div className="min-w-0 space-y-1 px-3 pb-3 pt-2 text-center">
          <p className="text-balance text-xs font-medium leading-5 text-sidebar-foreground/80">
@@ -813,7 +937,7 @@
 +++ b/src/brush-color-picker.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { Check } from 'lucide-react'
  import { useEffect, useId, useRef, useState } from 'react'
@@ -838,7 +962,7 @@
            </p>
 @@ -80,16 +83,14 @@
        </div>
- 
+
        <HexColorPicker
 -        aria-label="Grass color"
 +        aria-label={uiText("Grass color")}
@@ -846,7 +970,7 @@
          color={externalColor}
          onChange={updateColor}
        />
- 
+
        <div className="flex flex-col gap-1.5">
 -        <label className="text-[11px] font-medium text-sidebar-foreground/70" htmlFor={inputId}>
 -          Hex
@@ -857,7 +981,7 @@
            aria-describedby={error ? errorId : undefined}
 @@ -134,9 +135,7 @@
        </div>
- 
+
        <fieldset className="min-w-0">
 -        <legend className="mb-1.5 text-[11px] font-medium text-sidebar-foreground/70">
 -          Natural palette
@@ -879,7 +1003,7 @@
 +++ b/src/environment-selector.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import * as TooltipPrimitive from '@radix-ui/react-tooltip'
  import {
@@ -900,7 +1024,7 @@
 -    svg.setAttribute('aria-label', 'Pascal Environment tools')
 +    svg.setAttribute('aria-label', uiText('Pascal Environment tools'))
      svg.setAttribute('aria-describedby', 'map-description')
- 
+
      svg.querySelector('#map-title')?.remove()
      const mapDescription = svg.querySelector('#map-description')
      if (mapDescription) {
@@ -908,7 +1032,7 @@
 -        'An interactive site map for Ground Cover, Atmosphere, Surroundings, Build, Terrain, Surface, and Water.'
 +        uiText('An interactive site map for Ground Cover, Atmosphere, Surroundings, Build, Terrain, Surface, and Water.')
      }
- 
+
      let pointerPosition: PointerPosition | undefined
 @@ -317,7 +320,7 @@
        svg.removeEventListener('focusout', handleFocusOut)
@@ -918,10 +1042,10 @@
 +  }, [dismissTooltip, markup, uiText])
    const tooltipTool = tooltip?.tool
    const tooltipFollowsPointer = tooltip?.followsPointer
- 
+
 @@ -365,20 +368,20 @@
        })
- 
+
        if (isEnvironmentTool(tool)) {
 -        const label = ENVIRONMENT_TOOL_LABELS[tool]
 +        const label = uiLabel(ENVIRONMENT_TOOL_LABELS[tool])
@@ -942,7 +1066,7 @@
      })
 -  }, [disabledTools, markup])
 +  }, [disabledTools, markup, uiLabel, uiText])
- 
+
    return (
      <div
 @@ -403,9 +406,7 @@
@@ -954,7 +1078,7 @@
 -        </p>
 +        >{uiText("Loading environment tools…")}{' '}</p>
        )}
- 
+
        {tooltip ? (
 @@ -443,8 +444,8 @@
                  sideOffset={12}
@@ -1002,7 +1126,7 @@
 +++ b/src/panel.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { type AnyNode, type AnyNodeId, type SiteNode, useScene } from '@pascal-app/core'
  import { ActionButton, subscribeCameraPose, useEditor } from '@pascal-app/editor'
@@ -1044,7 +1168,7 @@
 @@ -141,7 +144,9 @@
    'smooth-height': 'Drag to smooth local grass height. Press Esc to stop.',
  }
- 
+
 -export default function EnvironmentPanel() {
 +export default function EnvironmentPanel({ atmosphere }: { atmosphere?: AtmosphereControlSlots }) {
 +  const { t: uiText, label: uiLabel } = useI18n()
@@ -1161,7 +1285,7 @@
          </div>
 @@ -418,15 +415,15 @@
  }
- 
+
  function BackButton({ onClick }: { onClick: () => void }) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1177,7 +1301,7 @@
 +      <ArrowLeft aria-hidden size={14} />{uiText("Environment")}{' '}</button>
    )
  }
- 
+
 @@ -440,11 +437,13 @@
  }: {
    tool: EnvironmentTool
@@ -1213,7 +1337,7 @@
          {status}
 @@ -484,12 +485,14 @@
  }
- 
+
  function ResumeButton({ label, onClick }: { label: string; onClick: () => void }) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1263,7 +1387,7 @@
              {!active && <ResumeButton label={resumeLabel} onClick={onResume} />}
 @@ -567,6 +570,8 @@
  }
- 
+
  function GroundCoverPaintControls() {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1403,7 +1527,7 @@
        <WholeSiteActions
 @@ -804,9 +800,11 @@
  }
- 
+
  function BrushSection({ title, children }: { title: string; children: ReactNode }) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1497,7 +1621,7 @@
      </div>
    )
  }
- 
+
  function SurroundingsControls() {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1505,7 +1629,7 @@
    const site = useScene((state) => {
      const siteId = state.rootNodeIds.find(
 @@ -994,18 +998,14 @@
- 
+
    if (!site) {
      return (
 -      <p className="text-destructive text-xs" role="alert">
@@ -1514,7 +1638,7 @@
 +      <p className="text-destructive text-xs" role="alert">{uiText("A root Site is required to configure surroundings.")}{' '}</p>
      )
    }
- 
+
    return (
      <div className="flex flex-col gap-3">
        <fieldset className="min-w-0" aria-describedby={presetDescriptionId}>
@@ -1625,7 +1749,7 @@
      </div>
    )
  }
- 
+
  function SurfacePaintControls() {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1738,7 +1862,7 @@
 +++ b/src/parameter-range.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { linearUnitToMeters, metersToLinearUnit } from '@pascal-app/editor'
  import { useViewer } from '@pascal-app/viewer'
@@ -1805,13 +1929,13 @@
 -      </p>
 +      >{uiText("Drag the arc or use arrow keys.")}{' '}</p>
      )
- 
+
      if (radialLayout === 'tile') {
 --- a/src/pond/controls.tsx
 +++ b/src/pond/controls.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { createSceneApi, terrainFieldOf, type AnyNodeId, useScene } from '@pascal-app/core'
  import { useViewer } from '@pascal-app/viewer'
@@ -1834,7 +1958,7 @@
      </button>
    )
  }
- 
+
  export function PondControls({ onSculptTerrain }: { onSculptTerrain: () => void }) {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -1910,7 +2034,7 @@
 +          {uiText('Contours are {step} m apart. Water cannot rise above the spill level.', {step: levelStep.toFixed(2)})}
          </p>
        </section>
- 
+
        <section className="flex flex-col gap-2">
          <label className="flex min-h-10 items-center justify-between gap-3 text-xs">
 -          <span className="font-semibold">Water quality</span>
@@ -1934,7 +2058,7 @@
 +          {!info?.pond ? uiText(" This preset will be used when the basin first receives water.") : ''}
          </p>
        </section>
- 
+
        <section className="flex flex-col gap-2">
          <label className="flex min-h-10 items-center justify-between gap-3 text-xs">
 -          <span className="font-semibold">Shoreline</span>
@@ -1963,9 +2087,9 @@
 +              : uiText("A gentle shallow-water transition blends into the bank.")}
          </p>
        </section>
- 
+
 @@ -288,30 +293,26 @@
- 
+
        <section className="flex flex-col gap-2">
          <div className="flex items-center justify-between gap-3">
 -          <h3 className="text-xs font-semibold">Water props</h3>
@@ -1989,7 +2113,7 @@
 -        </p>
 +        <p className="text-[11px] leading-relaxed text-sidebar-foreground/60">{uiText("Up to 128 props per pond. Dry props are retained and reappear when water returns.")}{' '}</p>
        </section>
- 
+
        {!info ? (
          <section className="flex flex-col gap-2 border-t border-sidebar-border pt-4">
 -          <h3 className="text-xs font-semibold">Need a deeper basin?</h3>
@@ -2002,7 +2126,7 @@
 +          <PondButton icon={Mountain} label={uiText("Sculpt Terrain")} onClick={onSculptTerrain} />
          </section>
        ) : null}
- 
+
 @@ -320,7 +321,7 @@
          className="min-h-8 rounded-md bg-sidebar-accent/35 px-3 py-2 text-xs leading-relaxed text-sidebar-foreground/70"
          role="status"
@@ -2039,7 +2163,7 @@
 +++ b/src/river/controls.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { createSceneApi, type AnyNodeId, useScene } from '@pascal-app/core'
  import { useEditor } from '@pascal-app/editor'
@@ -2062,7 +2186,7 @@
      </button>
    )
  }
- 
+
  export function RiverControls() {
 +  const { t: uiText, label: uiLabel } = useI18n()
 +
@@ -2148,7 +2272,7 @@
            </>
 @@ -380,10 +381,10 @@
        </section>
- 
+
        <section className="flex flex-col gap-3">
 -        <h3 className="text-xs font-semibold">Channel</h3>
 +        <h3 className="text-xs font-semibold">{uiText("Channel")}</h3>
@@ -2213,7 +2337,7 @@
 +          <p className="text-[11px] leading-relaxed text-sidebar-foreground/60">{uiText("Sea outlet is unavailable because the current Surroundings seed has no coast.")}{' '}</p>
          ) : null}
        </section>
- 
+
        <section className="flex flex-col gap-3">
 -        <h3 className="text-xs font-semibold">Flow</h3>
 +        <h3 className="text-xs font-semibold">{uiText("Flow")}</h3>
@@ -2249,7 +2373,7 @@
 -        </p>
 +          <ArrowLeftRight aria-hidden size={13} />{uiText("Direction follows the first point toward the last; reverse flips the visible current.")}{' '}</p>
        </section>
- 
+
        <section className="flex flex-col gap-3">
 -        <h3 className="text-xs font-semibold">Appearance</h3>
 +        <h3 className="text-xs font-semibold">{uiText("Appearance")}</h3>
@@ -2297,7 +2421,7 @@
 +++ b/src/river/floorplan-tool.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import {
    pointInPolygon2D,
@@ -2324,10 +2448,10 @@
 +++ b/src/surroundings/frontage-selector.tsx
 @@ -1,5 +1,6 @@
  'use client'
- 
+
 +import { useI18n } from '@pascal-app/editor/i18n'
  import { useMemo, useState } from 'react'
- 
+
  import {
 @@ -75,6 +76,8 @@
    points,

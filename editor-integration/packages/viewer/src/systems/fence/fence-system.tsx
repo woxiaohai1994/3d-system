@@ -1,8 +1,11 @@
 import {
   type AnyNodeId,
   type FenceNode,
+  fenceSectionStations,
   getFenceCenterlineFrameAt,
   getFenceCenterlineLength,
+  getFenceProfile,
+  getHorizontalFencePosts,
   sceneRegistry,
   useScene,
 } from '@pascal-app/core'
@@ -19,9 +22,6 @@ type FencePart = {
   // used for peaked post caps. Defaults to a box.
   shape?: 'box' | 'pyramid'
 }
-
-const MIN_CURVE_SEGMENT_LENGTH = 0.18
-const HORIZONTAL_FENCE_CURVE_SEGMENT_LENGTH = 0.2
 
 function createFencePartGeometry(part: FencePart) {
   if (part.geometry) {
@@ -181,15 +181,13 @@ function createFenceCurveBlockParts(
   centerY: number,
   height: number,
   depth: number,
-  maxSegmentLength = MIN_CURVE_SEGMENT_LENGTH,
 ): FencePart[] {
-  const length = getFenceCenterlineLength(fence) * Math.max(1e-4, endT - startT)
-  const segmentCount = Math.max(1, Math.ceil(length / Math.max(1e-4, maxSegmentLength)))
+  const stations = fenceSectionStations(fence, startT, endT)
   const parts: FencePart[] = []
 
-  for (let index = 0; index < segmentCount; index += 1) {
-    const segmentStartT = startT + (endT - startT) * (index / segmentCount)
-    const segmentEndT = startT + (endT - startT) * ((index + 1) / segmentCount)
+  for (let index = 1; index < stations.length; index += 1) {
+    const segmentStartT = stations[index - 1]!
+    const segmentEndT = stations[index]!
     const part = createFenceCurveBlockPart(
       fence,
       segmentStartT,
@@ -248,18 +246,6 @@ function applyFenceUVs(geometry: THREE.BufferGeometry) {
   geometry.setAttribute('uv2', new THREE.Float32BufferAttribute(uvs.slice(), 2))
 }
 
-function getStyleDefaults(style: FenceNode['style']) {
-  if (style === 'privacy') {
-    return { spacingFactor: 0.42, postFactor: 1.35, baseFactor: 1.2, topFactor: 1.2 }
-  }
-
-  if (style === 'rail') {
-    return { spacingFactor: 0.68, postFactor: 0.8, baseFactor: 0.85, topFactor: 0.85 }
-  }
-
-  return { spacingFactor: 0.3, postFactor: 0.55, baseFactor: 1, topFactor: 0.75 }
-}
-
 // Paint slots map 1:1 to the fence panel's build options (Structure + the
 // showInfill toggle): the end posts, the infill slats between them, the base
 // kickboard, and the top rail.
@@ -281,25 +267,24 @@ function createHorizontalFenceParts(fence: FenceNode): FenceSlotParts {
   const rail: FencePart[] = []
 
   const length = Math.max(getFenceCenterlineLength(fence), 0.01)
-  const panelDepth = Math.max(fence.thickness, 0.03)
-  const clearance = Math.max(fence.groundClearance, 0)
-  const isFloating = fence.baseStyle === 'floating'
+  const {
+    panelDepth,
+    isFloating,
+    baseHeight,
+    topRailHeight,
+    verticalHeight,
+    baseY,
+    postWidth,
+    edgeInset,
+    railDepth,
+  } = getFenceProfile(fence)
   const showInfill = fence.showInfill ?? true
-
-  const baseHeight = Math.max(fence.baseHeight, 0.04)
-  const topRailHeight = Math.max(fence.topRailHeight, 0.01)
-  const verticalHeight = Math.max(fence.height - baseHeight - topRailHeight, 0.08)
-  const baseY = isFloating ? clearance : 0
-
-  // Square posts stand proud of the recessed boards on both faces.
-  const postWidth = Math.max(fence.postSize * 1.4, 0.04)
   const postDepth = postWidth
   const boardDepth = Math.min(panelDepth, postDepth - 0.012)
   // Stop the horizontal boards / base / rail at the inner faces of the
   // end posts. Letting curved spans run all the way to t=0/1 makes them
   // overlap the terminal post mesh and creates the broken seam/notch seen
   // at curve ends.
-  const edgeInset = Math.max(fence.edgeInset ?? 0.015, postWidth * 0.5)
   const startInsetT = Math.min(0.499, edgeInset / length)
   const endInsetT = Math.max(0.501, 1 - edgeInset / length)
 
@@ -313,7 +298,6 @@ function createHorizontalFenceParts(fence: FenceNode): FenceSlotParts {
         baseY + baseHeight / 2,
         baseHeight,
         postDepth * 0.92,
-        HORIZONTAL_FENCE_CURVE_SEGMENT_LENGTH,
       ),
     )
   }
@@ -335,7 +319,6 @@ function createHorizontalFenceParts(fence: FenceNode): FenceSlotParts {
           infillBottom + verticalHeight / 2,
           verticalHeight,
           boardDepth,
-          HORIZONTAL_FENCE_CURVE_SEGMENT_LENGTH,
         ),
       )
     } else {
@@ -351,7 +334,6 @@ function createHorizontalFenceParts(fence: FenceNode): FenceSlotParts {
             centerY,
             slabHeight,
             boardDepth,
-            HORIZONTAL_FENCE_CURVE_SEGMENT_LENGTH,
           ),
         )
       }
@@ -366,37 +348,25 @@ function createHorizontalFenceParts(fence: FenceNode): FenceSlotParts {
       endInsetT,
       baseY + baseHeight + verticalHeight + topRailHeight / 2,
       topRailHeight,
-      Math.max(postDepth * 0.78, 0.02),
-      HORIZONTAL_FENCE_CURVE_SEGMENT_LENGTH,
+      railDepth,
     ),
   )
 
-  // Posts at every `postSpacing`, anchored at both ends, each with a flat cap.
-  const spacing = Math.max(fence.postSpacing, postWidth * 1.4)
-  const postCount = Math.max(2, Math.floor(length / spacing) + 1)
-  const postHeight = baseHeight + verticalHeight + topRailHeight + clearance
-  const capHeight = Math.max(postWidth * 0.32, 0.03)
-  const cap = fence.postCap ?? 'pyramid'
+  const { postCount, postHeight, capHeight, capWidth, cap } = getHorizontalFencePosts(fence)
   for (let index = 0; index < postCount; index += 1) {
-    const t = postCount === 1 ? 0.5 : index / (postCount - 1)
+    const t = index / (postCount - 1)
     const frame = getFencePointAt(fence, t)
     posts.push({
       position: [frame.point.x, postHeight / 2, frame.point.y],
       rotationY: -frame.tangentAngle,
       scale: [postWidth, postHeight, postDepth],
     })
-    if (cap === 'flat') {
+    if (cap !== 'none') {
       posts.push({
         position: [frame.point.x, postHeight + capHeight / 2, frame.point.y],
         rotationY: -frame.tangentAngle,
-        scale: [postWidth * 1.22, capHeight, postDepth * 1.22],
-      })
-    } else if (cap === 'pyramid') {
-      posts.push({
-        position: [frame.point.x, postHeight + capHeight * 0.9, frame.point.y],
-        rotationY: -frame.tangentAngle,
-        scale: [postWidth * 1.18, capHeight * 1.8, postDepth * 1.18],
-        shape: 'pyramid',
+        scale: [capWidth, capHeight, capWidth],
+        shape: cap === 'pyramid' ? 'pyramid' : 'box',
       })
     }
   }
@@ -412,18 +382,20 @@ function createFenceParts(fence: FenceNode): FenceSlotParts {
   const base: FencePart[] = []
   const rail: FencePart[] = []
   const length = Math.max(getFenceCenterlineLength(fence), 0.01)
-  const panelDepth = Math.max(fence.thickness, 0.03)
-  const clearance = Math.max(fence.groundClearance, 0)
-  const styleDefaults = getStyleDefaults(fence.style)
-  const baseHeight = Math.max(fence.baseHeight * styleDefaults.baseFactor, 0.04)
-  const topRailHeight = Math.max(fence.topRailHeight * styleDefaults.topFactor, 0.01)
-  const verticalHeight = Math.max(fence.height - baseHeight - topRailHeight, 0.08)
-  const postWidth = Math.max(fence.postSize * styleDefaults.postFactor, 0.01)
-  const spacing = Math.max(fence.postSpacing * styleDefaults.spacingFactor, postWidth * 1.2)
-  const edgeInset = Math.max(fence.edgeInset ?? 0.015, 0.005)
-  const isFloating = fence.baseStyle === 'floating'
+  const {
+    panelDepth,
+    clearance,
+    isFloating,
+    baseHeight,
+    topRailHeight,
+    verticalHeight,
+    baseY,
+    postWidth,
+    spacing,
+    edgeInset,
+    railDepth,
+  } = getFenceProfile(fence)
   const showInfill = fence.showInfill ?? true
-  const baseY = isFloating ? clearance : 0
   const effectiveBaseHeight = baseHeight
   const startInsetT = Math.min(0.499, edgeInset / length)
   const endInsetT = Math.max(0.501, 1 - edgeInset / length)
@@ -489,7 +461,7 @@ function createFenceParts(fence: FenceNode): FenceSlotParts {
       1,
       baseY + effectiveBaseHeight + verticalHeight + topRailHeight / 2,
       topRailHeight,
-      Math.max(panelDepth * 0.55, 0.018),
+      railDepth,
     ),
   )
 
@@ -501,7 +473,7 @@ function createFenceParts(fence: FenceNode): FenceSlotParts {
         1,
         baseY + effectiveBaseHeight + topRailHeight / 2,
         topRailHeight,
-        Math.max(panelDepth * 0.55, 0.018),
+        railDepth,
       ),
     )
   }

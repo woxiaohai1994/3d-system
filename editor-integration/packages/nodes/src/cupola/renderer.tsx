@@ -15,6 +15,7 @@ import {
   createSurfaceRoleMaterial,
   resolveMaterialRef,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -39,7 +40,6 @@ const CupolaRenderer = ({ node: storeNode }: { node: CupolaNode }) => {
   const ref = useRef<THREE.Group>(null!)
   useRegistry(storeNode.id, 'cupola', ref)
   const handlers = useNodeEvents(storeNode, 'cupola')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -86,7 +86,6 @@ const CupolaRenderer = ({ node: storeNode }: { node: CupolaNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.slots,
     node.material,
     node.materialPreset,

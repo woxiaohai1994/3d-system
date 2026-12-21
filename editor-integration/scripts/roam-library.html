@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>我的项目</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      color-scheme: dark;
+      background: #101113;
+      color: #f6f6f6;
+      font: 15px system-ui;
+      margin: auto;
+      max-width: 900px;
+      padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+        max(28px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    }
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 25px;
+      margin: 0;
+    }
+    p,
+    small {
+      color: #a7a9b1;
+      line-height: 1.6;
+    }
+    #host {
+      margin: 4px 0 15px;
+    }
+    button,
+    input {
+      border: 0;
+      color: inherit;
+      font: inherit;
+      border-radius: 12px;
+      background: #24262b;
+      padding: 11px;
+      min-height: 44px;
+    }
+    button:active {
+      opacity: 0.65;
+    }
+    input {
+      width: 100%;
+      font-size: 16px;
+    }
+    nav {
+      margin: 12px 0;
+    }
+    nav button {
+      flex: 1;
+      padding: 8px 0;
+      font-size: 14px;
+    }
+    .active,
+    #ask {
+      background: #f6f6f6;
+      color: #151515;
+      font-weight: 600;
+    }
+    #ask {
+      width: 100%;
+    }
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
+      gap: 18px 12px;
+    }
+    .card {
+      text-align: left;
+      background: none;
+      padding: 0;
+      min-width: 0;
+    }
+    .thumb {
+      aspect-ratio: 16/10;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #393b41, #26282e);
+      display: grid;
+      place-items: center;
+      color: #999da7;
+      overflow: hidden;
+    }
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    strong {
+      display: block;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      margin: 8px 0 2px;
+    }
+    #pair {
+      text-align: center;
+      max-width: 340px;
+      margin: 8vh auto 0;
+    }
+    #code {
+      font:
+        600 36px ui-monospace,
+        monospace;
+      letter-spacing: 5px;
+    }
+    #forget {
+      display: block;
+      background: none;
+      margin: 22px auto;
+      color: #a7a9b1;
+    }
+    #busy {
+      position: fixed;
+      inset: 0;
+      background: #101113ee;
+      place-content: center;
+      text-align: center;
+      padding: 24px;
+      overflow-wrap: anywhere;
+    }
+    #busy:not([hidden]) {
+      display: grid;
+    }
+    #busy button {
+      margin-top: 24px;
+    }
+    #note {
+      color: #f3cf9a;
+    }
+  </style>
+  <header>
+    <h1>我的项目</h1>
+    <button id="switch">切换电脑</button>
+  </header>
+  <p id="host">正在连接导演台…</p>
+  <p id="note" role="status"></p>
+  <section hidden id="pair">
+    <h2>连接这台电脑</h2>
+    <div id="code"></div>
+    <p id="hint">首次连接时，请在电脑上核对数字并允许访问项目。</p>
+    <button id="ask">申请连接</button>
+  </section>
+  <main hidden>
+    <header>
+      <input type="search" placeholder="搜索项目" aria-label="搜索项目" /><button
+        id="refresh"
+        style="flex: none"
+      >
+        刷新
+      </button>
+    </header>
+    <nav>
+      <button data-view="third">第三人称</button><button data-view="walk">第一人称</button
+      ><button data-view="drone">无人机视角</button>
+    </nav>
+    <div id="grid"></div>
+    <button id="forget">取消信任这台手机</button>
+  </main>
+  <section hidden id="busy">
+    <h2></h2>
+    电脑正在打开项目…<button id="back">返回项目列表</button>
+  </section>
+  <script>
+    const el = (s) => document.querySelector(s)
+    let ws,
+      projects = [],
+      view = localStorage.view || 'third',
+      retry
+    const send = (msg) => {
+      if (ws.readyState === 1) ws.send(JSON.stringify(msg))
+    }
+    const list = () => send({ list: true, secret: localStorage.pair || '' })
+    const previews = new Map()
+    const watch = new IntersectionObserver((items) => {
+      for (const { target, isIntersecting } of items)
+        if (isIntersecting) {
+          watch.unobserve(target)
+          const id = target.dataset.id
+          if (!previews.has(id)) {
+            previews.set(id, null)
+            send({ preview: id })
+          }
+        }
+    })
+    function paint() {
+      watch.disconnect()
+      const grid = el('#grid')
+      grid.replaceChildren()
+      const query = el('input').value.toLowerCase().trim()
+      for (const p of projects) {
+        if (!p.name.toLowerCase().includes(query)) continue
+        const card = document.createElement('button')
+        card.className = 'card'
+        card.innerHTML =
+          '<div class="thumb"><svg width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.3" viewBox="0 0 32 32"><path d="M16 2 29 9v14L16 30 3 23V9ZM3 9l13 7 13-7M16 16v14"/></svg></div><strong></strong><small></small>'
+        card.querySelector('strong').textContent = p.name
+        card.querySelector('small').textContent =
+          p.nodeCount +
+          ' 个对象 · ' +
+          new Date(p.updatedAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+        card.dataset.id = p.id
+        card.onclick = () => {
+          el('#busy h2').textContent = p.name
+          el('#busy').hidden = false
+          send({ open: p.id, view })
+        }
+        grid.append(card)
+        if (previews.get(p.id)) card.querySelector('.thumb').replaceChildren(previews.get(p.id))
+        else watch.observe(card)
+      }
+      if (!grid.children.length)
+        grid.textContent = query ? '未找到匹配的项目' : '电脑上还没有已保存的项目'
+    }
+    function connect() {
+      clearTimeout(retry)
+      const socket = (ws = new WebSocket('ws://' + location.host + '/library'))
+      socket.onopen = list
+      socket.onmessage = (e) => {
+        const m = JSON.parse(e.data)
+        if (m.name) el('#host').textContent = m.name
+        if (m.error || m.pair || m.projects) {
+          el('#note').textContent = m.error || ''
+          el('#ask').hidden = false
+          el('#code').textContent = ''
+          el('#busy').hidden = true
+        }
+        if (m.pair) {
+          localStorage.removeItem('pair')
+          el('#pair').hidden = false
+          el('main').hidden = true
+          previews.clear()
+          projects = []
+          paint()
+        }
+        if (m.code) {
+          el('#code').textContent = m.code
+          el('#ask').hidden = true
+          el('#note').textContent = ''
+        }
+        if (m.secret) {
+          localStorage.pair = m.secret
+          list()
+        }
+        if (m.projects) {
+          el('main').hidden = false
+          el('#pair').hidden = true
+          previews.clear()
+          projects = m.projects
+          paint()
+        }
+        if (m.preview) {
+          const box = el('[data-id="' + m.preview + '"] .thumb')
+          const img = new Image()
+          img.alt = ''
+          previews.set(m.preview, img)
+          if (box) box.replaceChildren(img)
+          img.src = m.image
+        }
+        if (m.url) location.href = m.url
+      }
+      socket.onclose = () => {
+        if (ws !== socket) return
+        el('main').hidden = el('#pair').hidden = el('#busy').hidden = true
+        el('#note').textContent = '连接已断开，正在重试…'
+        retry = setTimeout(connect, 1800)
+      }
+    }
+    function select() {
+      for (const b of document.querySelectorAll('nav button'))
+        b.classList.toggle('active', b.dataset.view === view)
+    }
+    for (const b of document.querySelectorAll('nav button'))
+      b.onclick = () => {
+        view = localStorage.view = b.dataset.view
+        select()
+      }
+    el('#ask').onclick = () => send({ ask: true })
+    el('#forget').onclick = () => send({ forget: true })
+    el('#switch').onclick = () => (location.href = '/leave')
+    el('#back').onclick = () => {
+      ws.close()
+      connect()
+    }
+    el('#refresh').onclick = list
+    el('input').oninput = paint
+    select()
+    connect()
+  </script>
+</html>

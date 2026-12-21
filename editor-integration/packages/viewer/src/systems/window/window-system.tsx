@@ -1,32 +1,36 @@
 import {
   type AnyNodeId,
-  DEFAULT_WALL_THICKNESS,
+  type OpeningRadii as CornerRadii,
+  getArchBoundaryY,
+  getBayWindowProfile,
+  getBowWindowProfile,
+  getClampedArchHeight,
   getEffectiveNode,
-  getWallThickness,
+  getRoundedBottomBoundaryYAtX,
+  getRoundedBoundaryYAtX,
+  getRoundedOpeningRadii as getWindowRoundedRadii,
+  insetCornerRadii,
   type SceneMaterial,
   type SceneMaterialId,
   sceneRegistry,
   useInteractive,
   useLiveNodeOverrides,
   useScene,
-  type WallNode,
   type WindowNode,
 } from '@pascal-app/core'
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import * as THREE from 'three'
 import { applyWorldScaleBoxUVs } from '../../lib/box-uv'
 import {
-  type ColorPreset,
-  createSurfaceRoleMaterial,
   glassMaterial as defaultGlassMaterial,
   baseMaterial as getBaseMaterial,
-  type RenderShading,
   resolveMaterialRef,
 } from '../../lib/materials'
+import { BUILD_BUDGET_MS, buildStart } from '../../lib/build-budget'
 import { timeSpan } from '../../lib/perf-tracks'
-import useViewer from '../../store/use-viewer'
-import { getOpeningCutoutProxyDepth } from '../wall/opening-cutout-geometry'
+import { createArchShape, createRoundedShape } from '../wall/opening-cutout-geometry'
+import { syncOpeningCutout } from '../wall/opening-cutout-proxy'
 
 // Invisible material for root mesh — used as selection hitbox only
 const hitboxMaterial = new THREE.MeshBasicMaterial({ visible: false })
@@ -35,9 +39,6 @@ let glassMaterial: THREE.Material = defaultGlassMaterial
 let currentWindowSlot: string | undefined
 // Per-frame viewer state, captured so the per-node mesh builder (which runs
 // outside React) can resolve each window's slot materials.
-let currentShading: RenderShading = 'rendered'
-let currentTextures = true
-let currentColorPreset: ColorPreset = 'clay'
 let currentSceneMaterials: Record<SceneMaterialId, SceneMaterial> | undefined
 export const CASEMENT_WINDOW_SASH_NAME = 'casement-window-sash'
 export const FRENCH_CASEMENT_LEFT_SASH_NAME = 'french-casement-left-sash'
@@ -52,7 +53,6 @@ export const HOPPER_WINDOW_SASH_NAME = 'hopper-window-sash'
 
 const MAX_WINDOW_REBUILDS_PER_FRAME = 16
 const WINDOW_PROGRESSIVE_DIRTY_THRESHOLD = MAX_WINDOW_REBUILDS_PER_FRAME
-const WINDOW_PROGRESSIVE_TIME_BUDGET_MS = 8
 
 // Transient rebuild requests from WindowAnimationSystem for windows whose type
 // has no direct pose path: drained every frame. Deliberately not dirtyNodes —
@@ -62,34 +62,21 @@ export const pendingWindowAnimationRebuilds = new Set<AnyNodeId>()
 export const WindowSystem = () => {
   const dirtyNodes = useScene((state) => state.dirtyNodes)
   const clearDirty = useScene((state) => state.clearDirty)
-  const shading = useViewer((state) => state.shading)
-  const textures = useViewer((state) => state.textures)
-  const colorPreset = useViewer((state) => state.colorPreset)
   const sceneMaterials = useScene((state) => state.materials)
-  const materialRevisionRef = useRef<string | null>(null)
   // Subscribe so override-only updates re-run this component. Mirrors
   // WallSystem + DoorSystem.
   useLiveNodeOverrides((s) => s.overrides)
 
-  baseMaterial = textures
-    ? getBaseMaterial(shading)
-    : createSurfaceRoleMaterial('joinery', colorPreset)
-  glassMaterial = textures
-    ? defaultGlassMaterial
-    : createSurfaceRoleMaterial('glazing', colorPreset)
+  baseMaterial = getBaseMaterial()
 
   useEffect(() => {
-    const materialRevision = `${shading}:${textures ? 'textures' : 'solid'}:${colorPreset}`
-    if (materialRevisionRef.current === materialRevision) return
-    materialRevisionRef.current = materialRevision
-
     const nodes = useScene.getState().nodes
     for (const node of Object.values(nodes)) {
       if (node?.type === 'window') {
         useScene.getState().dirtyNodes.add(node.id as AnyNodeId)
       }
     }
-  })
+  }, [])
 
   // Editing a scene material a window slot references must rebuild that window
   // (window meshes are built by this system, not <GeometrySystem>, so its
@@ -106,15 +93,7 @@ export const WindowSystem = () => {
 
   useFrame(() => {
     if (dirtyNodes.size === 0 && pendingWindowAnimationRebuilds.size === 0) return
-    baseMaterial = textures
-      ? getBaseMaterial(shading)
-      : createSurfaceRoleMaterial('joinery', colorPreset)
-    glassMaterial = textures
-      ? defaultGlassMaterial
-      : createSurfaceRoleMaterial('glazing', colorPreset)
-    currentShading = shading
-    currentTextures = textures
-    currentColorPreset = colorPreset
+    baseMaterial = getBaseMaterial()
     currentSceneMaterials = sceneMaterials
 
     const nodes = useScene.getState().nodes
@@ -133,7 +112,7 @@ export const WindowSystem = () => {
     }
 
     const useProgressiveWindowRebuilds = dirtyWindowIds.length > WINDOW_PROGRESSIVE_DIRTY_THRESHOLD
-    const frameStartedAt = performance.now()
+    const frameStartedAt = useProgressiveWindowRebuilds ? buildStart() : 0
     let rebuiltWindowsThisFrame = 0
 
     for (const id of dirtyWindowIds) {
@@ -143,7 +122,7 @@ export const WindowSystem = () => {
         }
         if (
           rebuiltWindowsThisFrame > 0 &&
-          performance.now() - frameStartedAt >= WINDOW_PROGRESSIVE_TIME_BUDGET_MS
+          performance.now() - frameStartedAt >= BUILD_BUDGET_MS
         ) {
           break
         }
@@ -188,7 +167,7 @@ const NO_RAYCAST = () => {}
 // its flat panel blankets the room interior and wins the selection raycast over
 // the slab/items beneath it. Drop the swung sash out of the raycast so a floor
 // click falls through; the window stays selectable via its proud invisible
-// cutout proxy at the opening (see syncWindowCutout). Skipped while closed so
+// cutout proxy at the opening (see syncOpeningCutout). Skipped while closed so
 // paint-by-slot still resolves on the sash.
 function disableSubtreeRaycastIfSwung(object: THREE.Object3D, rotationY: number) {
   if (Math.abs(rotationY) <= 1e-3) return
@@ -214,28 +193,23 @@ const GLASS_DEFAULT_REF = 'library:preset-glass'
 
 function windowSlotDefault(slotId: 'frame' | 'glass'): THREE.Material {
   if (slotId === 'glass') {
-    if (!currentTextures) return createSurfaceRoleMaterial('glazing', currentColorPreset)
     return (
-      resolveMaterialRef(GLASS_DEFAULT_REF, currentSceneMaterials, currentShading) ??
+      resolveMaterialRef(GLASS_DEFAULT_REF, currentSceneMaterials) ??
       defaultGlassMaterial
     )
   }
-  if (!currentTextures) return createSurfaceRoleMaterial('joinery', currentColorPreset)
   return (
-    resolveMaterialRef(FRAME_DEFAULT_REF, currentSceneMaterials, currentShading) ??
-    getBaseMaterial(currentShading)
+    resolveMaterialRef(FRAME_DEFAULT_REF, currentSceneMaterials) ??
+    getBaseMaterial()
   )
 }
 
-// Resolve a window's slot to a material: the `node.slots` override (colored mode
-// only) → the role/base default. Textures-off ignores overrides — the monochrome
-// escape hatch.
+// Keep authored finishes on the mesh. White-model display is applied in the draw hook.
 function resolveWindowSlotMaterial(node: WindowNode, slotId: 'frame' | 'glass'): THREE.Material {
   const fallback = windowSlotDefault(slotId)
-  if (!currentTextures) return fallback
   const ref = node.slots?.[slotId]
   if (!ref) return fallback
-  return resolveMaterialRef(ref, currentSceneMaterials, currentShading) ?? fallback
+  return resolveMaterialRef(ref, currentSceneMaterials) ?? fallback
 }
 
 function addBox(
@@ -290,110 +264,6 @@ function createRectShape(left: number, right: number, bottom: number, top: numbe
   return shape
 }
 
-type CornerRadii = {
-  topLeft: number
-  topRight: number
-  bottomRight: number
-  bottomLeft: number
-}
-
-function normalizeCornerRadii(radii: CornerRadii, width: number, height: number): CornerRadii {
-  const next = { ...radii }
-  const scale = Math.min(
-    1,
-    width / Math.max(next.topLeft + next.topRight, 1e-6),
-    width / Math.max(next.bottomLeft + next.bottomRight, 1e-6),
-    height / Math.max(next.topLeft + next.bottomLeft, 1e-6),
-    height / Math.max(next.topRight + next.bottomRight, 1e-6),
-  )
-
-  if (scale < 1) {
-    next.topLeft *= scale
-    next.topRight *= scale
-    next.bottomRight *= scale
-    next.bottomLeft *= scale
-  }
-
-  return next
-}
-
-function getWindowRoundedRadii(node: WindowNode, width: number, height: number): CornerRadii {
-  if (node.openingRadiusMode === 'individual') {
-    const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] =
-      node.openingCornerRadii ?? [0.15, 0.15, 0.15, 0.15]
-    return normalizeCornerRadii(
-      {
-        topLeft: Math.max(topLeft, 0),
-        topRight: Math.max(topRight, 0),
-        bottomRight: Math.max(bottomRight, 0),
-        bottomLeft: Math.max(bottomLeft, 0),
-      },
-      width,
-      height,
-    )
-  }
-
-  const maxRadius = Math.min(width / 2, height / 2)
-  const radius = Math.min(Math.max(node.cornerRadius ?? 0.15, 0), maxRadius)
-  return { topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius }
-}
-
-function insetCornerRadii(radii: CornerRadii, inset: number, width: number, height: number) {
-  return normalizeCornerRadii(
-    {
-      topLeft: Math.max(radii.topLeft - inset, 0),
-      topRight: Math.max(radii.topRight - inset, 0),
-      bottomRight: Math.max(radii.bottomRight - inset, 0),
-      bottomLeft: Math.max(radii.bottomLeft - inset, 0),
-    },
-    width,
-    height,
-  )
-}
-
-function createRoundedShape(
-  left: number,
-  right: number,
-  bottom: number,
-  top: number,
-  radii: CornerRadii,
-) {
-  const shape = new THREE.Shape()
-  const { topLeft, topRight, bottomRight, bottomLeft } = radii
-
-  shape.moveTo(left + bottomLeft, bottom)
-  shape.lineTo(right - bottomRight, bottom)
-  if (bottomRight > 1e-6) {
-    shape.absarc(right - bottomRight, bottom + bottomRight, bottomRight, -Math.PI / 2, 0, false)
-  } else {
-    shape.lineTo(right, bottom)
-  }
-
-  shape.lineTo(right, top - topRight)
-  if (topRight > 1e-6) {
-    shape.absarc(right - topRight, top - topRight, topRight, 0, Math.PI / 2, false)
-  } else {
-    shape.lineTo(right, top)
-  }
-
-  shape.lineTo(left + topLeft, top)
-  if (topLeft > 1e-6) {
-    shape.absarc(left + topLeft, top - topLeft, topLeft, Math.PI / 2, Math.PI, false)
-  } else {
-    shape.lineTo(left, top)
-  }
-
-  shape.lineTo(left, bottom + bottomLeft)
-  if (bottomLeft > 1e-6) {
-    shape.absarc(left + bottomLeft, bottom + bottomLeft, bottomLeft, Math.PI, Math.PI * 1.5, false)
-  } else {
-    shape.lineTo(left, bottom)
-  }
-
-  shape.closePath()
-  return shape
-}
-
 function createRoundedFrameShape(
   width: number,
   height: number,
@@ -423,36 +293,6 @@ function createRoundedFrameShape(
   outer.holes.push(hole)
 
   return outer
-}
-
-function getClampedArchHeight(width: number, height: number, archHeight: number | undefined) {
-  return Math.min(Math.max(archHeight ?? width / 2, 0.01), Math.max(height, 0.01))
-}
-
-function createArchShape(
-  left: number,
-  right: number,
-  bottom: number,
-  top: number,
-  archHeight: number,
-) {
-  const centerX = (left + right) / 2
-  const halfWidth = (right - left) / 2
-  const clampedArchHeight = getClampedArchHeight(right - left, top - bottom, archHeight)
-  const springY = top - clampedArchHeight
-  const shape = new THREE.Shape()
-  const segments = 32
-
-  shape.moveTo(left, bottom)
-  shape.lineTo(right, bottom)
-  shape.lineTo(right, springY)
-  for (let index = 1; index <= segments; index += 1) {
-    const x = right + (left - right) * (index / segments)
-    shape.lineTo(x, getArchBoundaryY(x - centerX, halfWidth, springY, clampedArchHeight))
-  }
-  shape.lineTo(left, bottom)
-  shape.closePath()
-  return shape
 }
 
 function createArchedFrameShape(
@@ -488,12 +328,6 @@ function createArchedFrameShape(
   return outer
 }
 
-function getArchBoundaryY(x: number, halfWidth: number, springY: number, archHeight: number) {
-  if (halfWidth <= 1e-6) return springY
-  const t = Math.min(Math.abs(x) / halfWidth, 1)
-  return springY + archHeight * Math.sqrt(Math.max(1 - t * t, 0))
-}
-
 function getArchedOpeningHalfWidthAtY(
   y: number,
   halfWidth: number,
@@ -503,54 +337,6 @@ function getArchedOpeningHalfWidthAtY(
   if (y <= springY || archHeight <= 1e-6) return halfWidth
   const normalizedY = Math.min(Math.max((y - springY) / archHeight, 0), 1)
   return halfWidth * Math.sqrt(Math.max(1 - normalizedY * normalizedY, 0))
-}
-
-function getRoundedBoundaryYAtX(
-  x: number,
-  left: number,
-  right: number,
-  top: number,
-  radii: CornerRadii,
-) {
-  if (radii.topLeft > 1e-6 && x < left + radii.topLeft) {
-    const centerX = left + radii.topLeft
-    const centerY = top - radii.topLeft
-    const dx = x - centerX
-    return centerY + Math.sqrt(Math.max(radii.topLeft * radii.topLeft - dx * dx, 0))
-  }
-
-  if (radii.topRight > 1e-6 && x > right - radii.topRight) {
-    const centerX = right - radii.topRight
-    const centerY = top - radii.topRight
-    const dx = x - centerX
-    return centerY + Math.sqrt(Math.max(radii.topRight * radii.topRight - dx * dx, 0))
-  }
-
-  return top
-}
-
-function getRoundedBottomBoundaryYAtX(
-  x: number,
-  left: number,
-  right: number,
-  bottom: number,
-  radii: CornerRadii,
-) {
-  if (radii.bottomLeft > 1e-6 && x < left + radii.bottomLeft) {
-    const centerX = left + radii.bottomLeft
-    const centerY = bottom + radii.bottomLeft
-    const dx = x - centerX
-    return centerY - Math.sqrt(Math.max(radii.bottomLeft * radii.bottomLeft - dx * dx, 0))
-  }
-
-  if (radii.bottomRight > 1e-6 && x > right - radii.bottomRight) {
-    const centerX = right - radii.bottomRight
-    const centerY = bottom + radii.bottomRight
-    const dx = x - centerX
-    return centerY - Math.sqrt(Math.max(radii.bottomRight * radii.bottomRight - dx * dx, 0))
-  }
-
-  return bottom
 }
 
 function getRoundedHorizontalBoundsAtY(
@@ -819,16 +605,6 @@ function getWindowRenderOpenAmount(node: WindowNode) {
 
 function getAwningDirection(node: WindowNode) {
   return node.windowType === 'hopper' ? 'down' : (node.awningDirection ?? 'up')
-}
-
-function isRectangleOnlyWindowType(node: WindowNode) {
-  return (
-    node.windowType === 'sliding' ||
-    node.windowType === 'single-hung' ||
-    node.windowType === 'double-hung' ||
-    node.windowType === 'bay' ||
-    node.windowType === 'bow'
-  )
 }
 
 function addSlidingWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
@@ -2769,20 +2545,12 @@ function addBayWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
   )
 
   if (innerW > 0.01 && innerH > 0.01) {
-    const projectionDepth = Math.max(width * 0.22, 0.28)
-    const centerW = innerW * 0.48
-    const sideRun = Math.max((innerW - centerW) / 2, 0.01)
+    const { projectionDepth, centerW, sideRun, panelDepth, bayFootprint } =
+      getBayWindowProfile(node)
     const sideW = Math.hypot(sideRun, projectionDepth)
     const sideAngle = Math.atan2(projectionDepth, sideRun)
-    const panelDepth = Math.max(frameDepth * 0.72, 0.04)
     const sashFrameThickness = Math.max(frameThickness * 0.72, 0.032)
     const glassDepth = Math.max(0.004, frameDepth * 0.08)
-    const bayFootprint: Array<[number, number]> = [
-      [-innerW / 2, 0],
-      [-centerW / 2, projectionDepth],
-      [centerW / 2, projectionDepth],
-      [innerW / 2, 0],
-    ]
 
     const addBayPanel = (parent: THREE.Object3D, panelW: number) => {
       const glassW = Math.max(panelW - 2 * sashFrameThickness, 0.01)
@@ -2847,41 +2615,41 @@ function addBayWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
 
       indices.push(
         0,
+        2,
         1,
-        2,
         0,
-        2,
         3,
-        4,
-        6,
-        5,
-        4,
-        7,
-        6,
-        0,
+        2,
         4,
         5,
+        6,
+        4,
+        6,
+        7,
         0,
         5,
-        1,
-        1,
-        5,
-        6,
-        1,
-        6,
-        2,
-        2,
-        6,
-        7,
-        2,
-        7,
-        3,
-        3,
-        7,
-        4,
-        3,
         4,
         0,
+        1,
+        5,
+        1,
+        6,
+        5,
+        1,
+        2,
+        6,
+        2,
+        7,
+        6,
+        2,
+        3,
+        7,
+        3,
+        4,
+        7,
+        3,
+        0,
+        4,
       )
 
       const geometry = new THREE.BufferGeometry()
@@ -2978,11 +2746,8 @@ function addBowWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
 
   if (innerW > 0.01 && innerH > 0.01) {
     const mullionCount = 5
-    const curveSegments = 28
-    const projectionDepth = Math.max(width * 0.18, 0.22)
+    const { halfSpan, arcZAt, panelDepth, curveSegments } = getBowWindowProfile(node)
     const sashFrameThickness = Math.max(frameThickness * 0.72, 0.032)
-    const halfSpan = innerW / 2
-    const arcZAt = (x: number) => projectionDepth * (1 - (x / halfSpan) ** 2)
     const slabYTop = innerH / 2
     const slabYBottom = -innerH / 2
     const glassTop = innerH / 2 - sashFrameThickness
@@ -2995,12 +2760,14 @@ function addBowWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
       for (let index = 0; index <= curveSegments; index += 1) {
         const x = -halfSpan + (innerW * index) / curveSegments
         const z = arcZAt(x) + zOffset
-        positions.push(x, yBottom, z, x, yTop, z)
+        // The curved glass and rails are single sheets with front-sided materials.
+        positions.push(x, yBottom, z, x, yTop, z, x, yBottom, z, x, yTop, z)
       }
 
       for (let index = 0; index < curveSegments; index += 1) {
-        const a = index * 2
-        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+        const a = index * 4
+        indices.push(a, a + 4, a + 1, a + 1, a + 4, a + 5)
+        indices.push(a + 2, a + 3, a + 6, a + 3, a + 7, a + 6)
       }
 
       const geometry = new THREE.BufferGeometry()
@@ -3027,29 +2794,29 @@ function addBowWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
         const b = a + 4
         indices.push(
           a,
-          b,
           a + 2,
           b,
+          b,
+          a + 2,
           b + 2,
-          a + 2,
           a + 1,
-          a + 3,
-          b + 1,
           b + 1,
           a + 3,
+          b + 1,
           b + 3,
+          a + 3,
           a + 2,
-          b + 2,
           a + 3,
           b + 2,
+          b + 2,
+          a + 3,
           b + 3,
-          a + 3,
           a,
-          a + 1,
-          b,
           b,
           a + 1,
+          b,
           b + 1,
+          a + 1,
         )
       }
 
@@ -3076,7 +2843,7 @@ function addBowWindowVisuals(node: WindowNode, mesh: THREE.Mesh) {
     currentWindowSlot = 'frame'
     for (let index = 0; index <= mullionCount; index += 1) {
       const x = -halfSpan + (innerW * index) / mullionCount
-      addBox(mesh, baseMaterial, sashFrameThickness, innerH, frameDepth * 0.72, x, 0, arcZAt(x))
+      addBox(mesh, baseMaterial, sashFrameThickness, innerH, panelDepth, x, 0, arcZAt(x))
     }
   }
 
@@ -3412,73 +3179,73 @@ function updateWindowMesh(node: WindowNode, mesh: THREE.Mesh) {
   } = node
 
   if (openingKind === 'opening') {
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'sliding') {
     addSlidingWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'casement') {
     addCasementWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'awning') {
     addAwningWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'hopper') {
     addAwningWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'single-hung') {
     addSingleHungWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'double-hung') {
     addDoubleHungWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'bay') {
     addBayWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'bow') {
     addBowWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (windowType === 'louvered') {
     addLouveredWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (openingShape === 'arch') {
     addArchedWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
   if (openingShape === 'rounded') {
     addRoundedWindowVisuals(node, mesh)
-    syncWindowCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
@@ -3664,75 +3431,7 @@ function updateWindowMesh(node: WindowNode, mesh: THREE.Mesh) {
     )
   }
 
-  syncWindowCutout(node, mesh)
-}
-
-function syncWindowCutout(node: WindowNode, mesh: THREE.Mesh) {
-  // ── Cutout: invisible raycast hit target for the whole opening ──
-  let cutout = mesh.getObjectByName('cutout') as THREE.Mesh | undefined
-  if (!cutout) {
-    cutout = new THREE.Mesh()
-    cutout.name = 'cutout'
-    // The cutout (invisible) is proud of the wall on both faces, so it wins the
-    // scene raycast over the wall in front of the recessed window — making it
-    // the selection AND paint hit target for the whole opening. The paint
-    // capability then re-raycasts the window's parts to find the slot. Its depth
-    // is snug to the wall (not 1m) so it no longer blankets the room floor in a
-    // top-down view; the wall CSG ignores this depth (see getOpeningCutoutProxyDepth).
-    mesh.add(cutout)
-  }
-  cutout.geometry.dispose()
-  const depth = resolveOpeningCutoutProxyDepth(node)
-  if (isRectangleOnlyWindowType(node)) {
-    cutout.geometry = new THREE.BoxGeometry(node.width, node.height, depth)
-  } else if (node.openingShape === 'arch') {
-    cutout.geometry = new THREE.ExtrudeGeometry(
-      createArchShape(
-        -node.width / 2,
-        node.width / 2,
-        -node.height / 2,
-        node.height / 2,
-        getClampedArchHeight(node.width, node.height, node.archHeight),
-      ),
-      {
-        depth,
-        bevelEnabled: false,
-        curveSegments: 24,
-      },
-    )
-    cutout.geometry.translate(0, 0, -depth / 2)
-  } else if (node.openingShape === 'rounded') {
-    cutout.geometry = new THREE.ExtrudeGeometry(
-      createRoundedShape(
-        -node.width / 2,
-        node.width / 2,
-        -node.height / 2,
-        node.height / 2,
-        getWindowRoundedRadii(node, node.width, node.height),
-      ),
-      {
-        depth,
-        bevelEnabled: false,
-        curveSegments: 24,
-      },
-    )
-    cutout.geometry.translate(0, 0, -depth / 2)
-  } else {
-    cutout.geometry = new THREE.BoxGeometry(node.width, node.height, depth)
-  }
-  cutout.visible = false
-}
-
-// Resolve the cutout proxy depth from the opening's parent wall thickness so
-// the proxy stays proud of both wall faces (front/back selection) without the
-// old 1m depth that blanketed the floor. Falls back to the default thickness
-// when the parent wall isn't a resolvable wall node.
-function resolveOpeningCutoutProxyDepth(node: WindowNode): number {
-  const parentId = node.parentId
-  const parent = parentId ? useScene.getState().nodes[parentId as AnyNodeId] : undefined
-  const wallThickness =
-    parent?.type === 'wall' ? getWallThickness(parent as WallNode) : DEFAULT_WALL_THICKNESS
-  return getOpeningCutoutProxyDepth(wallThickness)
+  syncOpeningCutout(node, mesh)
 }
 
 /**

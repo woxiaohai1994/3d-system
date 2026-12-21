@@ -1,0 +1,11 @@
+--- a/src/surroundings/layer.tsx
++++ b/src/surroundings/layer.tsx
+@@ -623,7 +623,7 @@
+     seed,
+     site?.id,
+     site?.terrain,
+-    site?.metadata,
++    site?.metadata.environmentRiverTerrain,
+     rivers,
+     preset,
+     region,

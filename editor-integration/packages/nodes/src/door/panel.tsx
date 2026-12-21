@@ -123,6 +123,210 @@ function isSameDoorValue(current: unknown, next: unknown): boolean {
   return Object.is(current, next)
 }
 
+function doorStylePatch(node: DoorNode, nextDoorType: DoorNode['doorType']): Partial<DoorNode> {
+  const segments = structuredClone(defaultDoorSegmentsByType[nextDoorType])
+  if (nextDoorType === 'double' || nextDoorType === 'french') {
+    return {
+      doorCategory: 'interior',
+      doorType: nextDoorType,
+      leafCount: 2,
+      handleSide: 'right',
+      segments,
+      ...(nextDoorType === 'french'
+        ? {
+            contentPadding: [0.045, 0.055],
+          }
+        : {}),
+    }
+  }
+
+  if (nextDoorType === 'folding') {
+    return {
+      doorCategory: 'interior',
+      doorType: nextDoorType,
+      leafCount: 4,
+      openingShape: 'rectangle',
+      handle: true,
+      handleSide: 'right',
+      trackStyle: 'visible',
+      operationState: Math.max(node.operationState ?? 0, 0.65),
+      threshold: false,
+      contentPadding: [0.03, 0.04],
+      segments,
+    }
+  }
+
+  if (nextDoorType === 'pocket') {
+    return {
+      doorCategory: 'interior',
+      doorType: nextDoorType,
+      leafCount: 1,
+      openingShape: 'rectangle',
+      handle: true,
+      handleSide: 'right',
+      trackStyle: 'pocket',
+      slideDirection: node.slideDirection ?? 'left',
+      operationState: node.operationState ?? 0,
+      threshold: false,
+      contentPadding: [0.035, 0.045],
+      segments,
+    }
+  }
+
+  if (nextDoorType === 'barn') {
+    return {
+      doorCategory: 'interior',
+      doorType: nextDoorType,
+      leafCount: 1,
+      openingShape: 'rectangle',
+      handle: true,
+      handleSide: 'right',
+      trackStyle: 'visible',
+      slideDirection: node.slideDirection ?? 'left',
+      operationState: node.operationState ?? 0,
+      threshold: false,
+      contentPadding: [0.035, 0.045],
+      segments,
+    }
+  }
+
+  if (nextDoorType === 'sliding') {
+    return {
+      doorCategory: 'interior',
+      doorType: nextDoorType,
+      leafCount: 2,
+      openingShape: 'rectangle',
+      handle: true,
+      handleSide: 'right',
+      trackStyle: 'visible',
+      slideDirection: node.slideDirection ?? 'left',
+      operationState: node.operationState ?? 0,
+      threshold: false,
+      contentPadding: [0.03, 0.04],
+      segments,
+    }
+  }
+
+  if (nextDoorType === 'garage-sectional') {
+    return {
+      doorCategory: 'garage',
+      doorType: nextDoorType,
+      leafCount: 1,
+      handle: false,
+      threshold: false,
+      openingShape: 'rectangle',
+      trackStyle: 'overhead',
+      operationState: 0,
+      garagePanelCount: Math.max(3, Math.min(8, node.garagePanelCount ?? 4)),
+      contentPadding: [0.04, 0.04],
+      segments,
+    }
+  }
+
+  if (nextDoorType === 'garage-rollup') {
+    return {
+      doorCategory: 'garage',
+      doorType: nextDoorType,
+      leafCount: 1,
+      handle: false,
+      threshold: false,
+      openingShape: 'rectangle',
+      trackStyle: 'overhead',
+      operationState: 0,
+      garagePanelCount: 4,
+      contentPadding: [0.04, 0.04],
+      segments,
+    }
+  }
+
+  if (nextDoorType === 'garage-tiltup') {
+    return {
+      doorCategory: 'garage',
+      doorType: nextDoorType,
+      leafCount: 1,
+      handle: false,
+      threshold: false,
+      openingShape: 'rectangle',
+      trackStyle: 'overhead',
+      operationState: 0,
+      garagePanelCount: 4,
+      contentPadding: [0.04, 0.04],
+      segments,
+    }
+  }
+
+  return {
+    doorCategory: 'interior',
+    doorType: nextDoorType,
+    leafCount: 1,
+    segments,
+    threshold: true,
+  }
+}
+
+type DoorStyleSelection = {
+  nodes: DoorNode[]
+  onUpdate: (change: (node: DoorNode) => Partial<DoorNode>) => void
+}
+const garageDoor = (node: DoorNode) =>
+  node.doorCategory === 'garage' || (node.doorType ?? 'hinged').startsWith('garage-')
+
+function DoorStyleCards({ nodes, onUpdate }: DoorStyleSelection) {
+  const { locale } = useI18n()
+  const isGarageDoor = garageDoor(nodes[0]!)
+  return (
+    <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
+      {(isGarageDoor ? garageDoorTypeOptions : doorTypeOptions).map((option) => (
+        <ComponentStyleCard
+          key={option.value}
+          preview={{
+            type: 'door',
+            ...doorStylePatch(nodes[0]!, option.value),
+            width: isGarageDoor
+              ? 3.2
+              : ['hinged', 'barn', 'pocket'].includes(option.value)
+                ? 1
+                : 1.7,
+            height: 2.1,
+            operationState: ['folding', 'sliding', 'barn', 'pocket', 'garage-tiltup'].includes(
+              option.value,
+            )
+              ? 0.42
+              : 0,
+          }}
+          name={locale === 'en' ? option.label : option.zh}
+          disabled={!option.available}
+          selected={nodes.every((node) => node.doorType === option.value)}
+          onClick={() => {
+            if (nodes.every((node) => node.doorType === option.value)) return
+            onUpdate((node) => {
+              if (node.doorType === option.value) return {}
+              if (nodes.length > 1) useInteractive.getState().removeDoorOpenState(node.id)
+              return doorStylePatch(node, option.value)
+            })
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+export function DoorMultiSection(props: DoorStyleSelection) {
+  const { locale } = useI18n()
+  const first = props.nodes[0]
+  if (
+    !first ||
+    props.nodes.some(
+      (node) => node.openingKind === 'opening' || garageDoor(node) !== garageDoor(first),
+    )
+  )
+    return null
+  return (
+    <PanelSection title={locale === 'en' ? 'Door style' : '门款式'}>
+      <DoorStyleCards {...props} />
+    </PanelSection>
+  )
+}
+
 export default function DoorPanel() {
   const { t: uiText, locale } = useI18n()
 
@@ -310,7 +514,7 @@ export default function DoorPanel() {
   const openingRevealRadius = node.openingRevealRadius ?? 0.025
   const maxRoundedRadius = Math.max(0.01, Math.min(node.width / 2, node.height))
   const doorType = node.doorType ?? 'hinged'
-  const isGarageDoor = node.doorCategory === 'garage' || doorType.startsWith('garage-')
+  const isGarageDoor = garageDoor(node)
   const isSwingDoor = doorType === 'hinged' || doorType === 'double' || doorType === 'french'
   const isSlideFoldDoor =
     doorType === 'folding' || doorType === 'pocket' || doorType === 'barn' || doorType === 'sliding'
@@ -350,146 +554,7 @@ export default function DoorPanel() {
     }
   }
 
-  const getDoorTypeUpdates = (nextDoorType: DoorNode['doorType']): Partial<DoorNode> => {
-    const segments = structuredClone(defaultDoorSegmentsByType[nextDoorType])
-    if (nextDoorType === 'double' || nextDoorType === 'french') {
-      return {
-        doorCategory: 'interior',
-        doorType: nextDoorType,
-        leafCount: 2,
-        handleSide: 'right',
-        segments,
-        ...(nextDoorType === 'french'
-          ? {
-              contentPadding: [0.045, 0.055],
-            }
-          : {}),
-      }
-    }
-
-    if (nextDoorType === 'folding') {
-      return {
-        doorCategory: 'interior',
-        doorType: nextDoorType,
-        leafCount: 4,
-        openingShape: 'rectangle',
-        handle: true,
-        handleSide: 'right',
-        trackStyle: 'visible',
-        operationState: Math.max(node.operationState ?? 0, 0.65),
-        threshold: false,
-        contentPadding: [0.03, 0.04],
-        segments,
-      }
-    }
-
-    if (nextDoorType === 'pocket') {
-      return {
-        doorCategory: 'interior',
-        doorType: nextDoorType,
-        leafCount: 1,
-        openingShape: 'rectangle',
-        handle: true,
-        handleSide: 'right',
-        trackStyle: 'pocket',
-        slideDirection: node.slideDirection ?? 'left',
-        operationState: node.operationState ?? 0,
-        threshold: false,
-        contentPadding: [0.035, 0.045],
-        segments,
-      }
-    }
-
-    if (nextDoorType === 'barn') {
-      return {
-        doorCategory: 'interior',
-        doorType: nextDoorType,
-        leafCount: 1,
-        openingShape: 'rectangle',
-        handle: true,
-        handleSide: 'right',
-        trackStyle: 'visible',
-        slideDirection: node.slideDirection ?? 'left',
-        operationState: node.operationState ?? 0,
-        threshold: false,
-        contentPadding: [0.035, 0.045],
-        segments,
-      }
-    }
-
-    if (nextDoorType === 'sliding') {
-      return {
-        doorCategory: 'interior',
-        doorType: nextDoorType,
-        leafCount: 2,
-        openingShape: 'rectangle',
-        handle: true,
-        handleSide: 'right',
-        trackStyle: 'visible',
-        slideDirection: node.slideDirection ?? 'left',
-        operationState: node.operationState ?? 0,
-        threshold: false,
-        contentPadding: [0.03, 0.04],
-        segments,
-      }
-    }
-
-    if (nextDoorType === 'garage-sectional') {
-      return {
-        doorCategory: 'garage',
-        doorType: nextDoorType,
-        leafCount: 1,
-        handle: false,
-        threshold: false,
-        openingShape: 'rectangle',
-        trackStyle: 'overhead',
-        operationState: 0,
-        garagePanelCount: Math.max(3, Math.min(8, node.garagePanelCount ?? 4)),
-        contentPadding: [0.04, 0.04],
-        segments,
-      }
-    }
-
-    if (nextDoorType === 'garage-rollup') {
-      return {
-        doorCategory: 'garage',
-        doorType: nextDoorType,
-        leafCount: 1,
-        handle: false,
-        threshold: false,
-        openingShape: 'rectangle',
-        trackStyle: 'overhead',
-        operationState: 0,
-        garagePanelCount: 4,
-        contentPadding: [0.04, 0.04],
-        segments,
-      }
-    }
-
-    if (nextDoorType === 'garage-tiltup') {
-      return {
-        doorCategory: 'garage',
-        doorType: nextDoorType,
-        leafCount: 1,
-        handle: false,
-        threshold: false,
-        openingShape: 'rectangle',
-        trackStyle: 'overhead',
-        operationState: 0,
-        garagePanelCount: 4,
-        contentPadding: [0.04, 0.04],
-        segments,
-      }
-    }
-
-    return {
-      doorCategory: 'interior',
-      doorType: nextDoorType,
-      leafCount: 1,
-      segments,
-      threshold: true,
-    }
-  }
+  const getDoorTypeUpdates = (type: DoorNode['doorType']) => doorStylePatch(node, type)
 
   return (
     <PanelWrapper
@@ -533,38 +598,7 @@ export default function DoorPanel() {
           />
         </div>
         {!isOpening && (
-          <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
-            {(isGarageDoor ? garageDoorTypeOptions : doorTypeOptions).map((option) => (
-              <ComponentStyleCard
-                key={option.value}
-                preview={{
-                  type: 'door',
-                  ...getDoorTypeUpdates(option.value),
-                  width: isGarageDoor
-                    ? 3.2
-                    : ['hinged', 'barn', 'pocket'].includes(option.value)
-                      ? 1
-                      : 1.7,
-                  height: 2.1,
-                  operationState: [
-                    'folding',
-                    'sliding',
-                    'barn',
-                    'pocket',
-                    'garage-tiltup',
-                  ].includes(option.value)
-                    ? 0.42
-                    : 0,
-                }}
-                name={locale === 'en' ? option.label : option.zh}
-                disabled={!option.available}
-                selected={doorType === option.value}
-                onClick={() => {
-                  if (doorType !== option.value) handleUpdate(getDoorTypeUpdates(option.value))
-                }}
-              />
-            ))}
-          </div>
+          <DoorStyleCards nodes={[node]} onUpdate={(change) => handleUpdate(change(node))} />
         )}
       </PanelSection>
 
@@ -793,8 +827,8 @@ export default function DoorPanel() {
               ) : (
                 <>
                   {[
-                    ['Top Left', 0],
-                    ['Top Right', 1],
+                    [uiText('Top Left'), 0],
+                    [uiText('Top Right'), 1],
                   ].map(([label, index]) => (
                     <SliderControl
                       key={label}
@@ -890,8 +924,8 @@ export default function DoorPanel() {
               ) : (
                 <>
                   {[
-                    ['Top Left', 0],
-                    ['Top Right', 1],
+                    [uiText('Top Left'), 0],
+                    [uiText('Top Right'), 1],
                   ].map(([label, index]) => (
                     <SliderControl
                       key={label}

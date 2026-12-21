@@ -1,6 +1,6 @@
 import type { NodeCopyExtension } from '@pascal-app/core'
-import type { StringLightNode } from './schema'
 import { snapshotPlanLightSupports } from './plan-light'
+import type { StringLightNode } from './schema'
 
 export const lightCopy: NodeCopyExtension<StringLightNode> = {
   snapshot(node, nodes) {
@@ -12,6 +12,8 @@ export const lightCopy: NodeCopyExtension<StringLightNode> = {
       sag: current.sag,
       spanSag: current.spanSag,
       curve: current.curve,
+      tangents: current.tangents,
+      spanKinds: current.spanKinds,
       closed: current.closed,
       scatterFrame: current.scatterFrame,
       scatterAttachment: current.scatterAttachment,
@@ -20,6 +22,7 @@ export const lightCopy: NodeCopyExtension<StringLightNode> = {
   finalize(source, clone, ids) {
     if (source.parentId === clone.parentId) return
     return {
+      lightZone: source.surfaceTargets.some((id) => ids.has(id)) ? clone.lightZone : undefined,
       scatterAttachment:
         source.scatterAttachment &&
         ids.has(source.scatterAttachment.nodeId) &&
@@ -28,6 +31,19 @@ export const lightCopy: NodeCopyExtension<StringLightNode> = {
         )
           ? clone.scatterAttachment
           : null,
+      ...(clone.boundary?.detached || clone.boundary?.sections
+        ? {
+            boundary: {
+              ...clone.boundary,
+              sections: source.boundary?.sections?.some((id) => ids.has(id))
+                ? clone.boundary.sections?.filter((_, i) => ids.has(source.boundary!.sections![i]!))
+                : undefined,
+              detached: clone.boundary.detached?.filter((_, i) =>
+                ids.has(source.boundary!.detached![i]!.nodeId),
+              ),
+            },
+          }
+        : {}),
       surfaceTargets: clone.surfaceTargets.filter((_, index) =>
         ids.has(source.surfaceTargets[index]!),
       ),

@@ -12,6 +12,7 @@ import {
 } from '@pascal-app/core'
 import {
   getPendingWallRebuildCount,
+  getViewFocusTargets,
   isIsolationActive,
   publishPerfBatchStats,
   registerMaterialCacheCleanup,
@@ -37,7 +38,7 @@ import { type BatchCandidate, MIN_BATCH_ENTRIES, NODE_BATCH_SETTLE_MS } from './
 /**
  * Orchestrates node draw-call batching (charter backlog #3a/#3b). Same shape
  * as `../../wall/wall-batch-system.tsx`: membership follows the scene dirty
- * signal, lit nodes draw themselves, appearance switches re-sew everything,
+ * signal, lit nodes draw themselves, material changes re-sew affected nodes,
  * and joins wait for a quiet window. The container differs — `NodeBatchStore`
  * holds BatchedMeshes, so membership changes are instance add/deletes, not
  * resews.
@@ -82,7 +83,6 @@ let lastLevelMode: string | undefined
 let lastSelectedLevel: string | null | undefined
 
 type AppearanceInputs = {
-  shading: unknown
   textures: unknown
   colorPreset: unknown
   sceneTheme: unknown
@@ -90,7 +90,6 @@ type AppearanceInputs = {
 }
 
 const lastAppearance: AppearanceInputs = {
-  shading: undefined,
   textures: undefined,
   colorPreset: undefined,
   sceneTheme: undefined,
@@ -100,11 +99,10 @@ const lastAppearance: AppearanceInputs = {
 // Same inputs as the wall batch: these re-resolve every batched node's
 // materials without marking a node (per-node paint goes through `node.slots`
 // → a dirty mark).
-function appearanceChanged(): boolean {
+function appearanceChanged(): 'all' | 'textures' | false {
   const viewer = useViewer.getState()
   const materials = useScene.getState().materials as object
   if (
-    lastAppearance.shading === viewer.shading &&
     lastAppearance.textures === viewer.textures &&
     lastAppearance.colorPreset === viewer.colorPreset &&
     lastAppearance.sceneTheme === viewer.sceneTheme &&
@@ -112,12 +110,15 @@ function appearanceChanged(): boolean {
   ) {
     return false
   }
-  lastAppearance.shading = viewer.shading
+  const textureOnly =
+    lastAppearance.colorPreset === viewer.colorPreset &&
+    lastAppearance.sceneTheme === viewer.sceneTheme &&
+    lastAppearance.materials === materials
   lastAppearance.textures = viewer.textures
   lastAppearance.colorPreset = viewer.colorPreset
   lastAppearance.sceneTheme = viewer.sceneTheme
   lastAppearance.materials = materials
-  return true
+  return textureOnly ? 'textures' : 'all'
 }
 
 export function resetNodeBatchState() {
@@ -132,7 +133,6 @@ export function resetNodeBatchState() {
   batchingSuspended = false
   lastLevelMode = undefined
   lastSelectedLevel = undefined
-  lastAppearance.shading = undefined
   lastAppearance.textures = undefined
   lastAppearance.colorPreset = undefined
   lastAppearance.sceneTheme = undefined
@@ -183,12 +183,25 @@ function playbackAffects(id: string, poses = usePlaybackTransforms.getState().po
   return false
 }
 
+// A direct item's edit moves the objects it carries without marking them.
+function withHostedItems(id: string, visit: (id: string) => void) {
+  visit(id)
+  const nodes = useScene.getState().nodes
+  const node = nodes[id as AnyNodeId]
+  if (node?.type !== 'item') return
+  for (const child of node.children ?? []) {
+    if (nodes[child as AnyNodeId]?.type === 'item') visit(child)
+  }
+}
+
 export function subscribeBatchInteractions(invalidate: () => void): () => void {
   const changed = (nodeId: string) => {
     const node = useScene.getState().nodes[nodeId as AnyNodeId]
     if (!node || !BATCH_KINDS.has(node.type)) return
-    releaseNode(nodeId)
-    changedNodes.add(nodeId)
+    withHostedItems(nodeId, (id) => {
+      releaseNode(id)
+      changedNodes.add(id)
+    })
     invalidate()
   }
   const unsubscribeTransforms = useLiveTransforms.subscribe((state, previous) => {
@@ -235,7 +248,7 @@ export function captureChangedNodes() {
   for (const id of dirty) {
     const node = nodes[id]
     if (!node) continue
-    if (BATCH_KINDS.has(node.type)) changedNodes.add(id as string)
+    if (BATCH_KINDS.has(node.type)) withHostedItems(id, (child) => changedNodes.add(child))
     else if (node.type === 'wall' && Array.isArray(node.children)) {
       // The wall edit moved its openings in level space; their own marks may
       // never come.
@@ -252,9 +265,10 @@ export function captureChangedNodes() {
 export function runBatchFrame(
   invalidate: () => void,
   wakeRef: { current: ReturnType<typeof setTimeout> | null },
+  focusTargets?: ReadonlySet<string>,
 ) {
   try {
-    processBatchFrame(invalidate, wakeRef)
+    processBatchFrame(invalidate, wakeRef, focusTargets)
   } finally {
     store.flushReleases()
     const emptyPending = store.pruneEmpty(
@@ -275,6 +289,7 @@ export function runBatchFrame(
 function processBatchFrame(
   invalidate: () => void,
   wakeRef: { current: ReturnType<typeof setTimeout> | null },
+  focusTargets?: ReadonlySet<string>,
 ) {
   const nodeIds = getBatchableNodeIds()
   const frameNow = performance.now()
@@ -319,6 +334,10 @@ function processBatchFrame(
   }
 
   const tinted = collectTintedNodes(nodeIds)
+  if (focusTargets) {
+    for (const id of focusTargets)
+      if (nodeIds.has(id)) withHostedItems(id, (child) => tinted.add(child))
+  }
   for (const nodeId of tinted) {
     if (!store.has(nodeId)) continue
     releaseNode(nodeId)
@@ -350,10 +369,22 @@ function processBatchFrame(
     }
   }
 
-  if (appearanceChanged()) {
-    releaseAll()
-    for (const nodeId of nodeIds) staleNodes.add(nodeId)
-    changed = true
+  const changedAppearance = appearanceChanged()
+  if (changedAppearance) {
+    // ItemRenderer marks individual slot changes. A draw-only white override
+    // needs neither new geometry nor new shadow pipelines for unchanged items.
+    for (const nodeId of nodeIds) {
+      const kind = sceneNodes[nodeId as AnyNodeId]?.type
+      if (kind === 'item') continue
+      if (
+        changedAppearance === 'textures' &&
+        (kind === 'door' || kind === 'window' || kind === 'ceiling')
+      )
+        continue
+      releaseNode(nodeId)
+      staleNodes.add(nodeId)
+      changed = true
+    }
   }
 
   // Deleted nodes carry no mark of their own, so membership is diffed by id
@@ -413,7 +444,15 @@ function processBatchFrame(
   if (changed) lastNodeChangeAtMs = now
   if (staleNodes.size === 0) return
 
-  const settled = !changed && now - lastNodeChangeAtMs >= NODE_BATCH_SETTLE_MS
+  // Avoid drawing hundreds of individual sources just before their first
+  // collective draw. Interactive edits still wait for a quiet period.
+  const firstLayout =
+    !store.stats().instances &&
+    nodeIds.size >= 64 &&
+    !wallsPending &&
+    !useScene.getState().dirtyNodes.size &&
+    !draggingLevels.size
+  const settled = firstLayout || (!changed && now - lastNodeChangeAtMs >= NODE_BATCH_SETTLE_MS)
   if (!settled) {
     if (wakeRef.current) clearTimeout(wakeRef.current)
     wakeRef.current = setTimeout(() => {
@@ -524,7 +563,15 @@ const NodeBatchSystemActive = () => {
 
   // Before the consuming systems (priority 2+) clear the marks this frame.
   useFrame(captureChangedNodes, 1)
-  useFrame(() => runBatchFrame(invalidate, wakeRef), 5)
+  useFrame(({ scene, camera, gl }) => {
+    runBatchFrame(invalidate, wakeRef, getViewFocusTargets(scene, camera))
+    const viewer = useViewer.getState()
+    store.updateDetail(
+      camera,
+      gl.domElement.height,
+      viewer.isExporting || viewer.renderContext !== 'editor',
+    )
+  }, 5)
 
   // GLB export / thumbnail capture clones the live scene and prunes anything
   // off the scene layer — exactly where batched sources sit. Hand every node

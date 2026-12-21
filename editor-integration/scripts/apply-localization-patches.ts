@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+type Upgrade = { patch: string; from: Record<string, string> }
+
 type Patch = {
   package: string
   source: string
   patch: string
-  upgrade?: { patch: string; from: Record<string, string> }
+  upgrade?: Upgrade | Upgrade[]
   files: { path: string; before: string; after: string }[]
 }
 
@@ -32,20 +34,23 @@ export function applyLocalizationPatches(root: string, checkOnly = false) {
     })
     if (states.every(({ hash, file }) => hash === file.after)) continue
     const fresh = states.every(({ hash, file }) => hash === file.before)
-    const upgrade = patch.upgrade
-    const previous =
-      upgrade && states.every(({ hash, file }) => hash === (upgrade.from[file.path] ?? file.after))
+    const upgrades = patch.upgrade ? [patch.upgrade].flat() : []
+    const previous = upgrades.find((upgrade) =>
+      states.every(({ hash, file }) => hash === (upgrade.from[file.path] ?? file.after)),
+    )
     if (!fresh && !previous) {
       const unknown = states.find(
         ({ hash, file }) =>
-          hash !== file.before && hash !== file.after && hash !== upgrade?.from[file.path],
+          hash !== file.before &&
+          hash !== file.after &&
+          !upgrades.some((upgrade) => upgrade.from[file.path] === hash),
       )
       if (unknown)
         throw new Error(`Localization source mismatch: ${patch.package}/${unknown.file.path}`)
       throw new Error(`Partially applied localization patch: ${patch.package}`)
     }
     if (checkOnly) throw new Error(`Localization patch not installed: ${patch.package}`)
-    const selected = previous ? { ...patch, patch: upgrade.patch } : patch
+    const selected = previous ? { ...patch, patch: previous.patch } : patch
     execFileSync(
       'git',
       [

@@ -1,15 +1,29 @@
 'use client'
 
 import { Icon } from '@iconify/react'
-import type { AnyNodeId } from '@pascal-app/core'
+import { type AnyNodeId, useScene } from '@pascal-app/core'
 import { Copy, Group, Move, PencilRuler, Search, Spline, Trash2, Ungroup } from 'lucide-react'
-import type { MouseEventHandler, PointerEventHandler } from 'react'
+import { type MouseEventHandler, type PointerEventHandler, Suspense, useSyncExternalStore } from 'react'
 import { useI18n } from '../../i18n'
-import { ObjectKeyframeButton } from '../scene-camera/object-keyframe-button'
 import { InspectorRotationButton } from './inspector-rotation-button'
 
+import { editorHostPanelRegistry } from '../../lib/plugin-panels'
+import useEditor from '../../store/use-editor'
+
+function SelectionActions() {
+  const panels = useSyncExternalStore(editorHostPanelRegistry.subscribe, editorHostPanelRegistry.getSnapshot, editorHostPanelRegistry.getSnapshot)
+  const installed = useScene(s => s.installedPlugins)
+  const readOnly = useScene(s => s.readOnly)
+  const workspace = useEditor(s => s.workspaceMode)
+  if (readOnly) return null
+  return panels.map(panel => {
+    const Action = panel.selectionAction
+    if (!Action || !(panel.workspaces ?? ['edit']).includes(workspace) || (panel.pluginId && !installed.includes(panel.pluginId))) return null
+    return <Suspense key={panel.id} fallback={null}><Action /></Suspense>
+  })
+}
+
 type NodeActionMenuProps = {
-  keyframeNodeId?: string
   rotationNodeId?: AnyNodeId
   onFind?: MouseEventHandler<HTMLButtonElement>
   onAddHole?: MouseEventHandler<HTMLButtonElement>
@@ -29,7 +43,6 @@ type NodeActionMenuProps = {
 }
 
 export function NodeActionMenu({
-  keyframeNodeId,
   rotationNodeId,
   onFind,
   onAddHole,
@@ -77,7 +90,6 @@ export function NodeActionMenu({
         </button>
       )}
       {rotationNodeId && <InspectorRotationButton key={rotationNodeId} nodeId={rotationNodeId} />}
-      {keyframeNodeId && <ObjectKeyframeButton nodeId={keyframeNodeId} />}
       {onEditMesh && (
         <button
           aria-label={t('Edit mesh')}
@@ -122,6 +134,7 @@ export function NodeActionMenu({
           <Spline className="h-4 w-4" />
         </button>
       )}
+      <SelectionActions />
       {onDuplicate && (
         <button
           aria-label={t('Duplicate')}

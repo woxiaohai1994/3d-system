@@ -579,7 +579,7 @@ function splitStraightWallAtVertices(start: Point2D, end: Point2D, vertices: Poi
   return ordered
 }
 
-function extractRooms(walls: WallNode[]): ExtractedRoom[] {
+function extractRooms(walls: WallNode[], exterior?: ExtractedRoom[]): ExtractedRoom[] {
   if (walls.length < 3) return []
 
   type HalfEdge = {
@@ -781,13 +781,15 @@ function extractRooms(walls: WallNode[]): ExtractedRoom[] {
       if (polygon.length < 3) continue
 
       const signedArea = polygonArea(polygon)
-      if (signedArea <= 0) continue
-      if (signedArea < 0.5 || signedArea > 10_000) continue
+      // Both directions of an outside wall participate in the same half-edge
+      // walk. Keep the reverse walk separate so it cannot become a room.
+      const loops = signedArea > 0 ? rooms : exterior
+      if (!loops || Math.abs(signedArea) < 0.5 || Math.abs(signedArea) > 10_000) continue
 
       const signature = polygonSignature(polygon)
-      if (rooms.some((room) => polygonSignature(room.polygon) === signature)) continue
+      if (loops.some((room) => polygonSignature(room.polygon) === signature)) continue
 
-      rooms.push({
+      loops.push({
         polygon,
         boundaryFaces: simpleCycleEdgeIds.flatMap((id) => {
           const edge = halfEdges.get(id)
@@ -2106,6 +2108,16 @@ function detectSpacesFromWalls(levelId: string, walls: WallNode[]) {
     roomPolygons,
     spaces: rooms.map((room) => buildSpace(levelId, room)),
     wallUpdates,
+  }
+}
+
+/** Directed faces of enclosed rooms and the outer contours of their wall networks. */
+export function getWallFaceLoops(walls: WallNode[]) {
+  const outside: ExtractedRoom[] = []
+  const rooms = extractRooms(walls, outside)
+  return {
+    interior: rooms.map((room) => room.boundaryFaces),
+    exterior: outside.map((loop) => loop.boundaryFaces),
   }
 }
 

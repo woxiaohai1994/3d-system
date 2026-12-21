@@ -1,6 +1,10 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "tw-animate-css";
 @import "../../../styles/elevation.css";
+@source "./";
+@source "../components";
+@source "../lib";
+@source "../../../packages/viewer/src";
 @source "../../../packages/editor/src";
 @source "../../../packages/nodes/src";
 @source "../../../../string-lights-plugin/src";
@@ -151,6 +155,14 @@
   a {
     cursor: pointer;
   }
+}
+
+/* The moving canvas would force a new backdrop capture for every floating
+   toolbar and each nested shortcut badge on every frame. Keep their tinted
+   backgrounds, borders and shadows. Portalled dialogs retain their own blur. */
+.scene-editor :is(.backdrop-blur, .backdrop-blur-md, .bg-background\/90.backdrop-blur-xl) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Apple-style smooth corners (squircle) — progressive enhancement */

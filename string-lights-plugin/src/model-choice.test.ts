@@ -28,7 +28,7 @@ test('replacing an appearance resets only appearance-specific settings', () => {
     count: 80,
     seed: 43,
     modelScale: 2,
-    style: 'c9',
+    bulbHead: 'c9',
   })
   const imported = { ...value, ...appearancePatch(value, { kind: 'asset', asset }) }
   expect(imported).toMatchObject({
@@ -36,7 +36,7 @@ test('replacing an appearance resets only appearance-specific settings', () => {
     count: 80,
     seed: 43,
     modelScale: 1,
-    style: 'c9',
+    bulbHead: 'c9',
     asset: { id: 'unit', availableMaterials: ['bulb', 'clip'] },
   })
   const builtin = {
@@ -48,9 +48,9 @@ test('replacing an appearance resets only appearance-specific settings', () => {
     count: 80,
     seed: 43,
     asset: null,
-    style: 'c9',
+    wire: 'twist',
     bulbHead: 'mini',
     orientation: 'down',
-    bulbSize: 0.005,
+    bulbSize: 0.00516,
   })
 })

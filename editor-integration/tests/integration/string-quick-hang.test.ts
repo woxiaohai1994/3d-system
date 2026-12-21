@@ -13,25 +13,25 @@ import {
   WindowNode,
 } from '@pascal-app/core'
 import { Group, InstancedBufferAttribute, Scene, Vector3 } from 'three'
-import { changeLightNode, createLightNode } from '../../../string-lights-plugin/src/commands'
+import {
+  changeLightNode,
+  createLightNode,
+  commitLight,
+  updateLight,
+} from '../../../string-lights-plugin/src/commands'
 import { stringLightDefinition } from '../../../string-lights-plugin/src/definition'
 import {
   createEmitterSync,
   registerEmitters,
 } from '../../packages/viewer/src/systems/item-light/emitters'
-import { buildLightGrid, stride } from '../../packages/viewer/src/systems/item-light/light-grid'
-import { itemIntensity } from '../../packages/viewer/src/systems/item-light/item-light-system'
+import { buildProductGrid } from '../../packages/viewer/src/systems/item-light/product-grid'
+import { itemIntensity } from '../../packages/viewer/src/systems/item-light/item-light'
 import { buildLightGeometry, geometryKey } from '../../../string-lights-plugin/src/geometry'
 import { bulbEmitters } from '../../../string-lights-plugin/src/emitters'
 import { bulbReach, candela, profiles } from '../../../string-lights-plugin/src/photometry'
-import { installOnHost } from '../../../string-lights-plugin/src/quick-install'
-import {
-  bulbLook,
-  layoutOnHost,
-  mountKind,
-  quickRope,
-  ropeSag,
-} from '../../../string-lights-plugin/src/quick-layout'
+import { prepareHost } from '../../../string-lights-plugin/src/quick-install'
+import { bulbLook, layoutOnHost, mountKind } from '../../../string-lights-plugin/src/quick-layout'
+import { spanDepth } from '../../../string-lights-plugin/src/light-path'
 import { washSettings } from '../../../string-lights-plugin/src/wash-settings'
 import { washEmitters } from '../../../string-lights-plugin/src/wash'
 import { washRows } from '../../apps/editor/lib/backlot/wash'
@@ -39,21 +39,25 @@ import { washRows } from '../../apps/editor/lib/backlot/wash'
 const level = LevelNode.parse({ level: 0 })
 const nodes = (...list: AnyNode[]) => Object.fromEntries([level, ...list].map((n) => [n.id, n]))
 
-test('two clicks give a hanging Edison strand, with limited sag near the ground and an explicit taut option', () => {
-  const path = quickRope('sag', 's14')
-  expect(path.arrangement).toBe('pendant')
-  expect(ropeSag(path.points, 'straight')).toBe(0)
-  expect(ropeSag(path.points, 'sag')).toBeCloseTo(0.475)
-  expect(
-    ropeSag(
-      [
-        [0, 0.3, 0],
-        [10, 0.5, 0],
+const pendant = () =>
+  createLightNode(
+    {
+      ...bulbLook('s14'),
+      points: [
+        [0, 2, 0],
+        [5, 2, 0],
       ],
-      'auto',
-    ),
-  ).toBeLessThan(0.1)
-  const first = createLightNode(path, level.id)
+      curve: 'sag',
+      sag: 0.475,
+      naturalness: 0,
+    },
+    level.id,
+  )
+test('a hanging Edison strand supports a taut span and retains anchors on a head change', () => {
+  const first = pendant()
+  expect(first.arrangement).toBe('pendant')
+  expect(spanDepth(first, 0)).toBeCloseTo(0.475)
+  expect(spanDepth({ ...first, curve: 'straight' }, 0)).toBe(0)
   const c9 = changeLightNode(first, bulbLook('c9', true))
   expect(c9.points).toEqual(first.points)
   expect(c9.bulbHead).toBe('c9')
@@ -89,7 +93,9 @@ test('a rotated wall has an open doorway and a closed window perimeter on its ex
   expect(fitted.points).toHaveLength(4)
   expect(fitted.points.every(([x]) => x < 3)).toBe(true)
   expect(fitted.points[0]![1]).toBeCloseTo(0.09)
-  expect(fitted.points[1]![1]).toBeGreaterThan(2)
+  expect(fitted.points[1]![1]).toBeCloseTo(
+    door.position[1] + door.height / 2 - door.frameThickness / 2,
+  )
   expect(fitted.anchors.every((a) => a.nodeId === door.id)).toBe(true)
   expect(layoutOnHost(graph, win.id).closed).toBe(true)
 })
@@ -156,14 +162,14 @@ test('fence follows the deck, preserves each post, and supports a straight or sa
   const graph = nodes(slab, rail)
   const drape = layoutOnHost(graph, rail.id)
   expect(drape.points).toHaveLength(4)
-  expect(drape.points[0]![1]).toBeCloseTo(2.555)
+  expect(drape.points[0]![1]).toBeCloseTo(slab.elevation + rail.height + 0.095)
   expect(drape.curve).toBe('sag')
   expect(layoutOnHost(graph, rail.id, true).curve).toBe('straight')
   const curve = nodes(slab, { ...rail, curveOffset: 0.7 })
   const dipped = layoutOnHost(curve, rail.id),
     taut = layoutOnHost(curve, rail.id, true)
-  expect(dipped.points[4]![1]).toBeLessThan(taut.points[4]![1])
-  expect(dipped.points[8]).toEqual(taut.points[8])
+  expect(spanDepth(dipped, 0)).toBeGreaterThan(spanDepth(taut, 0))
+  expect(dipped.points.at(-1)).toEqual(taut.points.at(-1))
 })
 test('shrub rules are explicit and do not infer separate plants inside merged imports', () => {
   const shrub = {
@@ -173,13 +179,10 @@ test('shrub rules are explicit and do not infer separate plants inside merged im
     position: [2, 0, 3],
     height: 0.8,
   } as unknown as AnyNode
-  expect(mountKind({ type: 'item', name: 'bush' })).toBeUndefined()
-  const lights = layoutOnHost(nodes(shrub), shrub.id)
-  expect(lights.mode).toBe('scatter')
-  expect(lights.cableVisible).toBe(false)
-  expect(lights.count).toBeGreaterThan(20)
+  expect(mountKind({ type: 'item', name: 'bush' })).toBe('bush')
+  expect(() => layoutOnHost(nodes(shrub), shrub.id)).toThrow('请在三维场景中选取枝叶')
 })
-test('repeating auto install reuses the same string and preserves styling', () => {
+test('updating an automatic installation reuses its strand and respects read-only state', () => {
   const saved = useScene.getState(),
     restore = nodeRegistry._snapshot()
   const { requestAnimationFrame: raf, cancelAnimationFrame: caf } = globalThis
@@ -189,14 +192,14 @@ test('repeating auto install reuses the same string and preserves styling', () =
     if (!nodeRegistry.has(stringLightDefinition.kind)) registerNode(stringLightDefinition as never)
     const rail = FenceNode.parse({ parentId: level.id, start: [0, 0], end: [6, 0] })
     useScene.setState({ nodes: nodes(rail), readOnly: false, rootNodeIds: [level.id] })
-    const first = installOnHost(rail.id)
+    const first = commitLight(prepareHost(rail.id).settings, level.id)
     useScene.getState().updateNode(first.id as never, { colors: ['#ca1122'] } as never)
-    const second = installOnHost(rail.id, true)
+    const second = updateLight(first.id, { curve: 'straight' })
     expect(second.id).toBe(first.id)
     expect(second.curve).toBe('straight')
     expect(second.colors).toEqual(['#ca1122'])
     useScene.setState({ readOnly: true })
-    expect(() => installOnHost(rail.id)).toThrow()
+    expect(() => updateLight(first.id, { curve: 'sag' })).toThrow()
   } finally {
     globalThis.requestAnimationFrame = raf
     globalThis.cancelAnimationFrame = caf
@@ -207,7 +210,7 @@ test('repeating auto install reuses the same string and preserves styling', () =
 })
 
 test('reach changes the range of each bulb without changing emission, color or attachments', () => {
-  const original = createLightNode(quickRope('sag', 's14'), level.id)
+  const original = pendant()
   expect(original.reachScale).toBe(2)
   for (const head of Object.keys(profiles) as (keyof typeof profiles)[]) {
     expect(bulbReach(head)).toBeCloseTo(2 * bulbReach(head, 1))
@@ -223,8 +226,8 @@ test('reach changes the range of each bulb without changing emission, color or a
   try {
     const a = bulbEmitters(built, 's14', original.bulbSize, short.reachScale)!
     const b = bulbEmitters(built, 's14', original.bulbSize)!
-    expect(a.reach).toBeCloseTo(3.7)
-    expect(b.reach).toBeCloseTo(7.4)
+    expect(a.reach).toBeCloseTo(1.75)
+    expect(b.reach).toBeCloseTo(3.5)
     expect(a.power).toBe(b.power)
     expect(a.intensity).toBe(b.intensity)
     expect(a.centers.array).toEqual(b.centers.array)
@@ -238,16 +241,22 @@ test('reach changes the range of each bulb without changing emission, color or a
 test('world-space light grid includes all nearby bulbs and offscreen sources without quotas', () => {
   expect(candela(4 * Math.PI)).toBeCloseTo(1)
   const count = 1500,
-    data = new Float32Array(count * stride)
-  for (let i = 0; i < count; i++) data.set([i % 2 ? -0.2 : 0.2, 0, 0, 0.82], i * stride)
-  data[3] = 0 // native unbounded light
-  const grid = buildLightGrid(data, count)
-  const { min, size, step, entries, globalCount } = grid
-  const cell = new Vector3(0, 0, 0).sub(min).divideScalar(step).floor()
-  const k = globalCount + cell.x + size.x * (cell.y + size.y * cell.z)
-  expect(globalCount).toBe(1)
-  expect(entries[0]).toBe(0)
-  expect(new Set(entries.slice(entries[k], entries[k + 1])).size).toBe(count - 1)
+    positions = new Float32Array(count * 4),
+    flux = new Float32Array(count * 4)
+  for (let i = 0; i < count; i++) {
+    positions.set([i % 2 ? -0.2 : 0.2, 0, 0, 0.0001], 4 * i)
+    flux.set([1, 0, 0, 0], 4 * i)
+  }
+  const grid = buildProductGrid({
+    positions,
+    ranges: new Float32Array(count).fill(0.82),
+    down: new Uint8Array(count),
+  })
+  expect(grid.links).toBeGreaterThan(count)
+  const result = grid.shade(flux, Float32Array.of(1), true)
+  expect(result.some((x) => x > 15)).toBe(true)
+  flux.fill(0, 0, 4 * (count - 1))
+  expect(grid.shade(flux, Float32Array.of(1), true).every((x) => x < 2)).toBe(true)
 })
 test('world emitters follow transforms and color, respect visibility, and unregister completely', () => {
   const pool = createEmitterSync(),
@@ -265,25 +274,27 @@ test('world emitters follow transforms and color, respect visibility, and unregi
   })
   scene.add(mesh)
   const light = pool.sync(scene)!
-  expect(light.count).toBe(1)
+  expect(light.stats.count).toBe(1)
   expect(pool.sync(scene)).toBeNull()
   const indexVersion = light.index.node.value.version
   power.setY(0, 0.6)
   power.needsUpdate = true
-  expect(
-    (pool.sync(scene)!.sources.node.value.image as { data: Float32Array }).data[5],
-  ).toBeCloseTo(1.2)
+  expect((pool.sync(scene)!.flux.node.value.image as { data: Float32Array }).data[1]).toBeCloseTo(
+    0.6,
+  )
   expect(light.index.node.value.version).toBe(indexVersion)
   mesh.position.x = 4
   expect(
-    (pool.sync(scene)!.sources.node.value.image as { data: Float32Array }).data[0],
+    (pool.sync(scene)!.positions.node.value.image as { data: Float32Array }).data[0],
   ).toBeCloseTo(6)
   mesh.visible = false
-  expect(pool.sync(scene)!.visible).toBe(false)
+  pool.sync(scene)
+  expect(light.parent).toBeNull()
   mesh.visible = true
-  expect(pool.sync(scene)!.count).toBe(1)
+  expect(pool.sync(scene)!.stats.count).toBe(1)
   release()
-  expect(pool.sync(scene)!.count).toBe(0)
+  pool.sync(scene)
+  expect(pool.stats.count).toBe(0)
   pool.dispose()
   expect(scene.children).toEqual([mesh])
 })
@@ -341,12 +352,14 @@ test('the actual tube passes through every post support, including short rounded
   try {
     const tube = built.group.children[0] as import('three').Mesh
     const vertex = tube.geometry.getAttribute('position')
-    expect(vertex.count).toBe(settings.points.length * 6)
+    const sides = (tube.geometry as import('three').TubeGeometry).parameters.radialSegments
+    expect(vertex.count).toBe(settings.points.length * (sides + 1))
     let maxError = 0
     for (const [i, p] of settings.points.entries()) {
       const avg = new Vector3()
-      for (let j = 0; j < 5; j++) avg.add(new Vector3().fromBufferAttribute(vertex, i * 6 + j))
-      maxError = Math.max(maxError, avg.divideScalar(5).distanceTo(new Vector3(...p)))
+      for (let j = 0; j < sides; j++)
+        avg.add(new Vector3().fromBufferAttribute(vertex, i * (sides + 1) + j))
+      maxError = Math.max(maxError, avg.divideScalar(sides).distanceTo(new Vector3(...p)))
     }
     expect(maxError).toBeLessThan(0.00001)
     const run = bulbEmitters(built, 'mini', settings.bulbSize)!

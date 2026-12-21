@@ -37,13 +37,15 @@ import {
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { Html } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
-import { useCallback, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useShallow } from 'zustand/react/shallow'
 import { useReducedMotion } from '../../hooks/use-reduced-motion'
 import { useI18n } from '../../i18n'
+import { selectionLocked } from '../../lib/selection-grouping'
 import { resolveMoveActionNode } from '../../lib/direct-manipulation'
+import { watchSelectionControls } from '../../lib/selection-control-layout'
 import { getFloatingMenuScale } from '../../lib/floating-menu-scale'
 import {
   createFreshPlacementSubtree,
@@ -64,10 +66,6 @@ import useInteractionScope, {
   useEndpointReshape,
   useIsCurveReshape,
 } from '../../store/use-interaction-scope'
-import { useSceneAnimation } from '../scene-animation/store'
-import { deleteSceneCamera } from '../scene-camera/delete-camera'
-import { useObjectMotion } from '../scene-camera/motion-object-store'
-import { rigPose } from '../scene-camera/rig-state'
 import { IconRefGlyph } from '../ui/icon-ref'
 import { formatMeasurement, MeasurementPill } from './measurement-pill'
 import { NodeActionMenu } from './node-action-menu'
@@ -282,10 +280,6 @@ export function FloatingActionMenu() {
   const { t: uiText, label: uiLabel } = useI18n()
 
   const reducedMotion = useReducedMotion()
-  const motionOpen = useSceneAnimation((s) => s.open)
-  const motionHidden = useSceneAnimation((s) => s.playing || s.exporting || s.previewing)
-  const motionNodeId = useObjectMotion((s) => s.nodeId)
-  const animationSelection = motionOpen && !!motionNodeId
   const selectedIds = useViewer((s) => s.selection.selectedIds)
   const updateNode = useScene((s) => s.updateNode)
   const mode = useEditor((s) => s.mode)
@@ -332,30 +326,15 @@ export function FloatingActionMenu() {
   })
 
   // Only show for single selection of specific types
-  const selectedId = animationSelection
-    ? motionNodeId
-    : selectedIds.length === 1
+  const selectedId = selectedIds.length === 1
       ? (selectedIds[0] ?? null)
       : null
 
   // Subscribe just to the selected node so unrelated scene updates do not
   // re-render this menu.
   const node = useScene((s) => (selectedId ? (s.nodes[selectedId as AnyNodeId] ?? null) : null))
-  // Pose editing owns the camera outlines; object actions would cover them and
-  // act on the entire camera rather than the selected control bone.
-  const rigEditing = useSceneAnimation(
-    (s) =>
-      node?.type === 'scene-camera' &&
-      !!rigPose(node)?.rig?.native &&
-      !motionNodeId &&
-      !readOnly &&
-      !s.playing &&
-      !s.exporting &&
-      !s.previewing &&
-      !s.cameraView &&
-      !s.pickingRigAim &&
-      !s.lockedIds.includes(node.id) &&
-      (s.open ? s.cameraId === node.id : selectedIds.length === 1 && selectedIds[0] === node.id),
+  const locked = useScene((s) =>
+    selectionLocked(selectedId ? s.nodes[selectedId as AnyNodeId] : undefined),
   )
   const quickActionNodes = useScene(useShallow((s) => collectQuickActionNodes(s.nodes, selectedId)))
   const quickActions = useMemo<NodeQuickAction[]>(
@@ -375,6 +354,13 @@ export function FloatingActionMenu() {
     ? nodeRegistry.get(node.type)?.presentation?.actionMenu !== false &&
       (ALLOWED_TYPES.includes(node.type) || isRegistrySelectable(node.type))
     : false
+
+  const canvas = useThree((s) => s.gl.domElement)
+  const selectionHandles = !!node && !!nodeRegistry.get(node.type)?.affordanceTools?.selection
+  useEffect(() => {
+    const container = canvas.parentElement?.parentElement
+    if (selectedId && selectionHandles && container) return watchSelectionControls(container)
+  }, [canvas, selectedId, selectionHandles])
 
   // Height-drag pill: shown just above the menu only while the selected
   // wall/fence height arrow is being dragged. Length + thickness are fixed
@@ -764,10 +750,6 @@ export function FloatingActionMenu() {
     (e: React.MouseEvent) => {
       e.stopPropagation()
       if (!selectedId) return
-      if (node?.type === 'scene-camera') {
-        deleteSceneCamera(selectedId)
-        return
-      }
       emitDeleteSFX(node?.type)
       setSelection({ selectedIds: [] })
       useScene.getState().deleteNode(selectedId as AnyNodeId)
@@ -810,8 +792,6 @@ export function FloatingActionMenu() {
   if (
     !(selectedId && node && isValidType && !isFloorplanHovered && mode !== 'delete') ||
     endpointReshape ||
-    rigEditing ||
-    motionHidden ||
     isCurveReshape ||
     !menuVisibility.root
   )
@@ -823,25 +803,19 @@ export function FloatingActionMenu() {
         <Html
           center
           style={{
-            pointerEvents: 'auto',
+            pointerEvents: selectionHandles ? 'none' : 'auto',
             touchAction: 'none',
           }}
           zIndexRange={[25, 0]}
         >
           <div
             className="relative flex flex-col items-center"
+            data-selection-actions=""
             ref={menuScaleRef}
-            style={{ transformOrigin: 'center center' }}
+            style={{ transformOrigin: 'center center', pointerEvents: 'auto' }}
           >
-            {menuVisibility.actions && animationSelection ? (
+            {menuVisibility.actions ? (
               <NodeActionMenu
-                keyframeNodeId={node.id}
-                onPointerDown={(e) => e.stopPropagation()}
-                onPointerUp={(e) => e.stopPropagation()}
-              />
-            ) : menuVisibility.actions ? (
-              <NodeActionMenu
-                keyframeNodeId={node.id}
                 rotationNodeId={node.id}
                 onFind={
                   node &&
@@ -866,8 +840,9 @@ export function FloatingActionMenu() {
                     ? handleMove
                     : undefined
                 }
-                onDelete={handleDelete}
+                onDelete={locked ? undefined : handleDelete}
                 onDuplicate={
+                  !locked &&
                   node &&
                   node.type !== 'spawn' &&
                   !DELETE_ONLY_TYPES.includes(node.type) &&
@@ -879,7 +854,7 @@ export function FloatingActionMenu() {
                 onPointerUp={(e) => e.stopPropagation()}
               />
             ) : null}
-            {menuVisibility.actions && !animationSelection && quickActions.length > 0 ? (
+            {menuVisibility.actions && quickActions.length > 0 ? (
               <div
                 className="pointer-events-auto mt-1 inline-flex w-max items-center justify-center gap-0.5 rounded-lg border border-border/50 bg-background/90 px-1.5 py-1 shadow-md backdrop-blur-md"
                 onPointerDown={(e) => e.stopPropagation()}

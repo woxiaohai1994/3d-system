@@ -19,6 +19,7 @@ import { resolveGenericFloorplanGridEventPoint } from '../../lib/floorplan-grid-
 import { resolveSlabPlanPointSnap } from '../../lib/slab-plan-snap'
 import useAlignmentGuides from '../../store/use-alignment-guides'
 import useEditor, { isAngleSnapActive, isMagneticSnapActive } from '../../store/use-editor'
+import { useFloorplanDraftPreview } from '../../store/use-floorplan-draft-preview'
 import usePlacementPreview from '../../store/use-placement-preview'
 import useSegmentDraftChain from '../../store/use-segment-draft-chain'
 import { snapFenceDraftPoint } from '../tools/fence/fence-drafting'
@@ -216,13 +217,8 @@ export function useFloorplanBackgroundPlacement({
       }
 
       if (isRoofBuildActive) {
-        // Footprint placement (polygon context: grid / lines / off, no angle),
-        // mode-driven to match the chip. Alt is force/free at commit time;
-        // alignment display/pull follows the active magnetic mode.
-        const snappedPoint = alignFloorplanDraftPoint(getSnappedFloorplanPoint(planPoint), {
-          applySnap: isMagneticSnapActive(),
-        })
-        emitFloorplanGridEvent('click', snappedPoint, event)
+        emitFloorplanGridEvent('click', planPoint, event)
+        const snappedPoint = useFloorplanDraftPreview.getState().roofDraftStart ?? planPoint
         setCursorPoint(snappedPoint)
 
         if (roofFootprintSource !== 'draw') {

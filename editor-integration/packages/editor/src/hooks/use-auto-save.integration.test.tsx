@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
 import {
+  ATTACHMENT_LIFECYCLE_EXTENSION,
   BuildingNode,
   ColumnNode,
   clearSceneHistory,
   LevelNode,
+  nodeRegistry,
+  registerNode,
   SiteNode,
   useScene,
 } from '@pascal-app/core'
@@ -256,4 +259,95 @@ test('local storage failures report error, preserve dirty edits, and can retry o
   full = false
   window.dispatchEvent(new Event('pagehide'))
   expect(JSON.parse(saved).nodes.column_autosave_0.name).toBe('Saved camera scene')
+})
+
+test.each([
+  'save',
+  'pagehide',
+])('a single undo of a batch returns to the stored scene on %s', async (action) => {
+  const { writes, controls, statuses } = await mount(4)
+  useScene.setState(graph(6))
+  controls.saveNow()
+  await Bun.sleep(0)
+  useScene.temporal.getState().undo()
+  if (action === 'pagehide') window.dispatchEvent(new Event('pagehide'))
+  else controls.saveNow()
+  await Bun.sleep(0)
+  expect(writes).toEqual([6, 4])
+  expect(statuses).not.toContain('error')
+})
+
+test('matching small graphs without an undo remain protected', async () => {
+  const { writes, controls, statuses } = await mount(4)
+  useScene.setState(graph(6))
+  controls.saveNow()
+  await Bun.sleep(0)
+  useScene.setState(graph(4))
+  controls.saveNow()
+  expect(writes).toEqual([6])
+  expect(statuses.at(-1)).toBe('error')
+})
+
+test.each([
+  'single',
+  'batch',
+  'two owners',
+] as const)('autosave keeps an intentional owner deletion through undo, redo and exit (%s)', async (implementation) => {
+  const restore = nodeRegistry._snapshot()
+  try {
+    nodeRegistry._reset()
+    registerNode({
+      kind: 'column',
+      schemaVersion: 1,
+      schema: ColumnNode,
+      category: 'structure',
+      defaults: () => ({}),
+      capabilities: {},
+      extensions: {
+        [ATTACHMENT_LIFECYCLE_EXTENSION]: {
+          owner: (n: ColumnNode) => {
+            if (n.id.endsWith('_2')) return 'column_autosave_1'
+            if (n.id.endsWith('_4')) return 'column_autosave_3'
+          },
+          detach: () => undefined,
+        },
+      },
+    })
+    const count = implementation === 'two owners' ? 8 : 6
+    const { writes, controls, statuses } = await mount(count)
+    if (implementation === 'two owners')
+      useScene.getState().deleteNodes(['column_autosave_1', 'column_autosave_3'])
+    else if (implementation === 'batch')
+      useScene.getState().applyNodeChanges({ delete: ['column_autosave_1'] })
+    else useScene.getState().deleteNode('column_autosave_1')
+    expect(Object.keys(useScene.getState().nodes)).toHaveLength(4)
+    controls.saveNow()
+    await Bun.sleep(0)
+    expect(writes).toEqual([4])
+    useScene.temporal.getState().undo()
+    controls.saveNow()
+    await Bun.sleep(0)
+    expect(writes).toEqual([4, count])
+    useScene.temporal.getState().redo()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(writes).toEqual([4, count, 4])
+    expect(statuses).not.toContain('error')
+    useScene.temporal.getState().undo()
+    controls.saveNow()
+    await Bun.sleep(0)
+    useScene.setState(graph(4))
+    controls.saveNow()
+    expect(statuses.at(-1)).toBe('error')
+    expect(writes).toEqual([4, count, 4, count])
+  } finally {
+    restore()
+  }
+})
+
+test('an unrelated two-object deletion cannot use the attachment exception', async () => {
+  const { writes, controls, statuses } = await mount(6)
+  useScene.getState().deleteNodes(['column_autosave_1', 'column_autosave_2'])
+  controls.saveNow()
+  expect(statuses.at(-1)).toBe('error')
+  expect(writes).toEqual([])
 })

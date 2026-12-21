@@ -1,7 +1,7 @@
 // @ts-expect-error — bun:test is provided by the Bun runtime; viewer does not
 // include Bun ambient types in its production declaration build.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import useViewer from './use-viewer'
+import useViewer, { sceneLightsEnabled } from './use-viewer'
 
 const resetMeasurementPreferences = () => {
   useViewer.setState({
@@ -16,6 +16,32 @@ const resetMeasurementPreferences = () => {
 
 beforeEach(resetMeasurementPreferences)
 afterEach(resetMeasurementPreferences)
+
+test('clay keeps lights by default, independently of material and depth views', () => {
+  const initial = useViewer.getState()
+  const enabled = () => sceneLightsEnabled(useViewer.getState())
+  try {
+    expect(useViewer.getInitialState().keepLightsInClay).toBe(true)
+    initial.setModelAppearance('clay')
+    expect(enabled()).toBe(true)
+    initial.setKeepLightsInClay(false)
+    expect(enabled()).toBe(false)
+    initial.setModelAppearance('materials')
+    expect(enabled()).toBe(true)
+    initial.setModelAppearance('depth')
+    expect(enabled()).toBe(false)
+    initial.setModelAppearance('clay')
+    expect(enabled()).toBe(false)
+    initial.setKeepLightsInClay(true)
+    initial.setModelAppearance('depth')
+    expect(enabled()).toBe(false)
+    initial.setDepthMode(false)
+    expect(enabled()).toBe(true)
+    expect(useViewer.getState().textures).toBe(false)
+  } finally {
+    useViewer.setState(initial)
+  }
+})
 
 describe('measurement display preferences', () => {
   test('stores global visibility per project and defaults new projects to visible', () => {
@@ -61,6 +87,28 @@ describe('measurement display preferences', () => {
       unitExplicit: true,
     })
   })
+})
+
+test('temporary floor section restores both preferences and honours a later manual override', () => {
+  const initial = useViewer.getState()
+  try {
+    initial.setWallMode('translucent')
+    initial.setLevelMode('exploded')
+    initial.setSectionPreview(true)
+    initial.setSectionPreview(true)
+    expect(useViewer.getState()).toMatchObject({ levelMode: 'solo', wallMode: 'cutaway' })
+    const prefs = useViewer.persist?.getOptions?.().partialize?.(useViewer.getState())
+    if (prefs) expect(prefs).toMatchObject({ levelMode: 'exploded', wallMode: 'translucent' })
+    initial.setSectionPreview(false)
+    expect(useViewer.getState()).toMatchObject({ levelMode: 'exploded', wallMode: 'translucent' })
+    initial.setSectionPreview(true)
+    initial.setWallMode('down')
+    initial.setSectionPreview(false)
+    expect(useViewer.getState()).toMatchObject({ levelMode: 'exploded', wallMode: 'down' })
+    expect(useViewer.getState().sectionPreview).toBeUndefined()
+  } finally {
+    useViewer.setState(initial)
+  }
 })
 
 describe('external selection highlights', () => {

@@ -100,9 +100,7 @@ export {
 } from './hooks/spatial-grid/support-host-patch'
 export { useSpatialQuery } from './hooks/spatial-grid/use-spatial-query'
 export { loadAssetUrl, saveAsset, setSharedAssetStorage } from './lib/asset-storage'
-export { cameraFocalRange, clampCameraFocalLength, sceneCameraOptics } from './lib/camera-optics'
-export { sceneCameraAtFrame } from './lib/scene-camera-switch'
-export { SceneCameraMarker } from './schema/scene-camera-marker'
+export * from './lib/bezier-path'
 export {
   clampDoorOperationState,
   getDoorRenderOpenAmount,
@@ -130,7 +128,7 @@ export {
   remapMeasurementAnchors,
   remapMeasurementReferences,
 } from './lib/measurement-geometry'
-export { sampleMotionEasing } from './lib/motion-easing'
+export { inverseMotionEasing, sampleMotionEasing, sliceMotionEasing } from './lib/motion-easing'
 export {
   interpolateMotionValue,
   isMotionProperty,
@@ -138,7 +136,9 @@ export {
   sampleMotionProperties,
   snapshotMotionProperties,
 } from './lib/motion-properties'
+export * from './lib/opening-profile'
 export {
+  convexHull2D,
   type Point2D as PolygonPoint2D,
   pointInPolygon as pointInPolygon2D,
   pointOnSegment,
@@ -153,12 +153,17 @@ export {
   unionPolygons,
 } from './lib/polygon-union'
 export {
+  collectRoofSurfaces,
+  levelRoofSurfaces,
+  collectSiblingRoofEntries,
   compareRoofOverlapIdentity,
   getRoofPlanBounds,
   type RoofOverlapEntry,
   type RoofPlan,
   type RoofPlanBounds,
   type RoofPlanSegment,
+  type RoofSurfaceEntry,
+  roofOverlapEntry,
   roofOverlapEntryOwns,
   roofPlanBoundsOverlap,
   roofPlanOverlapEntryOwns,
@@ -188,6 +193,7 @@ export {
   type AutoSlabSyncPlan,
   type AutoZoneSyncPlan,
   detectSpacesForLevel,
+  getWallFaceLoops,
   initSpaceDetectionSync,
   isSpaceDetectionPaused,
   pauseSpaceDetection,
@@ -254,9 +260,12 @@ export {
   terrainFieldOf,
 } from './lib/terrain-source'
 export {
+  isLevelAtSiteDatum,
   isLevelBaseConsumer,
   isSiteDatum,
+  isSoilCover,
   levelBaseElevationAt,
+  levelBaseNormalAt,
   noteLevelBaseConsumer,
   SITE_DATUM_EPSILON,
   SITE_DATUM_Y,
@@ -421,9 +430,12 @@ export {
   resolveElevatorServiceLevelIds,
   resolveElevatorServiceLevels,
 } from './systems/elevator/elevator-service'
+export { openSectionPoint, surfaceBand, surfaceContactOffset } from './lib/open-section'
+export { fenceSectionStations, getFenceProfile, getHorizontalFencePosts } from './systems/fence/fence-profile'
 export {
   getFenceCenterlineFrameAt,
   getFenceCenterlineLength,
+  getFenceRun,
   sampleFenceCenterline,
 } from './systems/fence/fence-centerline'
 export {
@@ -434,7 +446,7 @@ export {
   isSplineFence,
   sampleFenceSpline,
 } from './systems/fence/fence-spline'
-export { resolveRoofElevation, resolveRoofWallTopElevation } from './systems/roof/roof-elevation'
+export { getRoofSupportWalls, resolveRoofElevation, resolveRoofFootprintTop, resolveRoofWallTopElevation } from './systems/roof/roof-elevation'
 export { RoofElevationSystem } from './systems/roof/roof-elevation-system'
 export {
   fitRoofFootprint,
@@ -470,6 +482,7 @@ export {
   getWallChordFrame,
   getWallCurveFrameAt,
   getWallCurveLength,
+  getWallCurveParameter,
   getWallMidpointHandlePoint,
   getWallStraightSnapOffset,
   getWallSurfacePolygon,
@@ -525,11 +538,3 @@ export {
   type ValidationSeverity,
   validateBuildJson,
 } from './validation/validate-build-json'
-
-export {
-  createFCurveEvaluator,
-  recalculateFCurve,
-  type FCurve,
-  type FCurveKey,
-} from './lib/blender-fcurve'
-export { AnimationFCurve, CameraPropertyCurve } from './schema/animation-fcurve'

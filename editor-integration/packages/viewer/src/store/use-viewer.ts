@@ -85,6 +85,8 @@ type ViewerState = {
 
   textures: boolean
   setTextures: (textures: boolean) => void
+  keepLightsInClay: boolean
+  setKeepLightsInClay: (enabled: boolean) => void
 
   depthMode: boolean
   setDepthMode: (enabled: boolean) => void
@@ -113,6 +115,9 @@ type ViewerState = {
   levelMode: 'stacked' | 'exploded' | 'solo' | 'manual'
   setLevelMode: (mode: 'stacked' | 'exploded' | 'solo' | 'manual') => void
 
+  // Temporary section views leave the user's saved display modes intact.
+  sectionPreview?: { levelMode?: ViewerState['levelMode']; wallMode?: WallMode }
+  setSectionPreview: (active: boolean) => void
   wallMode: WallMode
   setWallMode: (mode: WallMode) => void
 
@@ -197,6 +202,12 @@ type ViewerState = {
   setInputDragging: (dragging: boolean) => void
 }
 
+export function sceneLightsEnabled(
+  state: Pick<ViewerState, 'textures' | 'depthMode' | 'keepLightsInClay'>,
+) {
+  return !state.depthMode && (state.textures || state.keepLightsInClay)
+}
+
 type PersistedViewerState = Partial<
   Pick<
     ViewerState,
@@ -204,6 +215,7 @@ type PersistedViewerState = Partial<
     | 'sceneTheme'
     | 'shadingByContext'
     | 'textures'
+    | 'keepLightsInClay'
     | 'depthMode'
     | 'depthRange'
     | 'colorPreset'
@@ -331,6 +343,7 @@ function normalizePersistedViewerState(value: unknown): PersistedViewerState {
     sceneTheme: pickString(state.sceneTheme, SCENE_THEME_IDS, 'studio'),
     shadingByContext: normalizeShadingByContext(state.shadingByContext),
     textures: typeof state.textures === 'boolean' ? state.textures : true,
+    keepLightsInClay: state.keepLightsInClay !== false,
     depthMode: state.depthMode === true,
     depthRange: normalizeDepthRange(state.depthRange),
     colorPreset: pickString<ColorPreset>(state.colorPreset, COLOR_PRESETS, 'clay'),
@@ -412,6 +425,8 @@ const useViewer = create<ViewerState>()(
 
       textures: true,
       setTextures: (textures) => set({ textures }),
+      keepLightsInClay: true,
+      setKeepLightsInClay: (keepLightsInClay) => set({ keepLightsInClay }),
 
       depthMode: false,
       setDepthMode: (depthMode) => set({ depthMode }),
@@ -440,10 +455,33 @@ const useViewer = create<ViewerState>()(
         set({ unit: 'metric', metricNotation, unitExplicit: true }),
 
       levelMode: 'stacked',
-      setLevelMode: (mode) => set({ levelMode: mode }),
+      setLevelMode: (mode) =>
+        set(({ sectionPreview }) => ({
+          levelMode: mode,
+          sectionPreview: sectionPreview && { ...sectionPreview, levelMode: undefined },
+        })),
 
       wallMode: 'up',
-      setWallMode: (mode) => set({ wallMode: mode }),
+      setWallMode: (mode) =>
+        set(({ sectionPreview }) => ({
+          wallMode: mode,
+          sectionPreview: sectionPreview && { ...sectionPreview, wallMode: undefined },
+        })),
+      setSectionPreview: (active) =>
+        set((state) => {
+          if (active === !!state.sectionPreview) return state
+          if (active)
+            return {
+              sectionPreview: { levelMode: state.levelMode, wallMode: state.wallMode },
+              levelMode: 'solo',
+              wallMode: 'cutaway',
+            }
+          return {
+            levelMode: state.sectionPreview?.levelMode ?? state.levelMode,
+            wallMode: state.sectionPreview?.wallMode ?? state.wallMode,
+            sectionPreview: undefined,
+          }
+        }),
 
       showScans: true,
       setShowScans: (show) =>
@@ -586,6 +624,7 @@ const useViewer = create<ViewerState>()(
         sceneTheme: state.sceneTheme,
         shadingByContext: state.shadingByContext,
         textures: state.textures,
+        keepLightsInClay: state.keepLightsInClay,
         depthMode: state.depthMode,
         depthRange: state.depthRange,
         colorPreset: state.colorPreset,
@@ -593,8 +632,8 @@ const useViewer = create<ViewerState>()(
         shadows: state.shadows,
         ...(state.unitExplicit ? { unit: state.unit } : {}),
         metricNotation: state.metricNotation,
-        levelMode: state.levelMode,
-        wallMode: state.wallMode,
+        levelMode: state.sectionPreview?.levelMode ?? state.levelMode,
+        wallMode: state.sectionPreview?.wallMode ?? state.wallMode,
         projectPreferences: state.projectPreferences,
       }),
     },

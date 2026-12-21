@@ -1,8 +1,5 @@
-import type { AnyNode } from '@pascal-app/core'
-import type { RoofNode, RoofSegmentNode, SlabNode, WallNode } from '@pascal-app/core/schema'
-import { eaveBinding } from '@xiaohai/pascal-string-lights/eaves'
-import { layoutOnHost } from '@xiaohai/pascal-string-lights/layout'
-import { isStringLight } from '@xiaohai/pascal-string-lights/schema'
+
+import type { SlabNode, WallNode } from '@pascal-app/core/schema'
 import { washSettings } from '@xiaohai/pascal-string-lights/wash-settings'
 import type { Nodes } from './build'
 import {
@@ -90,7 +87,7 @@ export function partAttributes(n: Entry, part: Partial<Marker>) {
   const lightGroups = n.type === 'item' && part.role ? lightingGroups(part.role) : []
   return {
     ...(lightGroups.length ? { lightGroups } : {}),
-    ...(isStringLight(n) ? { lighting: part } : { assemblyPart: part }),
+    assemblyPart: part,
   }
 }
 
@@ -118,63 +115,13 @@ export function upgradeHomes<T extends { nodes: object; rootNodeIds: readonly st
     if (!house || house.type !== 'building' || design == null || !plan.lots[design]) continue
     const attrs = houseAttributes(plan, design)
     const entries = members(nodes, id)
-    const posts = entries.filter((n) => n.type === 'column' && n.visible) as unknown as Extract<
-      AnyNode,
-      { type: 'column' }
-    >[]
     for (const n of entries) {
       const mark = tag(n)
       if (!mark) continue
       const { lot, ...part } = mark
       const { maple, ...other } = n.metadata
-      // Only the known generated, unanchored porch layout has this signature.
-      // Preserve custom paths, surveyed dots, manual spacing, models, colors and light IDs.
-      let fit = {}
-      if (
-        isStringLight(n) &&
-        mark.channel === 'column' &&
-        n.mode === 'wrap' &&
-        n.turns === 8 &&
-        n.radius === 0.174 &&
-        n.topRadius === 0.174 &&
-        [1.62, 2.11].includes(n.height) &&
-        !n.anchors?.length &&
-        n.position &&
-        n.rotation?.every((a) => a === 0)
-      ) {
-        const post = posts.find(
-          (c) =>
-            c.parentId === n.parentId &&
-            Math.hypot(c.position[0] - n.position[0], c.position[2] - n.position[2]) < 0.005,
-        )
-        if (
-          post &&
-          post.height >= 2.6 &&
-          Math.abs(n.position[1] - (n.height === 1.62 ? 0.9 : 0.41)) < 0.001
-        ) {
-          const path = layoutOnHost(
-            nodes as unknown as Record<string, AnyNode>,
-            post.id,
-            false,
-            n.position[1] - post.position[1],
-            n.turns,
-            n,
-          )
-          fit = {
-            mode: 'path',
-            points: path.points,
-            position: path.position,
-            anchors: path.anchors,
-            surfaceTargets: path.surfaceTargets,
-            quickMount: 'column',
-            curve: 'straight',
-            cableJitter: 0,
-          }
-        }
-      }
       upgraded[n.id] = {
         ...n,
-        ...fit,
         metadata: { ...other, ...partAttributes(n, part), ...(id === n.id ? attrs : {}) },
       }
     }
@@ -203,9 +150,6 @@ export function editBuilding(nodes: Nodes, building: Entry, edit: Edit): Change[
     })
   const changes: Change[] = [{ id: building.id, data: { metadata } }]
   const own = members(nodes, building.id)
-  const previousVisible = own.some(
-    (n) => isStringLight(n) && tag(n)?.shape === before.shape && n.visible,
-  )
   for (const n of own) {
     const mark = tag(n)
     if (!mark) continue
@@ -233,8 +177,7 @@ export function editBuilding(nodes: Nodes, building: Entry, edit: Edit): Change[
       changes.push({
         id: n.id,
         data: {
-          visible:
-            shape === edit.shape && (!isStringLight(n) || (previousVisible && !mark.switchedOff)),
+          visible: shape === edit.shape,
         },
       })
     if (edit.roofFinish && n.type === 'roof')
@@ -259,23 +202,6 @@ export function editBuilding(nodes: Nodes, building: Entry, edit: Edit): Change[
     const roof = nodes[n.parentId]
     if (roof?.type !== 'roof') continue
     changes.push({ id: n.id, data: update })
-    for (const wire of own) {
-      if (
-        !isStringLight(wire) ||
-        tag(wire)?.role !== role ||
-        !wire.anchors?.every((a) => a.nodeId === n.id) ||
-        wire.points.length !== wire.anchors.length
-      )
-        continue
-      changes.push({
-        id: wire.id,
-        data: eaveBinding(
-          roof as RoofNode,
-          { ...(n as RoofSegmentNode), ...update },
-          tag(wire)?.side,
-        ),
-      })
-    }
   }
   return changes
 }

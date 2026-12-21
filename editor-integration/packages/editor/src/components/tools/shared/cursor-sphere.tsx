@@ -120,6 +120,9 @@ export const CursorSphere = forwardRef<Group, CursorSphereProps>(function Cursor
       {isVisible && showTooltip && (activeToolConfig || tooltipContent) && (
         <Html
           center
+          // A passive build icon must stay behind interactive selection
+          // handles when a project reopens with a node already selected.
+          zIndexRange={tooltipContent ? undefined : [8, 1]}
           position={[0, height > 0 ? height + 0.2 : 0.6, 0]}
           style={{
             pointerEvents: 'none',

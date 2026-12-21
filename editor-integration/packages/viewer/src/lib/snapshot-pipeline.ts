@@ -1,23 +1,6 @@
-import { type Camera, Color, Matrix4, type Scene, UnsignedByteType } from 'three'
-import { ssgi } from 'three/addons/tsl/display/SSGINode.js'
-import { denoise } from 'three/examples/jsm/tsl/display/DenoiseNode.js'
+import { type Camera, Color, Matrix4, type Scene } from 'three'
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js'
-import {
-  convertToTexture,
-  diffuseColor,
-  float,
-  mix,
-  mrt,
-  normalView,
-  output,
-  sample,
-  saturation,
-  screenUV,
-  smoothstep,
-  uniform,
-  vec3,
-  vec4,
-} from 'three/tsl'
+import { convertToTexture, float, mix, screenUV, uniform, vec4 } from 'three/tsl'
 import {
   type NodeFrame,
   PassNode,
@@ -25,13 +8,12 @@ import {
   RenderTarget,
   type WebGPURenderer,
 } from 'three/webgpu'
-import { GRADE_PARAMS, SSGI_PARAMS } from '../components/viewer/post-processing'
 import type { SceneAtmosphereSource } from '../components/viewer/scene-atmosphere'
+import { contactShading, createAtmosphereComposite } from './atmosphere-composite'
 import { backdropGradient, deepSkyColor, horizonHazeColor } from './backdrop'
-import { type EdgeMode, edgeColorFor, edgeOpacityScaleFor } from './edge-style'
+import { type EdgeMode, edgeStyleFor } from './edge-style'
 import { inkedEdges } from './ink-edges'
 import { getSceneTheme } from './scene-themes'
-import { packNormalToRGB, unpackRGBToNormal } from './tsl-compat'
 
 export const THUMBNAIL_WIDTH = 1920
 export const THUMBNAIL_HEIGHT = 1080
@@ -101,15 +83,20 @@ export type SnapshotPipeline = {
   dispose: () => void
 }
 class SnapshotScenePass extends PassNode {
+  draw: ReturnType<WebGPURenderer['getRenderObjectFunction']> = null
+
   override updateBefore(frame: NodeFrame) {
     const renderer = frame.renderer!
     const clearAlpha = renderer.getClearAlpha()
-    // RTTNode resets clear alpha in r186. The geometry mask must be cleared
-    // inside this pass, not inherited from the outer snapshot render.
+    // FXAA's RTTNode clears both the scene draw hook and the alpha mask.
+    // Restore them only for the nested scene pass, never for the composite.
+    const draw = renderer.getRenderObjectFunction()
+    renderer.setRenderObjectFunction(this.draw)
     renderer.setClearAlpha(0)
     try {
       return super.updateBefore(frame)
     } finally {
+      renderer.setRenderObjectFunction(draw)
       renderer.setClearAlpha(clearAlpha)
     }
   }
@@ -140,7 +127,7 @@ export async function createSnapshotPipeline({
     const bgProjInvUniform = uniform(new Matrix4())
     const bgCamWorldUniform = uniform(new Matrix4())
     const bgMixUniform = uniform(1)
-    const gradeMixUniform = uniform(0)
+    const contactMix = uniform(0)
     const inkMixUniform = uniform(0)
     const inkColorUniform = uniform(new Color('#1a1d24'))
     const inkOpacityUniform = uniform(0.5)
@@ -149,49 +136,15 @@ export async function createSnapshotPipeline({
     // The scene pass owns MRT and its transparent clear, including when nested
     // inside FXAA's intermediate render target.
     const scenePass = new SnapshotScenePass('color', scene, camera)
-    scenePass.setMRT(
-      mrt({
-        output,
-        diffuseColor,
-        normal: packNormalToRGB(normalView),
-      }),
-    )
-
+    const lighting = createAtmosphereComposite()
+    const { glow, normal: scenePassNormal } = lighting.attach(scenePass)
     const scenePassColor = scenePass.getTextureNode('output')
     const scenePassDepth = scenePass.getTextureNode('depth')
-    const scenePassNormal = scenePass.getTextureNode('normal')
-
-    scenePass.getTexture('diffuseColor').type = UnsignedByteType
-    scenePass.getTexture('normal').type = UnsignedByteType
-
-    const sceneNormal = sample((uv) => unpackRGBToNormal(scenePassNormal.sample(uv)))
-
-    const giPass = ssgi(scenePassColor, scenePassDepth, sceneNormal, camera as any)
-    giPass.sliceCount.value = SSGI_PARAMS.sliceCount
-    giPass.stepCount.value = SSGI_PARAMS.stepCount
-    giPass.radius.value = SSGI_PARAMS.radius
-    giPass.expFactor.value = SSGI_PARAMS.expFactor
-    giPass.thickness.value = SSGI_PARAMS.thickness
-    giPass.backfaceLighting.value = SSGI_PARAMS.backfaceLighting
-    giPass.aoIntensity.value = SSGI_PARAMS.aoIntensity
-    giPass.giIntensity.value = SSGI_PARAMS.giIntensity
-    giPass.useLinearThickness.value = SSGI_PARAMS.useLinearThickness
-    giPass.useScreenSpaceSampling.value = SSGI_PARAMS.useScreenSpaceSampling
-    giPass.useTemporalFiltering = SSGI_PARAMS.useTemporalFiltering
-
-    // r185: SSGI's AO lives in its own single-channel texture (getAONode)
-    // rather than the alpha of one packed rgba texture.
-    const aoTexture = (giPass as any).getAONode()
-    const aoAsRgb = vec4(aoTexture.r, aoTexture.r, aoTexture.r, float(1))
-    const denoisePass = denoise(aoAsRgb, scenePassDepth, sceneNormal, camera)
-    denoisePass.index.value = 0
-    denoisePass.radius.value = 4
-
-    // Same far-field AO fade as the viewport pipeline — without it the
-    // horizon picks up a visible AO line in captures.
-    const aoFarFade = smoothstep(float(0.9994), float(0.9998), scenePassDepth.sample(screenUV).r)
-    const ao = mix((denoisePass as any).r, float(1), aoFarFade)
-    const aoRgb = scenePassColor.rgb.mul(ao)
+    const aoRgb = mix(
+      scenePassColor.rgb,
+      contactShading(scenePassDepth, scenePassColor.rgb),
+      contactMix,
+    )
 
     // Ink edges, mirroring the viewport pipeline (AO → ink → grade) so
     // captures carry the same soft/strong edge look the canvas shows.
@@ -208,9 +161,7 @@ export async function createSnapshotPipeline({
       opacity: float(inkOpacityUniform).mul(inkOpacityScaleUniform),
     })
     const ungradedSceneRgb = mix(aoRgb, inkedRgb, inkMixUniform)
-    const gradeRgb = (rgb: any) =>
-      saturation(rgb.div(0.18).pow(vec3(GRADE_PARAMS.contrast)).mul(0.18), GRADE_PARAMS.saturation)
-    const sceneRgb = mix(ungradedSceneRgb, gradeRgb(ungradedSceneRgb), gradeMixUniform)
+    const sceneRgb = lighting.surface(ungradedSceneRgb)
 
     // Per-pixel world ray from the capture camera → sky gradient above the
     // horizon (dir.y = 0), flat background below — mirrors the viewport
@@ -227,16 +178,17 @@ export async function createSnapshotPipeline({
           sky: bgSkyUniform,
           skyDeep: bgSkyDeepUniform,
         })
-    const bgGradient = mix(ungradedBgGradient, gradeRgb(ungradedBgGradient), gradeMixUniform)
+    const bgGradient = lighting.sky(ungradedBgGradient, worldDir)
     const alpha = scenePassColor.a
     const finalOutput = vec4(
-      mix(sceneRgb, mix(bgGradient, sceneRgb, alpha), bgMixUniform),
+      mix(sceneRgb, mix(bgGradient, sceneRgb, alpha), bgMixUniform).add(lighting.halo(glow)),
       mix(alpha, float(1), bgMixUniform),
     )
 
     // FXAA requires a texture node as input; convertToTexture renders finalOutput
     // into an intermediate RT so FXAA can sample it with neighbour UV offsets.
-    const aaOutput = fxaa(convertToTexture(finalOutput))
+    const compositeTarget = convertToTexture(finalOutput)
+    const aaOutput = fxaa(compositeTarget)
 
     const pipeline = new RenderPipeline(renderer)
     pipeline.outputNode = aaOutput
@@ -248,11 +200,13 @@ export async function createSnapshotPipeline({
 
     return {
       applyEnvironment: ({ theme, transparent, grade, edges, camera: captureCamera }) => {
+        lighting.update(atmosphere, theme)
         const sceneTheme = getSceneTheme(theme)
         inkMixUniform.value = edges === 'off' ? 0 : 1
         inkOpacityUniform.value = edges === 'strong' ? 1 : 0.5
-        inkColorUniform.value.set(edgeColorFor(sceneTheme.background))
-        inkOpacityScaleUniform.value = edgeOpacityScaleFor(sceneTheme.background)
+        const ink = edgeStyleFor(sceneTheme.background, atmosphere?.sunDirection.y)
+        inkColorUniform.value.set(ink.color)
+        inkOpacityScaleUniform.value = ink.opacityScale
         bgColorUniform.value.set(sceneTheme.background)
         bgSkyUniform.value.set(sceneTheme.backgroundSky ?? sceneTheme.background)
         bgSkyDeepUniform.value.set(deepSkyColor(sceneTheme.backgroundSky ?? sceneTheme.background))
@@ -263,7 +217,7 @@ export async function createSnapshotPipeline({
           ),
         )
         bgMixUniform.value = transparent ? 0 : 1
-        gradeMixUniform.value = grade ? 1 : 0
+        contactMix.value = grade ? 1 : 0
 
         // The capture camera never joins the scene graph, so its matrixWorld
         // is only refreshed by the render itself — too late for the backdrop
@@ -283,6 +237,7 @@ export async function createSnapshotPipeline({
         }
 
         try {
+          scenePass.draw = renderer.getRenderObjectFunction()
           renderer.setRenderTarget(renderTarget)
           pipeline.render()
         } finally {
@@ -411,9 +366,10 @@ export async function createSnapshotPipeline({
       },
       dispose: () => {
         pipeline.dispose()
+        compositeTarget.dispose()
         renderTarget.dispose()
         scenePass.dispose()
-        giPass.dispose()
+        glow.dispose()
       },
     }
   } catch (error) {

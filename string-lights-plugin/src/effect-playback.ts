@@ -3,7 +3,7 @@ import type { LightSettings } from './schema'
 import { effectStrength } from './effects'
 
 export const EffectPlaybackContext = createContext<string | undefined>(undefined)
-export type EffectBulb = { color: string; phase: number }
+export type EffectBulb = { color: string; phase: number; station?: number }
 export type EffectPlayback = {
   settings: Pick<LightSettings, 'effect' | 'effectSpeed' | 'playbackRate'>
   time: number
@@ -21,7 +21,12 @@ export function previewBulbEmission(
 ) {
   return (
     settings.brightness *
-    effectStrength({ effect: settings.effect, effectSpeed: 1 }, index, bulb.phase, effectTime)
+    effectStrength(
+      { effect: settings.effect, effectSpeed: 1 },
+      bulb.station ?? index,
+      bulb.phase,
+      effectTime,
+    )
   )
 }
 

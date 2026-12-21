@@ -44,7 +44,6 @@ export function SurfaceLayoutControls({
   const nodes = useScene((s) => s.nodes)
   const [open, setOpen] = useState(false),
     [options, setOptions] = useState(defaultSurfaceLayout),
-    [allowGaps, setAllowGaps] = useState(false),
     [error, setError] = useState('')
   const set = (patch: Partial<SurfaceLayoutOptions>) => setOptions((o) => ({ ...o, ...patch }))
   const preview = useMemo(() => {
@@ -80,7 +79,6 @@ export function SurfaceLayoutControls({
       ...(kind === 'wrap' && nodeId && parentId ? surfaceOptionsFromSupports(value, parentId) : {}),
     })
     setError('')
-    setAllowGaps(false)
     setOpen(true)
   }
   const number = (
@@ -103,12 +101,6 @@ export function SurfaceLayoutControls({
     />
   )
   const result = preview?.result
-  const canApply =
-    result &&
-    result.samples.length > result.missed &&
-    result.crossings === 0 &&
-    result.collisions === 0 &&
-    (result.missed === 0 || (options.kind === 'follow' && allowGaps))
   return (
     <PanelSection title={t('贴合与缠绕', 'Surface layout')} defaultExpanded={false}>
       {nodeId && (
@@ -171,11 +163,14 @@ export function SurfaceLayoutControls({
                 : t('沿挂点贴合', 'Follow supports')}
             </DialogTitle>
             <DialogDescription>
-              {t('应用路径后可继续调整挂点。', 'Supports remain editable after applying the path.')}
+              {t(
+                '灯线贴近表面，转角处可能局部穿入模型。应用后可调整挂点。',
+                'Tight corners may clip slightly. Supports stay editable after applying.',
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
-            {number('clearance', t('最小离面距离', 'Minimum surface clearance'), 0.005, 2, 0.005)}
+            {number('clearance', t('离面距离（0 贴紧）', 'Offset (0 = snug)'), 0, 2, 0.005)}
             {options.kind === 'follow' ? (
               <>
                 <Choices
@@ -196,17 +191,6 @@ export function SurfaceLayoutControls({
                 />
                 {number('range', t('表面搜索范围', 'Search distance'), 0.02, 10, 0.05)}
                 {number('step', t('路径采样间距', 'Path sample spacing'), 0.02, 2, 0.02)}
-                <ToggleControl
-                  label={t('允许跨越模型空隙', 'Bridge surface gaps')}
-                  checked={allowGaps}
-                  onChange={setAllowGaps}
-                />
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {t(
-                    '未命中点保留在原引导线上；只有开启跨越空隙才允许应用。采样间距不改变灯泡间距。',
-                    'Missed samples stay on the guide line. Enable bridging to apply gaps. Path sampling does not change bulb spacing.',
-                  )}
-                </p>
               </>
             ) : (
               <>
@@ -289,25 +273,14 @@ export function SurfaceLayoutControls({
             {result && (
               <p role="status" className="text-xs leading-relaxed text-muted-foreground">
                 {t(
-                  `预览 ${result.samples.length} 个路径点 · 未命中 ${result.missed} 个 · 穿线 ${result.crossings} 段 · 碰撞 ${result.collisions} 处。`,
-                  `Preview: ${result.samples.length} points · ${result.missed} missed · ${result.crossings} crossing spans · ${result.collisions} contacts.`,
+                  `已贴合 ${result.samples.length} 个路径点。`,
+                  `${result.samples.length} points attached.`,
                 )}
-              </p>
-            )}
-            {result && result.volumeCorrections > 0 && (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {t(
-                  `已为灯线和灯头自动留出空间，离面距离 ${result.effectiveClearance.toFixed(3)} 米。`,
-                  `Space reserved for the cable and bulbs: ${result.effectiveClearance.toFixed(3)} m clearance.`,
-                )}
-              </p>
-            )}
-            {result && (result.crossings > 0 || result.collisions > 0) && (
-              <p role="alert" className="text-xs text-destructive">
-                {t(
-                  '请增加离面距离或采样精度，或在转角增加引导挂点。',
-                  'Increase clearance or sampling, or add a support at a corner.',
-                )}
+                {result.missed > 0 &&
+                  t(
+                    `跳过 ${result.missed} 个未命中点。中间空隙直接连线，两端收至实际落点。`,
+                    `Skipped ${result.missed} misses. The line bridges gaps and ends at the outermost hits.`,
+                  )}
               </p>
             )}
             {(preview?.error || error) && (
@@ -325,7 +298,7 @@ export function SurfaceLayoutControls({
             <ActionButton
               type="button"
               label={t('应用路径', 'Apply path')}
-              disabled={!canApply}
+              disabled={!result}
               onClick={() => {
                 try {
                   if (result) onApply(result.patch)

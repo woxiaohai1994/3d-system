@@ -3,7 +3,7 @@ import { nodeRegistry, registerNode } from '@pascal-app/core'
 import { builtinPlugin } from '@pascal-app/nodes'
 import { InstancedMesh } from 'three'
 import { buildLightGeometry, geometryKey } from '../../../string-lights-plugin/src/geometry'
-import { createLightFade, lampLevel } from '../../../string-lights-plugin/src/light-fade'
+import { createLightFade } from '../../../string-lights-plugin/src/light-fade'
 import { StringLightNode } from '../../../string-lights-plugin/src/schema'
 import { buildHomes } from '../../apps/editor/lib/backlot/build'
 import {
@@ -14,7 +14,7 @@ import {
   tag,
 } from '../../apps/editor/lib/backlot/catalog'
 import { editBuilding, members, variant } from '../../apps/editor/lib/backlot/edit'
-import { lightingFromSun } from '../../apps/editor/lib/backlot/weather'
+import { duskAmount } from '../../packages/viewer/src/lib/scene-look'
 import { apiGraphSchema } from '../../apps/editor/lib/graph-schema'
 
 let restore: () => void
@@ -41,9 +41,7 @@ for (const district of districts) {
 }
 
 test('native time, manual sun and recorded sun all use the same light thresholds', () => {
-  expect([-0.3, 0, 0.95, 0.35, 0, -0.7].map((h) => lampLevel(lightingFromSun(h)))).toEqual([
-    1, 0.68, 0, 0, 0.68, 1,
-  ])
+  expect([-0.3, -0.01, 0.95, 0.35, -0.01, -0.7].map(duskAmount)).toEqual([1, 0.5, 0, 0, 0.5, 1])
 })
 test('light intensity starts after sunset and switches directions without a jump', () => {
   const fade = createLightFade(0)

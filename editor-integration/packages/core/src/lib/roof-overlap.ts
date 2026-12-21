@@ -1,3 +1,108 @@
+import type { RoofNode, RoofSegmentNode } from '../schema'
+import type { AnyNode, AnyNodeId } from '../schema/types'
+import { getLevelElevations } from '../services/storey'
+
+type Scene = Readonly<Record<string, AnyNode>>
+type RoofSection = { roof: RoofNode; segment: RoofSegmentNode }
+type Resolve = <T extends RoofNode | RoofSegmentNode>(node: T) => T
+
+export function roofOverlapEntry(
+  roof: RoofNode,
+  segment: RoofSegmentNode,
+  nodes: Scene,
+): RoofOverlapEntry {
+  const supportSegment =
+    roof.support?.kind === 'roof' ? nodes[roof.support.roofSegmentId as AnyNodeId] : undefined
+  return {
+    roofId: String(roof.id),
+    segmentId: String(segment.id),
+    supportRoofId:
+      supportSegment?.type === 'roof-segment' && supportSegment.parentId
+        ? String(supportSegment.parentId)
+        : undefined,
+    supportRoofSegmentId:
+      roof.support?.kind === 'roof' ? String(roof.support.roofSegmentId) : undefined,
+    roofType: segment.roofType,
+    width: segment.width,
+    depth: segment.depth,
+  }
+}
+
+function levelRoofEntries(
+  level: AnyNode | undefined,
+  nodes: Scene,
+  fallback?: RoofNode,
+  resolve?: Resolve,
+): RoofSection[] {
+  const ids = new Set<string>(
+    level && 'children' in level && Array.isArray(level.children) ? level.children : [],
+  )
+  if (fallback) ids.add(fallback.id)
+  const entries: RoofSection[] = []
+  for (const key of ids) {
+    const node = nodes[key]
+    if (node?.type !== 'roof') continue
+    const roof = resolve ? resolve(node) : node
+    for (const child of roof.children ?? []) {
+      const segment = nodes[child]
+      if (segment?.type === 'roof-segment')
+        entries.push({ roof, segment: resolve ? resolve(segment) : segment })
+    }
+  }
+  return entries
+}
+
+// Shell construction can opt into the live tool pose. Placement queries
+// instead use the exact immutable scene supplied by the caller.
+export function collectSiblingRoofEntries(target: RoofNode, nodes: Scene, resolve?: Resolve) {
+  return levelRoofEntries(
+    target.parentId ? nodes[target.parentId] : undefined,
+    nodes,
+    target,
+    resolve,
+  )
+}
+
+export type RoofSurfaceEntry = RoofSection & { elevationOffset: number }
+
+// The editor can explode storeys visually. Physical queries use floor heights
+// relative to the target level and never mix the local frames of two buildings.
+export function collectRoofSurfaces(target: RoofNode, nodes: Scene): RoofSurfaceEntry[] {
+  return levelRoofSurfaces(target.parentId, nodes, target)
+}
+
+export function levelRoofSurfaces(
+  levelId: string | null | undefined,
+  nodes: Scene,
+  fallback?: RoofNode,
+): RoofSurfaceEntry[] {
+  const entries: RoofSurfaceEntry[] = []
+  const append = (parts: RoofSection[], elevationOffset: number) => {
+    for (const { roof, segment } of parts) {
+      if (
+        roof.visible === false ||
+        segment.visible === false ||
+        roof.metadata?.isGhostPreview ||
+        segment.metadata?.isGhostPreview
+      )
+        continue
+      entries.push({ roof, segment, elevationOffset })
+    }
+  }
+  append(levelRoofEntries(levelId ? nodes[levelId] : undefined, nodes, fallback), 0)
+  if (!levelId) return entries
+  const elevations = getLevelElevations(nodes as Record<AnyNodeId, AnyNode>)
+  const base = elevations.get(levelId)
+  if (!base?.buildingId) return entries
+  for (const [id, level] of elevations) {
+    if (id === levelId || level.buildingId !== base.buildingId) continue
+    const floor = nodes[id]
+    if (!floor || floor.visible === false || floor.metadata?.isGhostPreview) continue
+    append(levelRoofEntries(floor, nodes), level.baseY - base.baseY)
+  }
+  return entries
+}
+
 export type RoofOverlapEntry = {
   roofId: string
   segmentId: string

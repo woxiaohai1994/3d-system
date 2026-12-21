@@ -25,6 +25,9 @@ export type SceneAtmosphereSource = {
   exposure: number
   fogStart: number
   fogEnd: number
+  cloudCoverage?: number
+  stationary?: boolean
+  precipitation?: { rain: number; snow: number }
 }
 
 type AtmosphereState = {

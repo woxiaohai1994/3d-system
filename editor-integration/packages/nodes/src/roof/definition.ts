@@ -225,7 +225,7 @@ export const roofDefinition: NodeDefinition<typeof RoofNode> = {
         {
           value: 'draw',
           label: 'Draw',
-          description: 'Draw the roof footprint with two corner clicks.',
+          description: 'Pick two corners to fit the roof to the walls.',
         },
         {
           value: 'room',

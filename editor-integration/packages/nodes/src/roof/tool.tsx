@@ -1,12 +1,12 @@
 import {
   type AlignmentAnchor,
   type AnyNode,
-  type AnyNodeId,
   collectAlignmentAnchors,
   emitter,
   findLevelAboveId,
   type GridEvent,
   getLevelElevations,
+  getRoofSupportWalls,
   getWallArcData,
   getWallBaseElevationForNodes,
   getWallEffectiveHeightForNodes,
@@ -17,7 +17,6 @@ import {
   RoofSegmentNode,
   type RoofType,
   RoofType as RoofTypeSchema,
-  resolveBuildingForLevel,
   resolveLevelId,
   resolveRoomRoofFootprint,
   type SceneApi,
@@ -44,16 +43,10 @@ import {
 import { generateRoofSegmentGeometry, useViewer } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import * as THREE from 'three'
-import {
-  BufferGeometry,
-  DoubleSide,
-  Float32BufferAttribute,
-  type Group,
-  type Line,
-  Vector3,
-} from 'three'
+import { BufferGeometry, DoubleSide, type Group, type Line, Vector3 } from 'three'
 import { createConicalRoofSectorAboveWall } from './conical-roof'
 import { resolveConicalRoofPlacement } from './conical-roof-placement'
+import { pickRoofWallTop, resolveDrawnRoof, roofSnapRadii } from './drawn-roof'
 import {
   isStandardRoofWallEligible,
   parseRoofFootprintSource,
@@ -105,60 +98,6 @@ function resolveRoofDraftPlacement(
   }
 }
 
-// Walls that are direct children of a level.
-function getLevelWalls(
-  levelId: string | null,
-  nodes: Readonly<Record<string, AnyNode>>,
-): WallNode[] {
-  if (!levelId) return []
-  const levelNode = nodes[levelId]
-  if (levelNode?.type !== 'level') return []
-  return (levelNode as LevelNode).children
-    .map((childId) => nodes[childId])
-    .filter((node): node is WallNode => node?.type === 'wall')
-}
-
-// Walls on the level directly beneath the active one. Levels share the same
-// local XZ origin (they only differ in world Y), so these walls live in the
-// identical coordinate frame and feed straight into both the alignment pool
-// and the magnetic wall-snap pipeline — letting a roof drawn on the upper
-// floor snap onto the wall corners of the floor below.
-function getBelowLevelWalls(
-  currentLevelId: string | null,
-  nodes: Readonly<Record<string, AnyNode>>,
-): WallNode[] {
-  if (!currentLevelId) return []
-  const currentLevel = nodes[currentLevelId]
-  if (currentLevel?.type !== 'level') return []
-  const buildingId = resolveBuildingForLevel(currentLevel.id, nodes)
-  if (!buildingId) return []
-  const building = nodes[buildingId]
-  if (building?.type !== 'building') return []
-  const currentIndex = (currentLevel as LevelNode).level
-  const belowLevel = (building.children ?? [])
-    .map((childId) => nodes[childId])
-    .filter((node): node is LevelNode => node?.type === 'level' && node.level < currentIndex)
-    .sort((a, b) => b.level - a.level)[0]
-  return getLevelWalls(belowLevel?.id ?? null, nodes)
-}
-
-// Current-level + floor-below walls — the magnetic snap targets the roof draft
-// locks onto (corners, midpoints, crossings, wall bodies), matching the wall
-// tool. Same coordinate frame, so no transform is needed.
-function getRoofSnapWalls(
-  currentLevelId: string | null,
-  nodes: Readonly<Record<string, AnyNode>>,
-  roofType: RoofType,
-): WallNode[] {
-  const walls = [
-    ...getLevelWalls(currentLevelId, nodes),
-    ...getBelowLevelWalls(currentLevelId, nodes),
-  ]
-  return roofType === 'conical'
-    ? walls.filter((wall) => isCurvedWall(wall))
-    : walls.filter(isStandardRoofWallEligible)
-}
-
 // Current-level alignment anchors plus the floor-below wall corners.
 function collectRoofAlignmentAnchors(
   nodes: Readonly<Record<string, AnyNode>>,
@@ -167,9 +106,9 @@ function collectRoofAlignmentAnchors(
 ): AlignmentAnchor[] {
   const anchors = [
     ...collectAlignmentAnchors(nodes, '', currentLevelId),
-    ...getBelowLevelWalls(currentLevelId, nodes).flatMap((wall) =>
-      wallSegmentAnchors(wall.id, wall.start, wall.end, wall.thickness),
-    ),
+    ...getRoofSupportWalls(currentLevelId ?? '', nodes)
+      .filter((wall) => wall.parentId !== currentLevelId)
+      .flatMap((wall) => wallSegmentAnchors(wall.id, wall.start, wall.end, wall.thickness)),
   ]
   if (roofType === 'conical') {
     return anchors.filter((anchor) => {
@@ -206,13 +145,11 @@ export const commitRoofPlacement = (
   const parsedRoofType = RoofTypeSchema.safeParse(defaults.roofType)
   const roofType = parsedRoofType.success ? parsedRoofType.data : 'gable'
 
-  const centerX = (corner1[0] + corner2[0]) / 2
-  const centerZ = (corner1[2] + corner2[2]) / 2
-
-  const footprintWidth = Math.max(Math.abs(corner2[0] - corner1[0]), 1)
-  const footprintDepth = Math.max(Math.abs(corner2[2] - corner1[2]), 1)
-
   if (roofType === 'conical') {
+    const centerX = (corner1[0] + corner2[0]) / 2
+    const centerZ = (corner1[2] + corner2[2]) / 2
+    const footprintWidth = Math.max(Math.abs(corner2[0] - corner1[0]), 1)
+    const footprintDepth = Math.max(Math.abs(corner2[2] - corner1[2]), 1)
     const diameter = Math.max(footprintWidth, footprintDepth)
     const curbHeight =
       typeof defaults.wallHeight === 'number' ? defaults.wallHeight : DEFAULT_WALL_HEIGHT
@@ -253,20 +190,17 @@ export const commitRoofPlacement = (
     return roof.id
   }
 
-  // Determine if there is an active roof node we should add to
-  let targetRoofId: RoofNode['id'] | null = null
-  const selectedId = selectedIds[0]
-  if (selectedIds.length === 1 && selectedId) {
-    const selectedNode = nodes[selectedId as AnyNodeId]
-    if (selectedNode?.type === 'roof') {
-      targetRoofId = selectedNode.id
-    } else if (selectedNode?.type === 'roof-segment' && selectedNode.parentId) {
-      targetRoofId = selectedNode.parentId as RoofNode['id']
-    }
-  }
-
-  if (targetRoofId) {
-    const targetRoof = nodes[targetRoofId] as RoofNode
+  const {
+    centerX,
+    centerZ,
+    length: footprintWidth,
+    width: footprintDepth,
+    parent: targetRoof,
+    y,
+    supported,
+  } = resolveDrawnRoof(levelId, nodes, corner1, corner2, selectedIds)
+  if (targetRoof) {
+    const targetRoofId = targetRoof.id
     let localX = centerX
     let localZ = centerZ
 
@@ -324,7 +258,7 @@ export const commitRoofPlacement = (
 
   // Create the segment first (centered in its new parent)
   const segment = RoofSegmentNode.parse({
-    wallHeight: DEFAULT_WALL_HEIGHT,
+    wallHeight: supported ? 0 : DEFAULT_WALL_HEIGHT,
     pitch: DEFAULT_PITCH_DEG,
     roofType: 'gable',
     ...defaults,
@@ -339,8 +273,8 @@ export const commitRoofPlacement = (
   const roof = RoofNode.parse({
     ...defaults,
     name,
-    position: [centerX, 0, centerZ],
-    support: { kind: 'level' },
+    position: [centerX, y, centerZ],
+    support: { kind: supported ? 'walls' : 'level' },
     children: [segment.id],
   })
 
@@ -407,185 +341,7 @@ type PreviewState = {
   corner1: [number, number, number] | null
   cursorPosition: [number, number, number]
   levelY: number
-}
-
-function buildRoofGhostGeometry(
-  width: number,
-  depth: number,
-  wallHeight: number,
-  pitchDeg: number,
-  roofType: RoofType,
-) {
-  const safeWidth = Math.max(width, 0.1)
-  const safeDepth = Math.max(depth, 0.1)
-  const halfWidth = safeWidth / 2
-  const halfDepth = safeDepth / 2
-  const ridgeHeight = wallHeight + Math.tan((pitchDeg * Math.PI) / 180) * halfDepth
-
-  if (roofType === 'conical') {
-    const roofHeight = Math.max(0.001, Math.tan((pitchDeg * Math.PI) / 180) * halfWidth)
-    const geometry = new THREE.ConeGeometry(halfWidth, roofHeight, 48)
-    geometry.translate(0, wallHeight + roofHeight / 2, 0)
-    return geometry
-  }
-
-  const vertices = [
-    // Front slope
-    -halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    ridgeHeight,
-    0,
-
-    -halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    ridgeHeight,
-    0,
-    -halfWidth,
-    ridgeHeight,
-    0,
-
-    // Back slope
-    -halfWidth,
-    ridgeHeight,
-    0,
-    halfWidth,
-    ridgeHeight,
-    0,
-    halfWidth,
-    wallHeight,
-    halfDepth,
-
-    -halfWidth,
-    ridgeHeight,
-    0,
-    halfWidth,
-    wallHeight,
-    halfDepth,
-    -halfWidth,
-    wallHeight,
-    halfDepth,
-
-    // Left gable
-    -halfWidth,
-    wallHeight,
-    -halfDepth,
-    -halfWidth,
-    ridgeHeight,
-    0,
-    -halfWidth,
-    wallHeight,
-    halfDepth,
-
-    // Right gable
-    halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    wallHeight,
-    halfDepth,
-    halfWidth,
-    ridgeHeight,
-    0,
-  ]
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-function buildRoofGhostEdges(
-  width: number,
-  depth: number,
-  wallHeight: number,
-  pitchDeg: number,
-  roofType: RoofType,
-) {
-  const safeWidth = Math.max(width, 0.1)
-  const safeDepth = Math.max(depth, 0.1)
-  const halfWidth = safeWidth / 2
-  const halfDepth = safeDepth / 2
-  const ridgeHeight = wallHeight + Math.tan((pitchDeg * Math.PI) / 180) * halfDepth
-
-  if (roofType === 'conical') {
-    const roofHeight = Math.max(0.001, Math.tan((pitchDeg * Math.PI) / 180) * halfWidth)
-    const cone = new THREE.ConeGeometry(halfWidth, roofHeight, 48)
-    cone.translate(0, wallHeight + roofHeight / 2, 0)
-    const edges = new THREE.EdgesGeometry(cone, 10)
-    cone.dispose()
-    return edges
-  }
-
-  const vertices = [
-    // Base rectangle
-    -halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    wallHeight,
-    halfDepth,
-    halfWidth,
-    wallHeight,
-    halfDepth,
-    -halfWidth,
-    wallHeight,
-    halfDepth,
-    -halfWidth,
-    wallHeight,
-    halfDepth,
-    -halfWidth,
-    wallHeight,
-    -halfDepth,
-
-    // Ridge + gable edges
-    -halfWidth,
-    ridgeHeight,
-    0,
-    halfWidth,
-    ridgeHeight,
-    0,
-    -halfWidth,
-    wallHeight,
-    -halfDepth,
-    -halfWidth,
-    ridgeHeight,
-    0,
-    -halfWidth,
-    ridgeHeight,
-    0,
-    -halfWidth,
-    wallHeight,
-    halfDepth,
-    halfWidth,
-    wallHeight,
-    -halfDepth,
-    halfWidth,
-    ridgeHeight,
-    0,
-    halfWidth,
-    ridgeHeight,
-    0,
-    halfWidth,
-    wallHeight,
-    halfDepth,
-  ]
-
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
-  return geometry
+  drawn?: ReturnType<typeof resolveDrawnRoof>
 }
 
 export const RoofTool: React.FC = () => {
@@ -683,32 +439,42 @@ export const RoofTool: React.FC = () => {
       roofType,
     )
 
-    // Resolve a grid:move/click into the drafted corner via the shared surface
-    // snap pipeline: magnetic lock onto wall corners / midpoints / crossings /
-    // bodies on the active level + floor below (raising the green beacon),
-    // falling back to alignment guides, then to the world-grid snap. The same
-    // path the slab/ceiling tools use, so the beacon and coloring match. The
-    // pipeline reads the active snapping mode (grid / lines / angles / off),
-    // so this tool never inspects the flags. `levelId` is intentionally omitted
-    // so the explicit floor-below `walls` aren't filtered back out.
-    const resolveDraftPoint = (event: GridEvent): [number, number] => {
-      const rawPoint: [number, number] = [event.localPosition[0], event.localPosition[2]]
-      const gridFallback: [number, number] = isGridSnapActive()
-        ? snapWorldXZForActiveBuilding(
-            event.position[0],
-            event.position[2],
-            useEditor.getState().gridSnapStep,
-          ).local
-        : rawPoint
+    const resolveDraftPoint = (event: GridEvent): [number, number, number] => {
       const nodes = sceneApi.nodes()
-      return resolveSurfacePlanPointSnap({
+      const walls = getRoofSupportWalls(currentLevelId, nodes).filter(
+        roofType === 'conical' ? isCurvedWall : isStandardRoofWallEligible,
+      )
+      const drawing = footprintSource === 'draw' && roofType !== 'conical'
+      const grid = isGridSnapActive()
+      const fit = drawing && (grid || isMagneticSnapActive()) && !event.nativeEvent?.altKey
+      const hit = fit ? pickRoofWallTop(event.localRay, currentLevelId, nodes, walls) : null
+      const rawPoint: [number, number] = hit?.point ?? [
+        event.localPosition[0],
+        event.localPosition[2],
+      ]
+      const y = hit?.y ?? event.localPosition[1]
+      if (drawing && !fit) {
+        clearSurfacePlanSnapFeedback()
+        return [rawPoint[0], y, rawPoint[1]]
+      }
+      const gridFallback =
+        grid && !hit
+          ? snapWorldXZForActiveBuilding(
+              event.position[0],
+              event.position[2],
+              useEditor.getState().gridSnapStep,
+            ).local
+          : rawPoint
+      const [x, z] = resolveSurfacePlanPointSnap({
         rawPoint,
         fallbackPoint: gridFallback,
-        walls: getRoofSnapWalls(currentLevelId, nodes, roofType),
+        walls,
         candidates: alignmentCandidates,
         movingId: '__roof-draft__',
         highlightWalls: true,
+        ...(fit ? { magnetic: true, snapRadii: roofSnapRadii, align: !grid } : {}),
       }).point
+      return [x, y, z]
     }
 
     const updateFootprintPreview = (target: RoofFootprintTarget | null) => {
@@ -722,7 +488,7 @@ export const RoofTool: React.FC = () => {
       corner1: [number, number, number],
       corner2: [number, number, number],
     ) => {
-      let gridY = corner1[1] + GRID_OFFSET
+      let gridY = corner2[1] + GRID_OFFSET
 
       if (roofType === 'conical') {
         const centerX = (corner1[0] + corner2[0]) / 2
@@ -785,7 +551,7 @@ export const RoofTool: React.FC = () => {
       if (!cursorRef.current) return
 
       if (footprintSource !== 'draw') {
-        const [snappedX, snappedZ] = resolveDraftPoint(event)
+        const [snappedX, , snappedZ] = resolveDraftPoint(event)
         let target: RoofFootprintTarget | null = null
         if (footprintSource === 'room') {
           target = resolveRoomRoofFootprint(
@@ -809,11 +575,20 @@ export const RoofTool: React.FC = () => {
         return
       }
 
-      const [gridX, gridZ] = resolveDraftPoint(event)
-      const y = event.localPosition[1]
+      const [gridX, y, gridZ] = resolveDraftPoint(event)
 
       const cursorPosition: [number, number, number] = [gridX, y, gridZ]
-      const gridY = y + GRID_OFFSET
+      const drawn =
+        corner1Ref.current && roofType !== 'conical'
+          ? resolveDrawnRoof(
+              currentLevelId,
+              sceneApi.nodes(),
+              corner1Ref.current,
+              cursorPosition,
+              selectedIdsRef.current,
+            )
+          : undefined
+      const gridY = (drawn?.worldY ?? y) + GRID_OFFSET
 
       cursorRef.current.position.set(gridX, gridY, gridZ)
 
@@ -831,14 +606,15 @@ export const RoofTool: React.FC = () => {
       setPreview({
         corner1: corner1Ref.current,
         cursorPosition,
-        levelY: y,
+        levelY: drawn?.worldY ?? y,
+        drawn,
       })
 
       if (corner1Ref.current) {
         const draftPreview = useFloorplanDraftPreview.getState()
         draftPreview.setRoofDraftStart([corner1Ref.current[0], corner1Ref.current[2]])
         draftPreview.setRoofDraftEnd([gridX, gridZ])
-        updateOutline(corner1Ref.current, cursorPosition)
+        updateOutline(corner1Ref.current, [gridX, drawn?.worldY ?? y, gridZ])
       }
     }
 
@@ -847,7 +623,7 @@ export const RoofTool: React.FC = () => {
 
       if (footprintSource !== 'draw') {
         if (footprintSource !== 'room') return
-        const [snappedX, snappedZ] = resolveDraftPoint(event)
+        const [snappedX, , snappedZ] = resolveDraftPoint(event)
         const target = resolveRoomRoofFootprint(
           currentLevelId,
           sceneApi.nodes(),
@@ -860,8 +636,7 @@ export const RoofTool: React.FC = () => {
         return
       }
 
-      const [gridX, gridZ] = resolveDraftPoint(event)
-      const y = event.localPosition[1]
+      const [gridX, y, gridZ] = resolveDraftPoint(event)
 
       if (corner1Ref.current) {
         const roofId = commitRoofPlacement(
@@ -876,6 +651,7 @@ export const RoofTool: React.FC = () => {
 
         if (!roofId) return
 
+        setPreview({ corner1: null, cursorPosition: [gridX, y, gridZ], levelY: y })
         corner1Ref.current = null
         const draftPreview = useFloorplanDraftPreview.getState()
         draftPreview.setRoofDraftStart(null)
@@ -895,10 +671,7 @@ export const RoofTool: React.FC = () => {
         draftPreview.setRoofDraftStart([gridX, gridZ])
         draftPreview.setRoofDraftEnd([gridX, gridZ])
         triggerSFX('sfx:structure-build-start')
-        setPreview((prev) => ({
-          ...prev,
-          corner1: corner1Ref.current,
-        }))
+        setPreview({ corner1: corner1Ref.current, cursorPosition: [gridX, y, gridZ], levelY: y })
       }
     }
 
@@ -1017,7 +790,7 @@ export const RoofTool: React.FC = () => {
     }
   }, [currentLevelId, footprintSource, roofType, sceneApi, selectNode, setPreviewSelectedIds])
 
-  const { corner1, cursorPosition, levelY } = preview
+  const { corner1, cursorPosition, levelY, drawn } = preview
 
   const previewDimensions = useMemo(() => {
     if (!corner1) return null
@@ -1030,7 +803,9 @@ export const RoofTool: React.FC = () => {
 
   const resolvedPreviewDimensions =
     footprintSource === 'draw'
-      ? previewDimensions
+      ? corner1 && drawn
+        ? drawn
+        : previewDimensions
       : footprintTarget
         ? {
             length: footprintTarget.width,
@@ -1084,7 +859,8 @@ export const RoofTool: React.FC = () => {
   }, [currentLevelId, footprintSource, nodes, previewedConicalWallId, roofType])
 
   const ghostWallHeight =
-    footprintSource !== 'draw'
+    footprintSource !== 'draw' ||
+    (drawn?.supported && !drawn.parent && typeof roofDefaults?.wallHeight !== 'number')
       ? 0
       : conicalPlacement?.valid === true
         ? conicalPlacement.wallHeight
@@ -1109,67 +885,40 @@ export const RoofTool: React.FC = () => {
             ? '#22c55e'
             : '#818cf8'
 
+  const ghostLength = resolvedPreviewDimensions?.length
+  const ghostWidth = resolvedPreviewDimensions?.width
   const roofGhostGeometry = useMemo(() => {
-    if (
-      invalidStandardWallHover ||
-      !resolvedPreviewDimensions ||
-      (roofType === 'conical' && footprintSource !== 'draw')
-    )
+    if (!ghostLength || !ghostWidth || invalidStandardWallHover || roofType === 'conical')
       return null
-    const placement = resolveRoofDraftPlacement(
-      resolvedPreviewDimensions.length,
-      resolvedPreviewDimensions.width,
-      quarterTurn,
-      0,
-      roofType,
-    )
-    return buildRoofGhostGeometry(
-      placement.width,
-      placement.depth,
-      ghostWallHeight,
-      previewPitch,
-      roofType,
+    const placement = resolveRoofDraftPlacement(ghostLength, ghostWidth, quarterTurn)
+    // Use the installed shape (including overhangs) instead of a generic gable.
+    return generateRoofSegmentGeometry(
+      RoofSegmentNode.parse({
+        ...roofDefaults,
+        roofType,
+        width: placement.width,
+        depth: placement.depth,
+        position: [0, 0, 0],
+        rotation: 0,
+        wallHeight: ghostWallHeight,
+        pitch: previewPitch,
+      }),
     )
   }, [
-    footprintSource,
-    ghostWallHeight,
+    ghostLength,
+    ghostWidth,
     invalidStandardWallHover,
-    previewPitch,
-    quarterTurn,
-    resolvedPreviewDimensions,
     roofType,
+    quarterTurn,
+    roofDefaults,
+    ghostWallHeight,
+    previewPitch,
   ])
 
-  const roofGhostEdges = useMemo(() => {
-    if (
-      invalidStandardWallHover ||
-      !resolvedPreviewDimensions ||
-      (roofType === 'conical' && footprintSource !== 'draw')
-    )
-      return null
-    const placement = resolveRoofDraftPlacement(
-      resolvedPreviewDimensions.length,
-      resolvedPreviewDimensions.width,
-      quarterTurn,
-      0,
-      roofType,
-    )
-    return buildRoofGhostEdges(
-      placement.width,
-      placement.depth,
-      ghostWallHeight,
-      previewPitch,
-      roofType,
-    )
-  }, [
-    footprintSource,
-    ghostWallHeight,
-    invalidStandardWallHover,
-    previewPitch,
-    quarterTurn,
-    resolvedPreviewDimensions,
-    roofType,
-  ])
+  const roofGhostEdges = useMemo(
+    () => (roofGhostGeometry ? new THREE.EdgesGeometry(roofGhostGeometry, 10) : null),
+    [roofGhostGeometry],
+  )
 
   useEffect(() => {
     if (invalidStandardWallHover) outlineRef.current.visible = false
@@ -1262,7 +1011,7 @@ export const RoofTool: React.FC = () => {
             layers={EDITOR_LAYER}
             position={[
               resolvedPreviewDimensions.centerX,
-              ghostBaseY + GRID_OFFSET,
+              ghostBaseY,
               resolvedPreviewDimensions.centerZ,
             ]}
             rotation={[

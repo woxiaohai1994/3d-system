@@ -1,0 +1,44 @@
+--- a/src/atmosphere/controls.tsx
++++ b/src/atmosphere/controls.tsx
+@@ -45,9 +45,9 @@
+ } from './weather-audio'
+ import { useReducedMotionPreference } from './weather-preferences'
+
+-const SELECT_CLASS =
++export const SELECT_CLASS =
+   'min-h-9 w-full min-w-0 rounded-md border border-sidebar-border bg-sidebar px-2 text-xs focus-visible:outline-2 focus-visible:outline-ring'
+-const BUTTON_CLASS =
++export const BUTTON_CLASS =
+   'flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-md border border-sidebar-border px-3 text-xs hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50'
+ const PRESET_BUTTON_CLASS =
+   'flex min-h-14 min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs leading-tight transition-transform duration-150 [&:active:not(:focus-visible)]:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transform-none motion-reduce:transition-none'
+@@ -158,7 +158,7 @@
+   title: string
+ }
+
+-function AdvancedDisclosure({
++export function AdvancedDisclosure({
+   children,
+   description,
+   icon: Icon,
+@@ -202,10 +202,11 @@
+
+ export type AtmosphereControlSlots = {
+   sky?: ReactNode
++  advanced?: ReactNode
+   weather?: ReactNode
+ }
+
+-export default function AtmosphereControls({ sky, weather: weatherControls }: AtmosphereControlSlots) {
++export default function AtmosphereControls({ sky, advanced, weather: weatherControls }: AtmosphereControlSlots) {
+   const { t: uiText, label: uiLabel } = useI18n()
+
+   const environmentEnabled = useEnvironmentStore((state) => state.environmentEnabled)
+@@ -684,6 +685,7 @@
+         role="tabpanel"
+       >
+         <h2 className="sr-only">{uiText("Advanced sky controls")}</h2>
++        {advanced}
+         {!skyAvailable ? (
+           <p className={META_CLASS} role="status">{uiText("Enable the environment sky or precipitation to edit advanced sky controls.")}{' '}</p>
+         ) : null}

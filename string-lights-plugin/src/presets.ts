@@ -31,6 +31,27 @@ export const colorPresets: ColorPreset[] = [
     patch: { colors: ['#ffffff'], colorRule: 'uniform' },
   },
   {
+    id: 'red-green-white',
+    zh: '红绿白',
+    en: 'Red / green / white',
+    holiday: 'christmas',
+    patch: { colors: ['#ff3030', '#20c850', '#ffffff'], colorRule: 'sequence' },
+  },
+  {
+    id: 'red-white',
+    zh: '红白',
+    en: 'Red / white',
+    holiday: 'general',
+    patch: { colors: ['#ff3030', '#ffffff'], colorRule: 'sequence' },
+  },
+  {
+    id: 'blue-white',
+    zh: '蓝白',
+    en: 'Blue / white',
+    holiday: 'general',
+    patch: { colors: ['#2864ff', '#ffffff'], colorRule: 'sequence' },
+  },
+  {
     id: 'warm-white',
     zh: '暖色',
     en: 'Warm white',
@@ -87,6 +108,14 @@ export const colorPresets: ColorPreset[] = [
     patch: { colors: ['#ff2d36', '#1bcd6e'], colorRule: 'sequence' },
   },
 ]
+export const quickPalettes = [
+  'multicolor',
+  'red-blue-white',
+  'red-green-white',
+  'red-white',
+  'blue-white',
+  'orange-purple',
+].map((id) => colorPresets.find((p) => p.id === id)!)
 export const effectPresets: EffectPreset[] = [
   {
     id: 'steady',
@@ -96,7 +125,7 @@ export const effectPresets: EffectPreset[] = [
   },
   {
     id: 'combination',
-    zh: '组合循环',
+    zh: '灯效循环',
     en: 'Combination',
     patch: { brightness: 2, effect: 'combination', effectSpeed: 1 },
   },
@@ -138,11 +167,9 @@ export const effectPresets: EffectPreset[] = [
   },
 ]
 
-export function colorPresetPatch(id: string, smart: boolean, presets = colorPresets): ColorPatch {
+export function colorPresetPatch(id: string, presets = colorPresets): ColorPatch {
   const preset = presets.find((p) => p.id === id)
   if (!preset) throw new Error('未知颜色模板')
-  if (preset.patch.colorRule === 'random' && !smart)
-    throw new Error('请先开启智能款，再应用随机颜色模板')
   return { ...preset.patch, colors: [...preset.patch.colors] }
 }
 export function effectPresetPatch(id: string, presets = effectPresets): EffectPatch {

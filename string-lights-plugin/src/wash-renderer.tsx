@@ -2,7 +2,14 @@
 
 import type { AnyNode, AnyNodeId } from '@pascal-app/core'
 import { getLevelElevations, getScenePlaybackTime, sceneRegistry, useScene } from '@pascal-app/core'
-import { registerEmitters, useViewer } from '@pascal-app/viewer'
+import {
+  registerEmitters,
+  sceneLightsEnabled,
+  useViewer,
+  duskAmount,
+  sunHeight,
+  useSceneAtmosphere,
+} from '@pascal-app/viewer'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Color, Group } from 'three'
@@ -27,11 +34,10 @@ function Wash({
   level: string
   mounts?: WallMount[] | undefined
 }) {
-  const phase = useViewer((s) => s.lightingTheme ?? s.sceneTheme)
-  const lightFactor = !state.timed || phase === 'night' ? 0.345 : phase === 'sunset' ? 0.21 : 0
+  const sky = useSceneAtmosphere()
   const strength = state.enabled ? state.strength : 0
   const colors = pairs[state.palette] ?? pairs[0]!
-  const enabled = useViewer((v) => v.textures && !v.depthMode && v.shading === 'rendered')
+  const enabled = useViewer(sceneLightsEnabled)
   const scene = useThree((s) => s.scene)
   const group = useMemo(() => new Group(), [])
   const rows = useMemo(
@@ -56,7 +62,6 @@ function Wash({
     written: null as typeof wash | null,
     elapsed: 1,
     duration: 0,
-    delay: 0,
     lightFactor: -1,
   })
   useEffect(() => {
@@ -64,39 +69,37 @@ function Wash({
     fade.written = null
     fade.spread = fade.angle
     fade.target = state.angle
-    const brightness = strength * (0.48 / Math.tan((state.angle * Math.PI) / 360)) * lightFactor * 3
+    const brightness = strength * (0.48 / Math.tan((state.angle * Math.PI) / 360)) * 1.035
     for (let i = 0; i < 2; i++) {
       fade.start[i]!.copy(fade.current[i]!)
       fade.end[i]!.set(colors[i]!).multiplyScalar(brightness)
     }
-    fade.delay = brightness > 0 && fade.lightFactor === 0 ? 0.32 : 0
-    fade.duration = fade.lightFactor === -1 ? 0 : fade.lightFactor === lightFactor ? 0.78 : 1.08
+    fade.duration = fade.lightFactor === -1 ? 0 : 0.78
     fade.elapsed = 0
-    fade.lightFactor = lightFactor
-  }, [colors, strength, lightFactor, state.angle])
+  }, [colors, strength, state.angle])
   useFrame((_, dt) => {
     const fade = tween.current
-    fade.elapsed = Math.min(fade.delay + fade.duration, fade.elapsed + Math.min(0.065, dt))
+    fade.elapsed = Math.min(fade.duration, fade.elapsed + Math.min(0.065, dt))
     const t =
-      fade.duration === 0 || getScenePlaybackTime() !== null
-        ? 1
-        : Math.max(0, (fade.elapsed - fade.delay) / fade.duration)
+      fade.duration === 0 || getScenePlaybackTime() !== null ? 1 : fade.elapsed / fade.duration
     const k = t * t * (3 - 2 * t)
     fade.angle = fade.spread + (fade.target - fade.spread) * k
     for (let i = 0; i < 2; i++) fade.current[i]!.lerpColors(fade.start[i]!, fade.end[i]!, k)
+    const lightFactor = state.timed ? duskAmount(sunHeight(sky)) : 1
     const frame = sceneRegistry.nodes.get(level)
-    group.visible = !!frame && enabled && (strength > 0 || t < 1) && (lightFactor > 0 || t < 1)
+    group.visible = !!frame && enabled && (strength > 0 || t < 1)
     for (let p = frame; p; p = p.parent ?? undefined) if (!p.visible) group.visible = false
     if (!frame || !group.visible) return
     frame.updateWorldMatrix(true, false)
     group.matrix.copy(frame.matrixWorld)
     group.matrixWorldNeedsUpdate = true
     wash.beam!.cosine = Math.cos((fade.angle * Math.PI) / 360)
-    if (t === 1 && fade.written === wash) return
+    if (t === 1 && fade.written === wash && fade.lightFactor === lightFactor) return
+    fade.lightFactor = lightFactor
     fade.written = t === 1 ? wash : null
     for (let i = 0; i < wash.power.count; i++) {
       const color = fade.current[i % 2]!
-      wash.power.setXYZ(i, color.r, color.g, color.b)
+      wash.power.setXYZ(i, color.r * lightFactor, color.g * lightFactor, color.b * lightFactor)
     }
     wash.power.needsUpdate = true
   }, -1)

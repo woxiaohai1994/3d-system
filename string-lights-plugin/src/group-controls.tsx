@@ -1,12 +1,14 @@
+import { LightSlider } from './light-slider'
+import { ChoiceMenu, Choice } from '@pascal-app/editor/ui/dropdown-menu'
 import { type AnyNode, type AnyNodeId, useScene } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { useMemo, useState } from 'react'
 import { updateLights } from './commands'
-import { LightingPresets } from './controls'
+import { selectLights } from './layer-selection'
+import { installationGroup, join } from './light-layers'
 import { missingEaves, sides } from './eaves'
 import { buildingFor, type Channel, channels, groupsFor, linkedGroups } from './groups'
-import { bulbLook, bulbStyles } from './quick-layout'
-import { type LightSettings, type StringLightNode } from './schema'
+import { isStringLight, type StringLightNode } from './schema'
 import { type WashSettings, washSettings } from './wash-settings'
 
 type Report = (action: () => void) => void
@@ -18,7 +20,9 @@ export function GroupControls({ report }: { report: Report }) {
   const building = buildingFor(nodes, selected?.id ?? sel.levelId ?? sel.buildingId)
   const host = selected?.type === 'wall' ? selected : building
   const groups = useMemo(() => groupsFor(nodes, building?.id), [nodes, building])
-  const [filter, setFilter] = useState<Channel | 'all' | 'selection'>('all')
+  const [filter, setFilter] = useState<Channel | 'all' | 'selection'>(() =>
+    sel.selectedIds.some((id) => isStringLight(nodes[id as AnyNodeId])) ? 'selection' : 'all',
+  )
   const [side, setSide] = useState(0)
   const all = [...groups.values()].flat()
   const lights =
@@ -27,14 +31,6 @@ export function GroupControls({ report }: { report: Report }) {
       : filter === 'selection'
         ? all.filter((l) => sel.selectedIds.includes(l.id as AnyNodeId))
         : (groups.get(filter) ?? [])
-  const apply = (patch: Partial<LightSettings>, visible?: boolean) =>
-    report(() =>
-      updateLights(
-        lights.map((n) => n.id),
-        patch,
-        visible,
-      ),
-    )
   const fence = lights.filter((l) => l.mountsAtPoints && groups.get('fence')?.includes(l))
   const draped = (n: StringLightNode) =>
     n.points.some((p) => Math.abs(p[1] - n.points[0]![1]) > 0.04)
@@ -52,7 +48,7 @@ export function GroupControls({ report }: { report: Report }) {
     ['roof', 'roof-segment'].includes(nodes[id as AnyNodeId]?.type ?? ''),
   )
   return (
-    <div className="space-y-3 text-xs [&_select]:max-w-full [&_select]:rounded-md [&_select]:bg-secondary [&_select]:p-1.5 [&_summary]:cursor-pointer">
+    <div className="space-y-3 text-xs [&_summary]:cursor-pointer">
       {linkedGroups(selected).map((key) => {
         const linked = groups.get(key) ?? []
         if (!linked.length) return null
@@ -80,17 +76,13 @@ export function GroupControls({ report }: { report: Report }) {
       <details>
         <summary>补装屋檐灯</summary>
         <div className="mt-2 flex flex-wrap gap-1">
-          <select
-            aria-label="屋檐边"
-            value={side}
-            onChange={(e) => setSide(Number(e.target.value))}
-          >
+          <ChoiceMenu aria-label="屋檐边" value={side} onPick={(picked) => setSide(Number(picked))}>
             {[...sides, '四周'].map((name, i) => (
-              <option key={name} value={i}>
+              <Choice key={name} value={i}>
                 {name}
-              </option>
+              </Choice>
             ))}
-          </select>
+          </ChoiceMenu>
           <button
             className={button}
             type="button"
@@ -101,9 +93,10 @@ export function GroupControls({ report }: { report: Report }) {
                 const missing = missingEaves(scene.nodes, sel.levelId, sel.selectedIds, side)
                 if (!missing.length)
                   throw new Error('没有需要补灯的屋檐，请检查楼层、屋顶和已有挂点。')
+                const group = installationGroup()
                 scene.createNodes(
                   missing.map((node) => ({
-                    node: node as unknown as AnyNode,
+                    node: join(node, group) as unknown as AnyNode,
                     parentId: node.parentId as AnyNodeId,
                   })),
                 )
@@ -144,50 +137,36 @@ export function GroupControls({ report }: { report: Report }) {
             >
               {state.timed ? '随昼夜' : '全天点亮'}
             </button>
-            <select
+            <ChoiceMenu
               aria-label="洗墙灯配色"
               value={state.palette}
-              onChange={(e) => setWash({ palette: Number(e.target.value) })}
+              onPick={(picked) => setWash({ palette: Number(picked) })}
             >
               {['暖白', '红绿', '橙紫', '红蓝', '冰蓝'].map((c, i) => (
-                <option key={c} value={i}>
+                <Choice key={c} value={i}>
                   {c}
-                </option>
+                </Choice>
               ))}
-            </select>
+            </ChoiceMenu>
             {(
               [
                 ['angle', '开合角度', '°', 5, 150, 1],
                 ['distance', '照射距离', '米', 0.2, 20, 0.1],
               ] as const
             ).map(([key, label, unit, min, max, step]) => (
-              <label className="col-span-2 flex items-center justify-between gap-2" key={key}>
-                {label}
-                <span>
-                  <input
-                    key={state[key]}
-                    aria-label={'洗墙灯' + label}
-                    type="number"
-                    min={min}
-                    max={max}
-                    step={step}
-                    defaultValue={state[key]}
-                    className="w-20 rounded bg-secondary px-2 py-1.5"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.currentTarget.blur()
-                    }}
-                    onBlur={(e) => {
-                      const value = e.currentTarget.valueAsNumber
-                      if (!Number.isFinite(value) || value < min || value > max) {
-                        e.currentTarget.value = String(state[key])
-                        return
-                      }
-                      if (value !== state[key]) setWash({ [key]: value })
-                    }}
-                  />{' '}
-                  {unit}
-                </span>
-              </label>
+              <div key={key} className="col-span-2">
+                <LightSlider
+                  label={label}
+                  unit={unit}
+                  min={min}
+                  max={max}
+                  step={step}
+                  precision={step === 1 ? 0 : 1}
+                  value={state[key]}
+                  onChange={() => {}}
+                  onCommit={(v) => setWash({ [key]: v })}
+                />
+              </div>
             ))}
             <label className="col-span-2">
               强度 {state.strength}×{' '}
@@ -210,22 +189,22 @@ export function GroupControls({ report }: { report: Report }) {
       </details>
       <details>
         <summary>
-          分组调灯 · {building?.name ?? '当前建筑'}（{all.length}）
+          按安装位置选取 · {building?.name ?? '当前建筑'}（{all.length}）
         </summary>
         <div className="mt-2 space-y-2">
-          <select
+          <ChoiceMenu
             aria-label="灯串组"
             value={filter}
-            onChange={(e) => setFilter(e.target.value as typeof filter)}
+            onPick={(picked) => setFilter(picked as typeof filter)}
           >
-            <option value="all">整栋建筑</option>
-            <option value="selection">仅选中灯串</option>
+            <Choice value="all">整栋建筑</Choice>
+            <Choice value="selection">仅选中灯串</Choice>
             {[...groups].map(([key, items]) => (
-              <option key={key} value={key}>
+              <Choice key={key} value={key}>
                 {channels[key]}（{items.length}）
-              </option>
+              </Choice>
             ))}
-          </select>
+          </ChoiceMenu>
           {lights.length > 0 ? (
             <>
               <div className="flex items-center gap-2">
@@ -235,18 +214,26 @@ export function GroupControls({ report }: { report: Report }) {
                     type="button"
                     key={String(v)}
                     className={button}
-                    onClick={() => apply({}, v)}
+                    onClick={() =>
+                      report(() =>
+                        updateLights(
+                          lights.map((l) => l.id),
+                          {},
+                          v,
+                        ),
+                      )
+                    }
                   >
                     {v ? '全开' : '全关'}
                   </button>
                 ))}
               </div>
               {fence.length > 0 && (
-                <select
+                <ChoiceMenu
                   aria-label="围栏灯层"
                   value=""
-                  onChange={(e) => {
-                    const mode = e.target.value
+                  onPick={(picked) => {
+                    const mode = picked
                     report(() =>
                       updateLights(
                         fence.map((n) => n.id),
@@ -259,80 +246,22 @@ export function GroupControls({ report }: { report: Report }) {
                     )
                   }}
                 >
-                  <option disabled value="">
+                  <Choice disabled value="">
                     切换围栏灯层
-                  </option>
-                  <option value="both">围栏 · 双层</option>
-                  <option value="straight">围栏 · 仅拉直</option>
-                  <option value="drape">围栏 · 仅垂挂</option>
-                  <option value="off">围栏 · 关闭</option>
-                </select>
+                  </Choice>
+                  <Choice value="both">围栏 · 双层</Choice>
+                  <Choice value="straight">围栏 · 仅拉直</Choice>
+                  <Choice value="drape">围栏 · 仅垂挂</Choice>
+                  <Choice value="off">围栏 · 关闭</Choice>
+                </ChoiceMenu>
               )}
-              <details>
-                <summary>分段开关 · {lights.length}</summary>
-                {lights.map((l) => (
-                  <label key={l.id} className="flex items-center gap-2 py-1">
-                    <input
-                      type="checkbox"
-                      checked={l.visible}
-                      onChange={() => report(() => updateLights([l.id], {}, !l.visible))}
-                    />
-                    {l.name ?? '灯串'}
-                  </label>
-                ))}
-              </details>
-              {(
-                [
-                  ['brightness', '亮度', 0, 10],
-                  ['blinkShare', '闪动占比', 0, 1],
-                  ['effectSpeed', '效果速度', 0.05, 10],
-                  ['playbackRate', '播放速度', 0.1, 4],
-                ] as const
-              ).map(([k, label, min, max]) => {
-                const value = lights[0]![k] ?? 1
-                const mixed = lights.some((l) => (l[k] ?? 1) !== value)
-                return (
-                  <label className="flex justify-between" key={k}>
-                    {label}
-                    <input
-                      key={filter + String(mixed) + value}
-                      className="w-24 rounded bg-secondary px-2"
-                      type="number"
-                      min={min}
-                      max={max}
-                      step={0.05}
-                      defaultValue={mixed ? '' : value}
-                      placeholder="混合值"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur()
-                      }}
-                      onBlur={(e) => {
-                        const n = e.target.valueAsNumber
-                        if (Number.isFinite(n) && (mixed || n !== value)) apply({ [k]: n })
-                      }}
-                    />
-                  </label>
-                )
-              })}
-              <LightingPresets values={lights} onChange={apply} />
-              <select
-                value=""
-                aria-label="更换灯头"
-                onChange={(e) => {
-                  const count = lights.filter((l) => l.asset).length
-                  if (!count || window.confirm('将替换 ' + count + ' 条灯串的自定义模型，继续吗？'))
-                    apply(bulbLook(e.target.value as keyof typeof bulbStyles))
-                }}
+              <button
+                className={button + ' w-full'}
+                type="button"
+                onClick={() => selectLights(lights)}
               >
-                <option value="" disabled>
-                  更换灯头
-                </option>
-                {Object.entries(bulbStyles).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                在图层中调整
+              </button>
             </>
           ) : (
             <p>这个范围内没有灯串。</p>

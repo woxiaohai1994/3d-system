@@ -9,7 +9,6 @@
     "./commands": "./src/commands.ts",
     "./layout": "./src/quick-layout.ts",
     "./groups": "./src/groups.ts",
-    "./eaves": "./src/eaves.ts",
     "./wash-settings": "./src/wash-settings.ts",
     "./schema": "./src/schema.ts",
     "./preset-store": "./src/preset-store.ts",

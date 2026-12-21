@@ -1,4 +1,4 @@
-import type { Object3D } from 'three'
+import type { BatchedMesh, Object3D } from 'three'
 import { BATCHED_LAYER, SCENE_LAYER, SHADOW_ONLY_LAYER } from './layers'
 
 /**
@@ -58,6 +58,36 @@ export function showInScene(obj: Object3D, reason: HiddenReason): void {
 
   obj.layers.mask = hold.original
   delete holder[HOLD]
+}
+
+type DrawInstance = { batch: BatchedMesh; index: number }
+const instances = new WeakMap<Object3D, DrawInstance>()
+
+export function registerDrawInstance(source: Object3D, batch: BatchedMesh, index: number) {
+  const instance = { batch, index }
+  instances.set(source, instance)
+  return () => {
+    if (instances.get(source) === instance) instances.delete(source)
+  }
+}
+
+// A hidden source can have a visible draw under a different parent. Only
+// restore instances still owned by that source after the temporary render.
+export function temporarilyHideInstances(roots: Iterable<Object3D>) {
+  const changed = new Map<Object3D, DrawInstance>()
+  for (const root of roots) {
+    root.traverse((obj) => {
+      const draw = instances.get(obj)
+      if (!draw?.batch.getVisibleAt(draw.index)) return
+      draw.batch.setVisibleAt(draw.index, false)
+      changed.set(obj, draw)
+    })
+  }
+  return () => {
+    for (const [obj, draw] of changed) {
+      if (instances.get(obj) === draw) draw.batch.setVisibleAt(draw.index, true)
+    }
+  }
 }
 
 export function temporarilyShowShadowOnly(root: Object3D): () => void {

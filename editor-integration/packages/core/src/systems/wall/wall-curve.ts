@@ -137,6 +137,36 @@ export function getWallArcData(wall: WallCurveLike) {
   return { center, radius, startAngle, delta, direction }
 }
 
+export function wallArcParameter(
+  arc: NonNullable<ReturnType<typeof getWallArcData>>,
+  x: number,
+  z: number,
+) {
+  const angle = Math.atan2(z - arc.center.y, x - arc.center.x)
+  let directed = (angle - arc.startAngle) * arc.direction
+  while (directed < 0) directed += Math.PI * 2
+  return directed / Math.abs(arc.delta)
+}
+
+/** Closest location on the finite wall, including both end caps. */
+export function getWallCurveParameter(wall: WallCurveLike, x: number, z: number) {
+  const arc = getWallArcData(wall)
+  if (arc) {
+    const t = wallArcParameter(arc, x, z)
+    if (t <= 1) return t
+    return Math.hypot(x - wall.start[0], z - wall.start[1]) <=
+      Math.hypot(x - wall.end[0], z - wall.end[1])
+      ? 0
+      : 1
+  }
+  const dx = wall.end[0] - wall.start[0],
+    dz = wall.end[1] - wall.start[1]
+  const lengthSquared = dx * dx + dz * dz
+  return lengthSquared < 1e-9
+    ? 0
+    : clamp01(((x - wall.start[0]) * dx + (z - wall.start[1]) * dz) / lengthSquared)
+}
+
 export function getWallCurveFrameAt(wall: WallCurveLike, t: number): CurveFrame {
   const chord = getWallChordFrame(wall)
   if (!isCurvedWall(wall) || chord.length < CURVE_EPSILON) {

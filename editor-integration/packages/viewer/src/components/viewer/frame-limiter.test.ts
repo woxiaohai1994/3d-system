@@ -2,6 +2,15 @@ import { describe, expect, test } from 'bun:test'
 import { createFrameClock } from './frame-limiter'
 
 describe('createFrameClock', () => {
+  test('uncapped views advance once per distinct display frame without quantizing elapsed time', () => {
+    const clock = createFrameClock(4)
+    expect(clock.sample(100, 0)).toBeNull()
+    expect(clock.sample(116.6, 0)).toBeCloseTo(4.0166, 6)
+    expect(clock.sample(116.6, 0)).toBeNull()
+    expect(clock.sample(125, 0)).toBeCloseTo(4.025, 6)
+    expect(clock.sample(200, 0)).toBeCloseTo(4.1, 6)
+  })
+
   test('uses the first rAF sample only as a wall-time baseline', () => {
     const clock = createFrameClock(12)
 

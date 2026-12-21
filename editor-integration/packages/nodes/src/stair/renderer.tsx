@@ -17,6 +17,7 @@ import {
   resolveSlotDefaultMaterial,
   type StairBodyMaterials,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
@@ -80,14 +81,13 @@ export const StairRenderer = ({ node: rawNode }: { node: StairNode }) => {
   }, [node.id])
 
   const handlers = useNodeEvents(node, 'stair')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset)
   const sceneMaterials = useScene((s) => s.materials)
 
   const baseBodyMaterials = useMemo(
     () => getStairBodyMaterials(node, shading, textures, colorPreset),
-    [node, shading, textures, colorPreset],
+    [node, textures, colorPreset],
   )
 
   const bodyMaterials = useMemo<StairBodyMaterials>(
@@ -111,12 +111,12 @@ export const StairRenderer = ({ node: rawNode }: { node: StairNode }) => {
         textures,
       ),
     ],
-    [baseBodyMaterials, node, sceneMaterials, shading, textures],
+    [baseBodyMaterials, node, sceneMaterials, textures],
   )
 
   const baseRailingMaterial = useMemo(
     () => getStairRailingMaterial(node, shading, textures, colorPreset),
-    [node, shading, textures, colorPreset],
+    [node, textures, colorPreset],
   )
 
   const railingMaterial = useMemo(
@@ -130,7 +130,7 @@ export const StairRenderer = ({ node: rawNode }: { node: StairNode }) => {
         shading,
         textures,
       ),
-    [baseRailingMaterial, node, sceneMaterials, shading, textures],
+    [baseRailingMaterial, node, sceneMaterials, textures],
   )
 
   // 2 groups map 1:1 to the stair body's 2-material array (treads + body).

@@ -2,13 +2,12 @@
 
 import type { BlockNode } from '@pascal-app/core'
 import { EDITOR_LAYER } from '@pascal-app/editor'
-import { useViewer } from '@pascal-app/viewer'
+import { SCENE_MATERIAL_SHADING as shading, useViewer } from '@pascal-app/viewer'
 import { useEffect, useMemo } from 'react'
 import { Color, type Material, Mesh } from 'three'
 import { buildBlockGeometry } from './geometry'
 
 export default function BlockPreview({ node, valid = true }: { node: BlockNode; valid?: boolean }) {
-  const shading = useViewer((state) => state.shading)
   const textures = useViewer((state) => state.textures)
   const colorPreset = useViewer((state) => state.colorPreset)
   const sceneTheme = useViewer((state) => state.sceneTheme)
@@ -33,7 +32,7 @@ export default function BlockPreview({ node, valid = true }: { node: BlockNode; 
       child.material = Array.isArray(child.material) ? materials : materials[0]!
     })
     return { object: next, ownedMaterials }
-  }, [colorPreset, node, sceneTheme, shading, textures, valid])
+  }, [colorPreset, node, sceneTheme, textures, valid])
 
   useEffect(
     () => () => {

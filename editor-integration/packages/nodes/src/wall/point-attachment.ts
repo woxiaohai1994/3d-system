@@ -1,19 +1,20 @@
 import {
   getWallChordFrame,
   getWallCurveFrameAt,
-  getWallEffectiveHeightForNodes,
+  getWallCurveParameter,
+  wallAttachmentHeights,
   getWallThickness,
   type PointAttachmentProvider,
   type WallNode,
 } from '@pascal-app/core'
-import { nearestCurveParameter } from '../shared/curve-attachment'
 
 export const wallPointAttachment: PointAttachmentProvider<WallNode> = {
+  boundaryFields: ['start', 'end', 'thickness', 'height', 'curveOffset'],
   capture(node, [x, y, z], nodes) {
     const c = getWallChordFrame(node)
     const px = c.start.x + c.tangent.x * x + c.normal.x * z
     const pz = c.start.y + c.tangent.y * x + c.normal.y * z
-    const t = nearestCurveParameter((t) => getWallCurveFrameAt(node, t), px, pz)
+    const t = getWallCurveParameter(node, px, pz)
     const f = getWallCurveFrameAt(node, t)
     const dx = px - f.point.x,
       dz = pz - f.point.y
@@ -24,7 +25,7 @@ export const wallPointAttachment: PointAttachmentProvider<WallNode> = {
         side,
         along: dx * f.tangent.x + dz * f.tangent.y,
         thickness: getWallThickness(node),
-        h: y / Math.max(getWallEffectiveHeightForNodes(node, nodes), 1e-6),
+        h: y / Math.max(wallAttachmentHeights(node, nodes).height, 1e-6),
       },
       distance: Math.abs(side),
     }
@@ -39,7 +40,7 @@ export const wallPointAttachment: PointAttachmentProvider<WallNode> = {
     const dz = f.point.y + f.normal.y * side + f.tangent.y * Number(p.along) - c.start.y
     return [
       dx * c.tangent.x + dz * c.tangent.y,
-      Number(p.h) * getWallEffectiveHeightForNodes(node, nodes),
+      Number(p.h) * wallAttachmentHeights(node, nodes).height,
       dx * c.normal.x + dz * c.normal.y,
     ]
   },

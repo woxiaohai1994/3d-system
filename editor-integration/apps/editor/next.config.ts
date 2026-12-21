@@ -11,7 +11,26 @@ const dependencyAlias = (name: string) =>
     .join('/')}`
 const portableBuild = process.env.PASCAL_PORTABLE_BUILD === '1'
 
+const release = process.env.OAK_LOCAL_RELEASE
+if (release && !/^oak-[a-z0-9-]+$/.test(release)) throw new Error('Invalid release ID')
+
 const nextConfig: NextConfig = {
+  ...(release
+    ? {
+        distDir: `build/${release}`,
+        // Local GLBs are already compressed. Gzipping them on every request
+        // queues geometry behind texture files on the shared CPU pool.
+        compress: false,
+        async headers() {
+          return [
+            {
+              source: '/backlot/runtime/:path*',
+              headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+            },
+          ]
+        },
+      }
+    : {}),
   ...(process.env.PASCAL_BOUNDARY_BUILD === '1' ? { distDir: '.next-integration-audit' } : {}),
   ...(portableBuild ? { output: 'standalone' as const, outputFileTracingRoot: workspaceRoot } : {}),
   logging: {
@@ -19,6 +38,7 @@ const nextConfig: NextConfig = {
   },
   typescript: {
     ignoreBuildErrors: true,
+    ...(release ? { tsconfigPath: 'tsconfig.release.json' } : {}),
   },
   // MCP / package metadata returns `/editor/<id>` (hosted route). This open-source
   // app serves saved scenes at `/scene/<id>` — redirect so links and bookmarks work.

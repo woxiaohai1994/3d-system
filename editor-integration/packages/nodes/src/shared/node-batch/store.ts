@@ -1,4 +1,14 @@
-import { BatchedMesh, type BufferGeometry, type Material, type Object3D } from 'three'
+import { registerDrawInstance } from '@pascal-app/viewer'
+import { distantDetail, withinPixelBudget } from '@pascal-app/viewer/mesh-detail'
+import {
+  BatchedMesh,
+  type BufferGeometry,
+  type Camera,
+  type Material,
+  Matrix4,
+  type Object3D,
+  type Sphere,
+} from 'three'
 import {
   type BatchCandidate,
   type BatchEntry,
@@ -7,6 +17,7 @@ import {
   type NodeBatchStats,
   type NodeBatchStoreApi,
 } from './types'
+import { cacheViewRanges } from './view-ranges'
 
 function skipRaycast() {}
 
@@ -17,7 +28,10 @@ function positionVersion(geometry: BufferGeometry): number {
   return attribute?.version ?? attribute?.data?.version ?? -1
 }
 
+const world = new Matrix4()
+type Detail = { id: number; sphere: Sphere; error: number }
 type PackedGeometry = {
+  detail?: Detail
   id: number
   uuid: string
   version: number
@@ -26,7 +40,12 @@ type PackedGeometry = {
   reservedVertices: number
   reservedIndices: number
 }
-type InstanceRecord = { entry: BatchEntry; instanceId: number }
+type InstanceRecord = {
+  entry: BatchEntry
+  instanceId: number
+  packed: PackedGeometry
+  unregister: () => void
+}
 type BatchRecord = {
   levelId: string
   batched: BatchedMesh
@@ -47,7 +66,7 @@ function attributeSignature(geometry: BufferGeometry): string {
     .join(',')}|${geometry.index ? 'i' : 'n'}`
 }
 const batchKey = (entry: BatchEntry) =>
-  `${entry.levelId}|${entry.material.uuid}|${attributeSignature(entry.geometry)}|${entry.castShadow}|${entry.receiveShadow}`
+  `${entry.levelId}|${entry.material.uuid}|${attributeSignature(entry.geometry)}|${entry.castShadow}|${entry.receiveShadow}|${!!entry.hosted}`
 const geometryKey = (entry: BatchEntry) => entry.allocationKey ?? entry.geometry.uuid
 const vertexCount = (geometry: BufferGeometry) => geometry.attributes.position?.count ?? 0
 const indexCount = (geometry: BufferGeometry) => geometry.index?.count ?? vertexCount(geometry)
@@ -155,6 +174,9 @@ export class NodeBatchStore implements NodeBatchStoreApi {
         this.counters.joins++
         joined.push(entry)
       }
+      // Three caches the aggregate bounds, including when a later join moves
+      // an instance outside the original sphere. Recompute lazily on the next cull.
+      record.batched.boundingSphere = null
       record.emptySince = null
     }
     return joined
@@ -218,11 +240,35 @@ export class NodeBatchStore implements NodeBatchStoreApi {
         reservedVertices: size.vertices,
         reservedIndices: size.indices,
       }
+      // Only add a static, untextured variant when the existing reservation
+      // can hold both. Picking and edit mode always use the full source.
+      if (
+        record.geometryIds.size === 0 &&
+        !entry.allocationKey &&
+        !entry.hosted &&
+        !(entry.material as Material & { map?: unknown }).map &&
+        !entry.material.alphaTest &&
+        !entry.material.transparent &&
+        record.used.vertices + packed.vertices <= record.capacity.vertices
+      ) {
+        const low = distantDetail(entry.geometry)
+        if (low && record.used.indices + low.geometry.index!.count <= record.capacity.indices) {
+          const lowId = record.batched.addGeometry(low.geometry)
+          record.used.vertices += packed.vertices
+          record.used.indices += low.geometry.index!.count
+          packed.detail = { id: lowId, sphere: low.geometry.boundingSphere!, error: low.error }
+        }
+      }
       record.geometryIds.set(allocation, packed)
     }
     const instanceId = record.batched.addInstance(packed.id)
     record.batched.setMatrixAt(instanceId, entry.matrixInLevel)
-    record.instances.push({ entry, instanceId })
+    record.instances.push({
+      entry,
+      instanceId,
+      packed,
+      unregister: registerDrawInstance(entry.mesh, record.batched, instanceId),
+    })
     let keys = this.keysByNode.get(entry.nodeId)
     if (!keys) {
       keys = new Set()
@@ -235,6 +281,30 @@ export class NodeBatchStore implements NodeBatchStoreApi {
       this.instancesByNode.set(entry.nodeId, instances)
     }
     instances.push({ record, instanceId })
+  }
+
+  updateDetail(camera: Camera, height: number, full: boolean) {
+    for (const record of this.batches.values()) {
+      const batch = record.batched
+      for (const { entry, instanceId, packed } of record.instances) {
+        const detail = packed.detail
+        if (!detail) continue
+        const current = batch.getGeometryIdAt(instanceId)
+        world.multiplyMatrices(batch.matrixWorld, entry.matrixInLevel)
+        const low =
+          !full &&
+          withinPixelBudget(
+            detail.sphere,
+            world,
+            camera,
+            height,
+            detail.error,
+            current === detail.id,
+          )
+        const desired = low ? detail.id : packed.id
+        if (current !== desired) batch.setGeometryIdAt(instanceId, desired)
+      }
+    }
   }
 
   release(nodeId: string): boolean {
@@ -261,7 +331,12 @@ export class NodeBatchStore implements NodeBatchStoreApi {
   flushReleases(now = performance.now()): void {
     for (const [record, doomed] of this.pending) {
       for (const id of doomed) record.batched.deleteInstance(id)
-      record.instances = record.instances.filter(({ instanceId }) => !doomed.has(instanceId))
+      record.batched.boundingSphere = null
+      record.instances = record.instances.filter(({ instanceId, unregister }) => {
+        if (!doomed.has(instanceId)) return true
+        unregister()
+        return false
+      })
       if (record.instances.length === 0) record.emptySince = now
     }
     this.pending.clear()
@@ -357,10 +432,11 @@ export class NodeBatchStore implements NodeBatchStoreApi {
     batched.castShadow = shadows.castShadow
     batched.receiveShadow = shadows.receiveShadow
     batched.perObjectFrustumCulled = true
-    // Whole-container culling would use a bounding sphere computed at first
-    // cull — instances joining farther out later could vanish with the whole
-    // batch. Per-instance culling above already handles visibility.
-    batched.frustumCulled = false
+    // Transparent instances still need back-to-front order. Static opaque batches
+    // can reuse their order across camera and shadow passes.
+    batched.sortObjects = material.transparent || !material.depthWrite || !material.depthTest
+    cacheViewRanges(batched)
+    batched.frustumCulled = true
     batched.matrixAutoUpdate = false
     batched.matrix.identity()
     batched.raycast = skipRaycast
@@ -382,6 +458,7 @@ export class NodeBatchStore implements NodeBatchStoreApi {
 
   private disposeBatch(key: string, record: BatchRecord): void {
     this.pending.delete(record)
+    for (const instance of record.instances) instance.unregister()
     record.batched.removeFromParent()
     record.batched.dispose()
     this.batches.delete(key)

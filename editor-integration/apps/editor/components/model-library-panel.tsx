@@ -1,7 +1,7 @@
 'use client'
 
 import { type AnyNodeId, useScene } from '@pascal-app/core'
-import { useEditor } from '@pascal-app/editor'
+import { useCatalogDrag, useEditor } from '@pascal-app/editor'
 import { catalogDisplayName, catalogMatchesSearch } from '@pascal-app/editor/catalog-label'
 import { useI18n } from '@pascal-app/editor/i18n'
 import { ComponentThumbnail } from '@pascal-app/editor/thumbnails'
@@ -196,6 +196,8 @@ export function ModelLibraryPanel() {
     editor.setTool(record.baseAsset?.tool ?? 'item')
     editor.setMode('build')
   }
+  const drag = useCatalogDrag()
+  const canDrag = section === 'published' && !busy && !managing && !swapping
   const panel = (
     <section
       className="flex h-full min-h-0 w-full flex-col"
@@ -211,7 +213,10 @@ export function ModelLibraryPanel() {
               type="button"
               aria-label={wide ? '收起模型库' : '展开模型库'}
               title={wide ? '收起模型库' : '展开模型库'}
-              onClick={() => setExpanded(!wide)}
+              onClick={() => {
+                drag.dragged.current = false
+                setExpanded(!wide)
+              }}
               className="rounded-lg border border-border p-2 hover:bg-accent"
             >
               {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -404,10 +409,22 @@ export function ModelLibraryPanel() {
                     title={`${action}：${nameOf(record)}\n${categoryPathLabel(library.taxonomy.nodes, record.metadata.category)}\n${record.asset.dimensions?.map((n) => Number((n * 100).toFixed(1))).join(' × ')} 厘米`}
                     aria-label={`${action}：${nameOf(record)}`}
                     disabled={busy || section === 'deleted'}
-                    onClick={() =>
-                      section === 'published' && !managing ? place(record) : setDraft(record)
-                    }
-                    className="w-full text-left disabled:cursor-default"
+                    onDragStart={(event) => event.preventDefault()}
+                    onPointerDown={(event) => {
+                      if (canDrag)
+                        drag.start(
+                          event.nativeEvent,
+                          record.asset,
+                          record.baseAsset?.tool ?? 'item',
+                          () => place(record),
+                        )
+                    }}
+                    onClick={(event) => {
+                      if (canDrag && event.detail && drag.dragged.current) return
+                      if (section === 'published' && !managing) place(record)
+                      else setDraft(record)
+                    }}
+                    className={`w-full select-none text-left disabled:cursor-default ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
                   >
                     <div className="relative aspect-[4/3] p-2">
                       <ComponentThumbnail
@@ -537,7 +554,7 @@ export function ModelLibraryPanel() {
               aria-describedby={undefined}
               onCloseAutoFocus={(e) => {
                 e.preventDefault()
-                if (!draft) expandButton.current?.focus()
+                if (!draft && !drag.dragged.current) expandButton.current?.focus()
               }}
               onKeyDown={(e) => e.stopPropagation()}
               className="fixed left-1/2 top-1/2 z-[90] h-[90vh] w-[min(1100px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl"

@@ -1,4 +1,12 @@
-import type { DoorNode, WindowNode } from '@pascal-app/core'
+import {
+  type DoorNode,
+  getArchBoundaryY,
+  getClampedArchHeight,
+  getEffectiveOpeningShape,
+  getRoundedOpeningRadii,
+  type OpeningRadii,
+  type WindowNode,
+} from '@pascal-app/core'
 import * as THREE from 'three'
 
 export type OpeningCutoutNode = DoorNode | WindowNode
@@ -24,11 +32,30 @@ export function getOpeningCutoutProxyDepth(wallThickness: number): number {
   return Math.max(wallThickness, 0) + OPENING_CUTOUT_PROXY_PROUD_MARGIN
 }
 
-type CornerRadii = {
-  topLeft: number
-  topRight: number
-  bottomRight: number
-  bottomLeft: number
+export function createArchShape(
+  left: number,
+  right: number,
+  bottom: number,
+  top: number,
+  archHeight: number,
+) {
+  const centerX = (left + right) / 2
+  const halfWidth = (right - left) / 2
+  const clampedArchHeight = getClampedArchHeight(right - left, top - bottom, archHeight)
+  const springY = top - clampedArchHeight
+  const shape = new THREE.Shape()
+  const segments = 32
+
+  shape.moveTo(left, bottom)
+  shape.lineTo(right, bottom)
+  shape.lineTo(right, springY)
+  for (let index = 1; index <= segments; index += 1) {
+    const x = right + (left - right) * (index / segments)
+    shape.lineTo(x, getArchBoundaryY(x - centerX, halfWidth, springY, clampedArchHeight))
+  }
+  shape.lineTo(left, bottom)
+  shape.closePath()
+  return shape
 }
 
 /**
@@ -44,33 +71,13 @@ export function buildOpeningCutoutShape(
   const { left, right, bottom, top } = rect
   const width = Math.max(right - left, 1e-6)
   const height = Math.max(top - bottom, 1e-6)
+  if (getEffectiveOpeningShape(opening) === 'arch')
+    return createArchShape(left, right, bottom, top, opening.archHeight)
   const shape = new THREE.Shape()
 
-  if (opening.openingShape === 'arch') {
-    const halfWidth = width / 2
-    const centerX = (left + right) / 2
-    const archHeight = Math.min(Math.max(opening.archHeight ?? width / 2, 0.01), height)
-    const springY = top - archHeight
-    const segments = 32
-
-    shape.moveTo(left, bottom)
-    shape.lineTo(right, bottom)
-    shape.lineTo(right, springY)
-    for (let index = 1; index <= segments; index += 1) {
-      const x = right + (left - right) * (index / segments)
-      const normalizedX = Math.min(Math.abs((x - centerX) / halfWidth), 1)
-      const y = springY + archHeight * Math.sqrt(Math.max(1 - normalizedX * normalizedX, 0))
-      shape.lineTo(x, y)
-    }
-    shape.lineTo(left, bottom)
-    shape.closePath()
-    return shape
-  }
-
-  if (opening.openingShape === 'rounded') {
+  if (getEffectiveOpeningShape(opening) === 'rounded') {
     const radii = getRoundedOpeningRadii(opening, width, height)
-    applyRoundedOpeningShape(shape, left, right, bottom, top, radii)
-    return shape
+    return createRoundedShape(left, right, bottom, top, radii)
   }
 
   shape.moveTo(left, bottom)
@@ -89,7 +96,7 @@ export function buildOpeningCutoutGeometry(
 ): THREE.BufferGeometry {
   const shape = buildOpeningCutoutShape(opening, rect)
   const bevelSize =
-    opening.openingShape === 'rounded'
+    getEffectiveOpeningShape(opening) === 'rounded'
       ? Math.min(
           Math.max(opening.openingRevealRadius ?? 0.025, 0),
           Math.max(wallThickness * 0.45, 0.001),
@@ -116,7 +123,7 @@ export function buildOpeningCutoutGeometry(
  * may extend; shifting a rounded bottom would distort the profile.
  */
 export function hasFlatOpeningCutoutBottom(opening: OpeningCutoutNode): boolean {
-  if (opening.openingShape !== 'rounded' || opening.type !== 'window') return true
+  if (getEffectiveOpeningShape(opening) !== 'rounded' || opening.type !== 'window') return true
 
   if (opening.openingRadiusMode === 'individual') {
     const [, , bottomRight = 0, bottomLeft = 0] = opening.openingCornerRadii ?? [
@@ -136,81 +143,14 @@ export function getOpeningCutoutBottomPadding(opening: OpeningCutoutNode, bottom
   return bottom < 0.005 && hasFlatOpeningCutoutBottom(opening) ? OPENING_CUTOUT_BOTTOM_PADDING : 0
 }
 
-function getRoundedOpeningRadii(
-  opening: OpeningCutoutNode,
-  width: number,
-  height: number,
-): CornerRadii {
-  if (opening.type !== 'window') {
-    if (opening.openingRadiusMode === 'individual') {
-      const [topLeft = 0, topRight = 0] = opening.openingTopRadii ?? [0.15, 0.15]
-
-      return normalizeCornerRadii(
-        {
-          topLeft: Math.max(topLeft, 0),
-          topRight: Math.max(topRight, 0),
-          bottomRight: 0,
-          bottomLeft: 0,
-        },
-        width,
-        height,
-      )
-    }
-
-    const maxRadius = Math.min(width / 2, height)
-    const radius = Math.min(Math.max(opening.cornerRadius ?? 0.15, 0), maxRadius)
-    return { topLeft: radius, topRight: radius, bottomRight: 0, bottomLeft: 0 }
-  }
-
-  if (opening.openingRadiusMode === 'individual') {
-    const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] =
-      opening.openingCornerRadii ?? [0.15, 0.15, 0.15, 0.15]
-
-    return normalizeCornerRadii(
-      {
-        topLeft: Math.max(topLeft, 0),
-        topRight: Math.max(topRight, 0),
-        bottomRight: Math.max(bottomRight, 0),
-        bottomLeft: Math.max(bottomLeft, 0),
-      },
-      width,
-      height,
-    )
-  }
-
-  const maxRadius = Math.min(width / 2, height / 2)
-  const radius = Math.min(Math.max(opening.cornerRadius ?? 0.15, 0), maxRadius)
-  return { topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius }
-}
-
-function normalizeCornerRadii(radii: CornerRadii, width: number, height: number): CornerRadii {
-  const next = { ...radii }
-  const maxScale = Math.min(
-    1,
-    width / Math.max(next.topLeft + next.topRight, 1e-6),
-    width / Math.max(next.bottomLeft + next.bottomRight, 1e-6),
-    height / Math.max(next.topLeft + next.bottomLeft, 1e-6),
-    height / Math.max(next.topRight + next.bottomRight, 1e-6),
-  )
-
-  if (maxScale < 1) {
-    next.topLeft *= maxScale
-    next.topRight *= maxScale
-    next.bottomRight *= maxScale
-    next.bottomLeft *= maxScale
-  }
-
-  return next
-}
-
-function applyRoundedOpeningShape(
-  shape: THREE.Shape,
+export function createRoundedShape(
   left: number,
   right: number,
   bottom: number,
   top: number,
-  radii: CornerRadii,
+  radii: OpeningRadii,
 ) {
+  const shape = new THREE.Shape()
   const { topLeft, topRight, bottomRight, bottomLeft } = radii
 
   shape.moveTo(left + bottomLeft, bottom)
@@ -243,4 +183,5 @@ function applyRoundedOpeningShape(
   }
 
   shape.closePath()
+  return shape
 }

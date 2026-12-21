@@ -10,6 +10,7 @@ import {
 } from '@pascal-app/core'
 import {
   hideFromScene,
+  isModelLightSurface,
   isNodeHiddenByWallCutaway,
   SCENE_LAYER,
   showInScene,
@@ -55,6 +56,7 @@ function collectMeshes(object: Object3D, out: Mesh[], hostedRoots: ReadonlySet<O
     mesh.isMesh &&
     mesh.name !== 'cutout' &&
     mesh.name !== 'ceiling-grid' &&
+    !isModelLightSurface(mesh) &&
     mesh.layers.isEnabled(SCENE_LAYER)
   ) {
     out.push(mesh)
@@ -65,13 +67,31 @@ function collectMeshes(object: Object3D, out: Mesh[], hostedRoots: ReadonlySet<O
 /**
  * The level this node's batches live under, or null when the node is not in
  * batchable scope. Items, columns, ceilings and slabs qualify directly under a level;
- * doors and windows through a wall that is itself parented to a level. Other
+ * static items through a level item, and doors and windows through a level wall. Other
  * hosting shapes (roof faces, blocks, wall-hosted items) move when their host
  * changes without any signal the batch would see — they draw themselves.
  */
 function resolveLevelId(node: AnyNode, nodes: Record<string, AnyNode | undefined>): string | null {
   const parent = node.parentId ? nodes[node.parentId] : undefined
   if (!parent) return null
+  if (node.type === 'item' && parent.type === 'item') {
+    const level = parent.parentId ? nodes[parent.parentId] : undefined
+    const host = sceneRegistry.nodes.get(parent.id)
+    if (
+      level?.type !== 'level' ||
+      parent.visible === false ||
+      !host?.visible ||
+      !host.userData.itemModelSettled ||
+      host.userData.itemHasAnimations ||
+      isExcluded(parent) ||
+      !parent.children?.includes(node.id) ||
+      useLiveTransforms.getState().get(parent.id) ||
+      useLiveNodeOverrides.getState().get(parent.id) ||
+      isSlotPaintPreviewActive(parent.id)
+    )
+      return null
+    return level.id
+  }
   if (
     node.type === 'item' ||
     node.type === 'column' ||
@@ -165,6 +185,7 @@ export function collectBatchCandidate(nodeId: string): BatchCandidate | null {
   levelRoot.updateWorldMatrix(true, false)
   rootInverse.copy(levelRoot.matrixWorld).invert()
 
+  const hosted = node.type === 'item' && node.parentId !== levelId
   const entries: BatchEntry[] = []
   for (const [meshIndex, mesh] of meshes.entries()) {
     const material = mesh.material as Material | Material[]
@@ -178,6 +199,16 @@ export function collectBatchCandidate(nodeId: string): BatchCandidate | null {
     if (!mesh.geometry?.getAttribute('position')) continue
 
     mesh.updateWorldMatrix(true, false)
+    const matrixInLevel = new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld)
+    if (
+      hosted &&
+      (matrixInLevel.determinant() <= 0 ||
+        mesh.morphTargetInfluences ||
+        'isSkinnedMesh' in mesh ||
+        'isInstancedMesh' in mesh ||
+        'isBatchedMesh' in mesh)
+    )
+      continue
     entries.push({
       nodeId,
       levelId,
@@ -188,7 +219,8 @@ export function collectBatchCandidate(nodeId: string): BatchCandidate | null {
       material,
       castShadow: mesh.castShadow,
       receiveShadow: mesh.receiveShadow,
-      matrixInLevel: new Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld),
+      matrixInLevel,
+      hosted,
     })
   }
   if (entries.length === 0) return null
@@ -229,7 +261,7 @@ export function revealBatchedNode(nodeId: string): void {
 }
 
 /**
- * Nodes the viewer is lighting up — plus hosted openings whose host wall is
+ * Nodes the viewer is lighting up — plus hosted items and openings whose parent is
  * lit or mid-gesture: a dragged wall carries its doors with it through live
  * overrides, and a batched copy would stay behind until commit.
  */
@@ -244,18 +276,24 @@ export function collectTintedNodes(nodeIds: ReadonlySet<string>): Set<string> {
 
   const nodes = useScene.getState().nodes
   const overrides = useLiveNodeOverrides.getState()
-  const wallLit = new Set<string>()
-  for (const id of viewer.selection.selectedIds) wallLit.add(id)
-  for (const id of viewer.previewSelectedIds) wallLit.add(id)
-  for (const id of viewer.externalSelectedIds) wallLit.add(id)
-  if (hovered) wallLit.add(hovered)
+  const litHosts = new Set<string>()
+  for (const id of viewer.selection.selectedIds) litHosts.add(id)
+  for (const id of viewer.previewSelectedIds) litHosts.add(id)
+  for (const id of viewer.externalSelectedIds) litHosts.add(id)
+  if (hovered) litHosts.add(hovered)
   for (const id of nodeIds) {
     if (tinted.has(id)) continue
     const node = nodes[id as AnyNodeId]
-    if (!node || (node.type !== 'door' && node.type !== 'window')) continue
-    const wallId = node.parentId as string | null
-    if (!wallId) continue
-    if (wallLit.has(wallId) || overrides.get(wallId as AnyNodeId)) tinted.add(id)
+    if (!node || (node.type !== 'door' && node.type !== 'window' && node.type !== 'item')) continue
+    const hostId = node.parentId
+    if (!hostId || (node.type === 'item' && nodes[hostId as AnyNodeId]?.type !== 'item')) continue
+    if (
+      litHosts.has(hostId) ||
+      overrides.get(hostId) ||
+      useLiveTransforms.getState().get(hostId) ||
+      isSlotPaintPreviewActive(hostId)
+    )
+      tinted.add(id)
   }
   return tinted
 }

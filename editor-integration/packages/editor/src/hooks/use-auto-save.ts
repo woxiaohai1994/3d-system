@@ -1,6 +1,6 @@
 'use client'
 
-import { useScene } from '@pascal-app/core'
+import { activeSceneCommitNodeIds, isOwnedAttachmentRemoval, useScene } from '@pascal-app/core'
 import { type MutableRefObject, useCallback, useEffect, useRef } from 'react'
 import { type SceneGraph, saveSceneToLocalStorage } from '../lib/scene'
 import { subscribeSceneReset } from '../lib/scene-reset'
@@ -155,6 +155,27 @@ export function useAutoSave({
     const storedNodeCount = createStoredNodeCountTracker(
       Object.keys(useScene.getState().nodes).length,
     )
+    // One Undo can remove an entire placement batch. Allow only an exact
+    // return to a known nonempty small document, never a transient blank.
+    const smallSnapshot = (nodes: SceneGraph['nodes']) => {
+      const count = Object.keys(nodes).length
+      return count > 0 && count <= STRUCTURAL_NODE_COUNT ? JSON.stringify(nodes) : undefined
+    }
+    let savedSmallScene = smallSnapshot(useScene.getState().nodes)
+    let ownerDeletions = new WeakSet<SceneGraph['nodes']>()
+    let restoredByUndo: SceneGraph['nodes'] | undefined
+    const unsubscribeHistory = useScene.temporal.subscribe((state, previous) => {
+      if (state.futureStates.length > previous.futureStates.length) {
+        restoredByUndo = useScene.getState().nodes
+      } else if (state.futureStates !== previous.futureStates) {
+        restoredByUndo = undefined
+      }
+    })
+    const needsWipeGuard = (nodes: SceneGraph['nodes']) =>
+      guardAgainstSceneWipeRef.current &&
+      !ownerDeletions.has(nodes) &&
+      !(restoredByUndo === nodes && savedSmallScene && savedSmallScene === smallSnapshot(nodes))
+
     // Collections + scene materials are document-level state that persists with
     // the graph but lives outside `nodes`. Track them by reference (zustand
     // hands out a new object on every mutation) so a material edit or a
@@ -181,7 +202,7 @@ export function useAutoSave({
 
       const currentNodeCount = Object.keys(nodes).length
       const previousNodeCount = storedNodeCount.count
-      if (!storedNodeCount.allowWrite(currentNodeCount, guardAgainstSceneWipeRef.current)) {
+      if (!storedNodeCount.allowWrite(currentNodeCount, needsWipeGuard(nodes))) {
         console.warn(
           `[autosave] Blocked: scene dropped from ${previousNodeCount} to ${currentNodeCount} nodes. Likely accidental deletion.`,
         )
@@ -199,6 +220,7 @@ export function useAutoSave({
         } else {
           saveSceneToLocalStorage(sceneGraph)
         }
+        savedSmallScene = smallSnapshot(nodes) ?? savedSmallScene
         hasDirtyChangesRef.current = false
         setSaveStatus('saved')
       } catch {
@@ -221,6 +243,7 @@ export function useAutoSave({
 
     const unsubscribeReset = subscribeSceneReset(() => {
       if (isLoadingSceneRef.current || isVersionPreviewModeRef.current) return
+      savedSmallScene = smallSnapshot(useScene.getState().nodes)
       storedNodeCount.trackLoadedGraph(Object.keys(useScene.getState().nodes).length)
       hasDirtyChangesRef.current = true
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
@@ -229,9 +252,11 @@ export function useAutoSave({
       else void executeSave()
     })
 
-    const unsubscribe = useScene.subscribe((state) => {
+    const unsubscribe = useScene.subscribe((state, previous) => {
       if (isLoadingSceneRef.current) {
+        ownerDeletions = new WeakSet()
         lastNodesSnapshot = JSON.stringify(state.nodes)
+        savedSmallScene = smallSnapshot(state.nodes)
         storedNodeCount.trackLoadedGraph(Object.keys(state.nodes).length)
         lastCollectionsRef = state.collections
         lastMaterialsRef = state.materials
@@ -256,6 +281,16 @@ export function useAutoSave({
         state.installedPlugins !== lastInstalledPluginsRef
       if (!changed) return
 
+      // A single Delete can also remove attached fixtures. Only exempt a
+      // verified commit and its exact redo, never a graph replacement.
+      if (
+        state.nodes !== previous.nodes &&
+        isSuspiciousNodeDrop(storedNodeCount.count, Object.keys(state.nodes).length) &&
+        Object.keys(previous.nodes).length === storedNodeCount.count &&
+        isOwnedAttachmentRemoval(previous.nodes, state.nodes, activeSceneCommitNodeIds())
+      ) {
+        if (smallSnapshot(state.nodes)) ownerDeletions.add(state.nodes)
+      }
       lastNodesSnapshot = currentNodesSnapshot
       lastCollectionsRef = state.collections
       lastMaterialsRef = state.materials
@@ -291,7 +326,7 @@ export function useAutoSave({
         hasDirtyChanges: hasDirtyChangesRef.current,
         storedNodeCount: previousNodeCount,
         currentNodeCount,
-        guardAgainstSceneWipe: guardAgainstSceneWipeRef.current,
+        guardAgainstSceneWipe: needsWipeGuard(nodes),
       })
       if (decision === 'skip-clean') return
       if (decision === 'skip-loading') {
@@ -308,7 +343,7 @@ export function useAutoSave({
         return
       }
       // 'flush' — adopt the write as the new stored baseline.
-      storedNodeCount.allowWrite(currentNodeCount, guardAgainstSceneWipeRef.current)
+      storedNodeCount.allowWrite(currentNodeCount, needsWipeGuard(nodes))
 
       hasDirtyChangesRef.current = false
       const sceneGraph = {
@@ -340,6 +375,7 @@ export function useAutoSave({
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
       flushOnExit()
       unsubscribe()
+      unsubscribeHistory()
       unsubscribeReset()
     }
   }, [setSaveStatus])

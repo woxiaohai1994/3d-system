@@ -47,6 +47,8 @@ import {
   withCameraPoseDistance,
 } from '../../lib/camera-pose'
 import { EDITOR_LAYER } from '../../lib/constants'
+import { navigationSpaces, RoomNavigation } from '../../lib/room-navigation'
+import { isPickingVisibleLevelTarget } from '../../lib/selection-routing'
 import { editorOwnsOneFingerDrag } from '../../lib/touch-gesture-priority'
 import { publishCameraPose } from '../../store/camera-pose-store'
 import useEditor from '../../store/use-editor'
@@ -56,6 +58,9 @@ import {
   useMovingNode,
 } from '../../store/use-interaction-scope'
 import { createCameraDraggingLifecycle } from './camera-dragging-lifecycle'
+import { cameraView, resumeOrbit, type WalkthroughPose } from './first-person/entry-view'
+
+import { useWalker } from './first-person/walker-state'
 
 const currentTarget = new Vector3()
 const tempBox = new Box3()
@@ -67,48 +72,10 @@ const tempTarget = new Vector3()
 const transitionFreezePosition = new Vector3()
 const transitionFreezeTarget = new Vector3()
 const keyboardPanSpherical = new Spherical()
-type CameraMode = ReturnType<typeof useViewer.getState>['cameraMode']
-type CameraPoseSnapshot = {
-  mode: CameraMode
-  position: [number, number, number]
-  target: [number, number, number]
-}
 type CameraViewWidthUpdate =
   | { type: 'distance'; distance: number; viewWidth: number }
   | { type: 'zoom'; viewWidth: number; zoom: number }
   | { type: 'none'; viewWidth: number }
-
-function writeVectorTuple(tuple: [number, number, number], vector: Vector3) {
-  tuple[0] = vector.x
-  tuple[1] = vector.y
-  tuple[2] = vector.z
-}
-
-function saveCameraPose(
-  control: CameraControlsImpl,
-  mode: CameraMode,
-  pose: CameraPoseSnapshot,
-  position: Vector3,
-  target: Vector3,
-) {
-  control.getPosition(position)
-  control.getTarget(target)
-  pose.mode = mode
-  writeVectorTuple(pose.position, position)
-  writeVectorTuple(pose.target, target)
-}
-
-function restoreCameraPose(control: CameraControlsImpl, pose: CameraPoseSnapshot) {
-  control.setLookAt(
-    pose.position[0],
-    pose.position[1],
-    pose.position[2],
-    pose.target[0],
-    pose.target[1],
-    pose.target[2],
-    false,
-  )
-}
 
 function freezeCameraControlTransition(control: CameraControlsImpl) {
   // `stop()` snaps to the transition endpoint, so replace it with the current pose instead.
@@ -248,68 +215,6 @@ function applyCameraViewWidth(
   }
 }
 
-function useFirstPersonCameraPoseRestore(
-  controls: { current: CameraControlsImpl | null },
-  isFirstPersonMode: boolean,
-  cameraMode: CameraMode,
-) {
-  const restorePose = useRef<CameraPoseSnapshot>({
-    mode: cameraMode,
-    position: [0, 0, 0],
-    target: [0, 0, 0],
-  })
-  const hasRestorePose = useRef(false)
-  const isRestoring = useRef(false)
-  const wasFirstPersonMode = useRef(isFirstPersonMode)
-  const snapshotPosition = useRef(new Vector3())
-  const snapshotTarget = useRef(new Vector3())
-
-  useFrame(() => {
-    if (isFirstPersonMode || isRestoring.current) return
-    const control = controls.current
-    if (!control) return
-
-    saveCameraPose(
-      control,
-      cameraMode,
-      restorePose.current,
-      snapshotPosition.current,
-      snapshotTarget.current,
-    )
-    hasRestorePose.current = true
-  })
-
-  useEffect(() => {
-    const wasFirstPerson = wasFirstPersonMode.current
-    wasFirstPersonMode.current = isFirstPersonMode
-
-    if (isFirstPersonMode) {
-      return
-    }
-
-    if (!wasFirstPerson || !hasRestorePose.current) return
-
-    const pose = restorePose.current
-    isRestoring.current = true
-    useViewer.getState().setCameraMode(pose.mode)
-
-    const restoreFrame = requestAnimationFrame(() => {
-      const currentControls = controls.current
-      if (currentControls) {
-        restoreCameraPose(currentControls, pose)
-      }
-      isRestoring.current = false
-    })
-
-    return () => {
-      cancelAnimationFrame(restoreFrame)
-      isRestoring.current = false
-    }
-  }, [controls, isFirstPersonMode])
-
-  return useCallback(() => isRestoring.current, [])
-}
-
 export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) => {
   const controls = useRef<CameraControlsImpl | null>(null)
   const [orbitPivot, setOrbitPivot] = useState<Vector3 | null>(null)
@@ -333,17 +238,38 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
   const levelMode = useViewer((s) => s.levelMode)
   const renderPaused = useViewer((state) => state.renderPaused)
   const cameraMode = useViewer((state) => state.cameraMode)
-  const isRestoringFirstPersonPose = useFirstPersonCameraPoseRestore(
-    controls,
-    isFirstPersonMode,
-    cameraMode,
-  )
   const currentLevelId = selection.levelId
+  const previousLevelId = useRef(currentLevelId)
   const firstLoad = useRef(true)
   const maxPolarAngle = cameraNavigationLimits().maxPolarAngle
 
   const camera = useThree((state) => state.camera)
   const activeControls = useThree((state) => state.controls)
+  const orbitDistance = useRef(3)
+  const exitPose = useRef<WalkthroughPose | null>(null)
+  // The new CameraControls constructor immediately points the camera at the origin.
+  // Capture the last displayed pose before React mounts it.
+  useLayoutEffect(
+    () =>
+      useEditor.subscribe((state, previous) => {
+        if (state.isFirstPersonMode === previous.isFirstPersonMode) return
+        if (state.isFirstPersonMode) {
+          if (controls.current) {
+            orbitDistance.current = controls.current.distance
+            useWalker.setState({ orbitTarget: controls.current.getTarget(new Vector3(), false) })
+          }
+        } else {
+          useWalker.setState({ orbitTarget: undefined })
+          exitPose.current = cameraView(camera)
+        }
+      }),
+    [camera],
+  )
+  useLayoutEffect(() => {
+    if (!isFirstPersonMode && controls.current && exitPose.current) {
+      resumeOrbit(controls.current, exitPose.current, orbitDistance.current)
+    }
+  }, [isFirstPersonMode])
   const gl = useThree((state) => state.gl)
   const raycaster = useThree((state) => state.raycaster)
   const viewportSize = useThree((state) => state.size)
@@ -396,10 +322,17 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
       return
     }
 
-    const plan = pendingAppliedPose.current
     const control = controls.current
-
     const active = activePoseInterpolation.current
+    // Split/fullscreen transitions can resize the canvas one frame after a
+    // pose request. Preserve its world width as the viewport aspect changes.
+    const plan =
+      pendingAppliedPose.current ??
+      (active?.camera === camera &&
+      active.control === control &&
+      active.plan.pose.viewWidth !== undefined
+        ? active.plan
+        : null)
     if (active && (active.camera !== camera || active.control !== control)) {
       try {
         freezeActivePoseInterpolation()
@@ -495,7 +428,17 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
   }, [])
 
   useEffect(() => {
-    if (isPreviewMode || isFirstPersonMode || isRestoringFirstPersonPose()) return
+    if (isPreviewMode || isFirstPersonMode || exitPose.current) return
+    const levelChanged = previousLevelId.current !== currentLevelId
+    previousLevelId.current = currentLevelId
+    // A panel pick updates the editing level under the cursor. Leave the framing
+    // intact. Explicit floor switches clear the selection and still pan as usual.
+    if (
+      levelChanged &&
+      useViewer.getState().selection.selectedIds.length === 1 &&
+      isPickingVisibleLevelTarget()
+    )
+      return
     // Analytic destination, not `sceneRegistry` mesh position: a level created
     // this frame still sits at y=0 (LevelSystem lerps it later), and a mode
     // switch leaves every level mid-lerp — the camera must pan to where the
@@ -513,7 +456,7 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
     // generator's synchronous stacked→restore levelMode round-trip.
     if (Math.abs(currentTarget.y - targetY) < 1e-3) return
     controls.current.moveTo(currentTarget.x, targetY, currentTarget.z, true)
-  }, [currentLevelId, levelMode, isPreviewMode, isFirstPersonMode, isRestoringFirstPersonPose])
+  }, [currentLevelId, levelMode, isPreviewMode, isFirstPersonMode])
 
   useEffect(() => {
     if (isFirstPersonMode || !controls.current) return
@@ -521,7 +464,7 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
     controls.current.maxPolarAngle = maxPolarAngle
     controls.current.minPolarAngle = 0
 
-    if (controls.current.polarAngle > maxPolarAngle) {
+    if (!exitPose.current && controls.current.polarAngle > maxPolarAngle) {
       controls.current.rotateTo(controls.current.azimuthAngle, maxPolarAngle, true)
     }
   }, [isFirstPersonMode, maxPolarAngle])
@@ -684,6 +627,44 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
       tool || movingNode || endpointReshape || activeHandleDrag || isBoxSelectActive,
     ),
   })
+  const allowRoomNavigation = useEditor(
+    (s) =>
+      !s.isCaptureMode && s.workspaceMode !== 'studio' && (s.mode === 'pan' || s.mode === 'select'),
+  )
+  useEffect(() => {
+    const control = controls.current
+    if (
+      !(control instanceof EditorCameraControls) ||
+      control !== activeControls ||
+      cameraMode !== 'perspective' ||
+      paused ||
+      renderPaused ||
+      isFirstPersonMode ||
+      isPreviewMode ||
+      isInteracting ||
+      !allowRoomNavigation
+    )
+      return
+    const rooms = new RoomNavigation(
+      navigationSpaces(() => useEditor.getState().spaces),
+      gl.domElement,
+    )
+    control.rooms = rooms
+    return () => {
+      rooms.reset(control)
+      control.rooms = undefined
+    }
+  }, [
+    activeControls,
+    cameraMode,
+    gl,
+    paused,
+    renderPaused,
+    isFirstPersonMode,
+    isPreviewMode,
+    isInteracting,
+    allowRoomNavigation,
+  ])
   const touches = useMemo(
     () =>
       cameraNavigationBindings({
@@ -739,7 +720,7 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
     : null
 
   useEffect(() => {
-    if (!(isPreviewMode && controls.current) || isFirstPersonMode) return
+    if (!(isPreviewMode && controls.current) || isFirstPersonMode || exitPose.current) return
 
     const nodes = useScene.getState().nodes
     let node = previewTargetNodeId ? nodes[previewTargetNodeId] : null
@@ -800,6 +781,10 @@ export const CustomCameraControls = ({ paused = false }: { paused?: boolean }) =
       true,
     )
   }, [isPreviewMode, isFirstPersonMode, previewTargetNodeId])
+
+  useEffect(() => {
+    if (!isFirstPersonMode) exitPose.current = null
+  }, [isFirstPersonMode])
 
   // Preset capture auto-framing — when `setCaptureMode({ mode: 'preset',
   // isolated })` fires, fly the camera to a pose that fits the union

@@ -10,10 +10,11 @@ function axisVector(node: StringLightNode, axis: number) {
 }
 
 export function lightMoveCenter(node: StringLightNode): Vec3 {
-  if (node.mode === 'scatter') {
+  if (node.mode === 'scatter' || node.mode === 'wrap') {
+    const height = node.mode === 'wrap' ? node.height : node.region[1]
     const origin = node.scatterFrame?.[0] ?? [0, 0, 0]
     const up = node.scatterFrame?.[2] ?? [0, 1, 0]
-    return origin.map((v, i) => v + ((up[i]! - v) * node.region[1]) / 2) as Vec3
+    return origin.map((v, i) => v + ((up[i]! - v) * height) / 2) as Vec3
   }
   const points = node.points
   if (!points.length) return [0, 0, 0]
@@ -40,6 +41,7 @@ export const lightMoveHandles: HandleDescriptor<StringLightNode>[] = (['x', 'y',
     anchor: 'min',
     cursor: 'move',
     measureLabel: `整串移动 ${axis.toUpperCase()}`,
+    visible: (node) => !node.foliage,
     currentValue: (node) => lightAxisPosition(node, index),
     apply: (node, value) => moveLightAlongAxis(node, index, value),
     placement: {

@@ -15,6 +15,7 @@ import {
   createSurfaceRoleMaterial,
   resolveMaterialRef,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -67,7 +68,6 @@ const GutterRenderer = ({ node: storeNode }: { node: GutterNode }) => {
   const ref = useRef<THREE.Group>(null!)
   useRegistry(storeNode.id, 'gutter', ref)
   const handlers = useNodeEvents(storeNode, 'gutter')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -249,7 +249,6 @@ const GutterRenderer = ({ node: storeNode }: { node: GutterNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.slots?.gutter,
     node.material,
     node.materialPreset,

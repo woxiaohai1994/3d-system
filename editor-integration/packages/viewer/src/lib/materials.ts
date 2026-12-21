@@ -25,6 +25,9 @@ import { getSceneTheme } from './scene-themes'
 import { stampPascalTextureRef } from './texture-reference'
 
 export type RenderShading = 'solid' | 'rendered'
+
+// Keep the physical surface resident. Solid mode changes its response at draw time.
+export const SCENE_MATERIAL_SHADING: RenderShading = 'rendered'
 export type ColorPreset = 'clay' | 'white' | 'mono' | 'blueprint'
 
 export const CLAY_PALETTE: Record<SurfaceRole, string> = {

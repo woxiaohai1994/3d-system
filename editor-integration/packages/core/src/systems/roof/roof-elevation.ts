@@ -25,6 +25,34 @@ export function resolveRoofWallTopElevation(
   )
 }
 
+export function getRoofSupportWalls(levelId: string, nodes: Readonly<Record<string, AnyNode>>) {
+  const belowId = findLevelBelowId(levelId, getLevelElevations(nodes))
+  return [levelId, belowId]
+    .flatMap((id) => {
+      const level = id ? nodes[id] : undefined
+      return level?.type === 'level' ? level.children : []
+    })
+    .map((id) => nodes[id])
+    .filter((node): node is WallNode => node?.type === 'wall')
+}
+
+// A valid support can be at zero (or below it) in the roof's level frame.
+export function resolveRoofFootprintTop(
+  levelId: LevelNode['id'],
+  nodes: Readonly<Record<string, AnyNode>>,
+  footprints: [number, number][][],
+  walls = getRoofSupportWalls(levelId, nodes),
+): number | undefined {
+  const elevations = getLevelElevations(nodes)
+  let highest: number | undefined
+  for (const wall of walls) {
+    if (!footprints.some((polygon) => wallOverlapsSlabFootprint(wall, polygon))) continue
+    const top = resolveRoofWallTopElevation(levelId, wall, nodes, elevations)
+    highest = highest === undefined ? top : Math.max(highest, top)
+  }
+  return highest
+}
+
 export function resolveRoofElevation(
   roof: RoofNode,
   nodes: Readonly<Record<string, AnyNode>>,
@@ -36,10 +64,6 @@ export function resolveRoofElevation(
   // A roof usually sits on the storey above its walls, but the top floor (or a
   // roof armed from the walls' own level) keeps roof and walls on one level.
   const belowId = findLevelBelowId(levelId, elevations)
-  const candidateWallIds = [levelId, belowId]
-    .map((id) => (id ? nodes[id] : undefined))
-    .filter((node): node is LevelNode => node?.type === 'level')
-    .flatMap((level) => level.children)
 
   const conicalSegments = roof.children
     .map((id) => nodes[id])
@@ -75,38 +99,35 @@ export function resolveRoofElevation(
         toLevel(segment.position[0] + x * c + z * s, segment.position[2] - x * s + z * c),
       )
     })
+  if (footprints.length && !conicalSegments.length) {
+    return (
+      resolveRoofFootprintTop(levelId as LevelNode['id'], nodes, footprints) ?? roof.position[1]
+    )
+  }
   const wallIds = conicalSegments.length
-    ? candidateWallIds.filter((id) => {
-        const wall = nodes[id]
-        if (wall?.type !== 'wall') return false
-        const arc = getWallArcData(wall)
-        if (!arc) return false
-        return conicalSegments.some((segment) => {
-          const [centerX, centerZ] = toLevel(segment.position[0], segment.position[2])
-          return (
-            Math.hypot(arc.center.x - centerX, arc.center.y - centerZ) <= 1e-4 &&
-            Math.abs(arc.radius - segment.width / 2) <= 1e-4
-          )
+    ? getRoofSupportWalls(levelId, nodes)
+        .filter((wall) => {
+          const arc = getWallArcData(wall)
+          if (!arc) return false
+          return conicalSegments.some((segment) => {
+            const [centerX, centerZ] = toLevel(segment.position[0], segment.position[2])
+            return (
+              Math.hypot(arc.center.x - centerX, arc.center.y - centerZ) <= 1e-4 &&
+              Math.abs(arc.radius - segment.width / 2) <= 1e-4
+            )
+          })
         })
-      })
-    : footprints.length
-      ? candidateWallIds.filter((id) => {
-          const wall = nodes[id]
-          return (
-            wall?.type === 'wall' &&
-            footprints.some((polygon) => wallOverlapsSlabFootprint(wall, polygon))
-          )
-        })
-      : ([levelId, belowId]
-          .map((id) =>
-            id
-              ? resolveRoomRoofFootprintOnLevel(id as LevelNode['id'], nodes, [
-                  roof.position[0],
-                  roof.position[2],
-                ])
-              : null,
-          )
-          .find((target) => target !== null)?.wallIds ?? [])
+        .map((wall) => wall.id)
+    : ([levelId, belowId]
+        .map((id) =>
+          id
+            ? resolveRoomRoofFootprintOnLevel(id as LevelNode['id'], nodes, [
+                roof.position[0],
+                roof.position[2],
+              ])
+            : null,
+        )
+        .find((target) => target !== null)?.wallIds ?? [])
 
   let highest: number | undefined
   for (const id of wallIds) {

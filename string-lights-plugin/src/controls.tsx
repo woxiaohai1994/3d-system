@@ -3,20 +3,16 @@
 import { PanelSection, SegmentedControl, SliderControl, ToggleControl } from '@pascal-app/editor'
 import { useI18n } from '@pascal-app/editor/i18n'
 import { useMemo } from 'react'
-import { arrangement, arrangementPatch, bulbHead, naturalnessPatch } from './appearance'
-import { ArrangementPicker } from './arrangement-picker'
-import { useLightAssets } from './assets'
-import { makeLayout } from './layout'
-import { BulbModelPicker } from './model-picker'
-import { ColorPresetPicker, EffectPresetPicker } from './preset-picker'
-import { effectPresets } from './presets'
+
+import { retryLampModel, useLightAssets } from './assets'
+import { LightSlider } from './light-slider'
 import { bulbReach, reachScale } from './photometry'
+import { ColorPresetPicker, EffectPresetPicker } from './preset-picker'
 import { type LightSettings, parseLightSettings, type Vec3 } from './schema'
 
 const rowClass = 'flex items-center justify-between gap-2 text-xs text-muted-foreground'
 const inputClass =
   'h-9 min-w-0 rounded-lg border border-border/50 bg-secondary px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring'
-const swatchClass = 'h-8 w-8 cursor-pointer rounded-md border border-border/50 bg-secondary p-1'
 export function useText() {
   const { locale } = useI18n()
   return (zh: string, en: string) => (locale === 'zh-CN' ? zh : en)
@@ -43,6 +39,45 @@ export function Choices({
     </fieldset>
   )
 }
+export function LightReach({
+  values,
+  onChange,
+  preview = onChange,
+}: {
+  values: LightSettings[]
+  preview?: (patch: Partial<LightSettings>) => void
+  onChange: (patch: Partial<LightSettings>) => void
+}) {
+  const first = values[0]!
+  const scale = first.reachScale ?? reachScale.default
+  const mixedScale = values.some((v) => (v.reachScale ?? reachScale.default) !== scale)
+  const ranges = values.map((v) => bulbReach(v.bulbHead, v.reachScale))
+  const min = Math.min(...ranges),
+    max = Math.max(...ranges)
+  const range = min === max ? min.toFixed(2) : min.toFixed(2) + '–' + max.toFixed(2)
+
+  const t = useText()
+  return (
+    <>
+      <LightSlider
+        label={t('照射范围', 'Light reach')}
+        min={reachScale.min}
+        max={reachScale.max}
+        value={scale}
+        precision={1}
+        step={0.1}
+        unit="×"
+        mixed={mixedScale}
+        onChange={(reachScale) => preview({ reachScale })}
+        onCommit={(reachScale) => onChange({ reachScale })}
+      />
+      <p className="text-xs text-muted-foreground">
+        {min === max ? t('最远约 ', 'Up to ') : t('各灯型最远约 ', 'By bulb type, up to ')}
+        {range} m
+      </p>
+    </>
+  )
+}
 export function LightingPresets({
   values,
   onChange,
@@ -51,58 +86,12 @@ export function LightingPresets({
   onChange: (patch: Partial<LightSettings>) => void
 }) {
   const first = values[0]!
-  const scale = first.reachScale ?? reachScale.default
-  const mixedScale = values.some((v) => (v.reachScale ?? reachScale.default) !== scale)
-  const ranges = values.map((v) => bulbReach(bulbHead(v), v.reachScale))
-  const min = Math.min(...ranges),
-    max = Math.max(...ranges)
-  const range = min === max ? min.toFixed(2) : min.toFixed(2) + '–' + max.toFixed(2)
   const mixed = (keys: (keyof LightSettings)[]) =>
     values.some((v) => keys.some((k) => JSON.stringify(v[k]) !== JSON.stringify(first[k])))
-  const t = useText()
   return (
     <>
-      <ToggleControl
-        label={
-          t('随昼夜开关', 'Follow daylight') +
-          (mixed(['followSun']) ? ' · ' + t('混合值', 'Mixed') : '')
-        }
-        checked={values.every((v) => v.followSun !== false)}
-        onChange={(followSun) => onChange({ followSun })}
-      />
-      <label className="flex items-center justify-between gap-2 text-xs">
-        {t('照射范围', 'Light reach')} ×
-        <input
-          key={mixedScale ? 'mixed' : scale}
-          aria-label={t('照射范围', 'Light reach')}
-          type="number"
-          className="w-24 rounded bg-secondary px-2 py-1"
-          min={reachScale.min}
-          max={reachScale.max}
-          step={0.1}
-          placeholder={t('混合值', 'Mixed')}
-          defaultValue={mixedScale ? '' : scale}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }}
-          onBlur={(e) => {
-            const input = e.currentTarget
-            if (!input.value || !input.validity.valid) {
-              input.value = mixedScale ? '' : String(scale)
-              return
-            }
-            if (mixedScale || input.valueAsNumber !== scale)
-              onChange({ reachScale: input.valueAsNumber })
-          }}
-        />
-      </label>
-      <p className="text-xs text-muted-foreground">
-        {t('可调 0.5–2.5 倍，', '0.5–2.5× · ')}
-        {min === max ? t('最远约 ', 'Up to ') : t('各灯型最远约 ', 'By bulb type, up to ')}
-        {range} m
-      </p>
       <ColorPresetPicker
-        value={{ ...first, smart: values.every((v) => v.smart) }}
+        value={first}
         mixed={mixed(['colors', 'colorRule', 'blockSize'])}
         onChange={onChange}
       />
@@ -120,12 +109,14 @@ export function LightControls({
   onPreview = onChange,
   onCommit = onChange,
   editPoints = false,
+  section,
 }: {
   value: LightSettings
   onChange: (patch: Partial<LightSettings>) => void
   onPreview?: (patch: Partial<LightSettings>) => void
   onCommit?: (patch: Partial<LightSettings>) => void
   editPoints?: boolean
+  section: import('./strand-tabs').StrandTab
 }) {
   const s = useMemo(() => parseLightSettings(value), [value])
   const t = useText()
@@ -133,7 +124,7 @@ export function LightControls({
   const loadedMaterials = useLightAssets((state) =>
     s.asset ? state.materials[s.asset.src] : undefined,
   )
-  const layout = useMemo(() => makeLayout(s), [s])
+
   const number = (
     key: keyof LightSettings,
     label: string,
@@ -152,22 +143,8 @@ export function LightControls({
       precision={step >= 1 ? 0 : step < 0.001 ? 4 : 3}
       unit={unit}
       restoreOnCommit={false}
-      onChange={(v) => onPreview({ [key]: v, ...(key === 'sag' ? { spanSag: [] } : {}) })}
-      onCommit={(v) => onCommit({ [key]: v, ...(key === 'sag' ? { spanSag: [] } : {}) })}
-    />
-  )
-  const angle = (key: 'angleJitter' | 'mountJitter' | 'axialJitter', label: string) => (
-    <SliderControl
-      label={label}
-      value={(s[key] * 180) / Math.PI}
-      min={0}
-      max={180}
-      step={1}
-      precision={0}
-      unit="°"
-      restoreOnCommit={false}
-      onChange={(v) => onPreview({ [key]: (v * Math.PI) / 180 })}
-      onCommit={(v) => onCommit({ [key]: (v * Math.PI) / 180 })}
+      onChange={(v) => onPreview({ [key]: v })}
+      onCommit={(v) => onCommit({ [key]: v })}
     />
   )
   const choose = (key: keyof LightSettings, label: string, options: [string, string][]) => (
@@ -175,7 +152,9 @@ export function LightControls({
       label={label}
       value={String(s[key])}
       options={options}
-      onChange={(v) => onChange({ [key]: v })}
+      onChange={(v) =>
+        onChange({ [key]: v, ...(key === 'curve' ? { spanKinds: [], lineForm: undefined } : {}) })
+      }
     />
   )
   const check = (key: keyof LightSettings, label: string) => (
@@ -210,449 +189,220 @@ export function LightControls({
   )
   return (
     <div data-string-light-controls className="pb-3 text-foreground">
-      <PanelSection title={t('布置方式', 'Layout')}>
-        <Choices
-          label={t('模式', 'Mode')}
-          value={s.mode}
-          options={[
-            ['path', t('沿路径', 'Path')],
-            ['wrap', t('缠绕', 'Wrap')],
-            ['scatter', t('灌木随机', 'Scatter')],
-          ]}
-          onChange={(mode) =>
-            onChange({
-              mode: mode as LightSettings['mode'],
-              distribution: mode === 'scatter' ? 'count' : 'spacing',
-              cableVisible: mode !== 'scatter',
-            })
-          }
-        />
-        {s.mode === 'path' && (
-          <>
-            {choose('curve', t('线形', 'Curve'), [
-              ['sag', t('自然下垂', 'Sag')],
-              ['straight', t('拉直', 'Straight')],
-              ['smooth', t('柔和曲线', 'Smooth')],
-            ])}
-            {s.curve === 'sag' && (
-              <>
-                {number('sag', t('下垂深度', 'Sag depth'), 0, 20, 0.05, 'm')}
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {t(
-                    '调整所有段，会覆盖单段下垂设置。',
-                    'Applies to all spans and replaces individual sag settings.',
-                  )}
-                </p>
-              </>
-            )}
-            {check('closed', t('闭合路径', 'Closed path'))}
-          </>
-        )}
-        {s.mode === 'wrap' && (
-          <>
-            {number('radius', t('底部半径', 'Bottom radius'), 0.02, 50, 0.05, 'm')}
-            {number('topRadius', t('顶部半径', 'Top radius'), 0.02, 50, 0.05, 'm')}
-            {number('height', t('缠绕高度', 'Height'), 0.02, 100, 0.1, 'm')}
-            {number('turns', t('缠绕圈数', 'Turns'), 0.1, 100, 0.1)}
-            {number('phase', t('起始角度（弧度）', 'Start angle (rad)'), -Math.PI, Math.PI, 0.1)}
-          </>
-        )}
-        {s.mode === 'scatter' && (
-          <>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {t('仅布置灯泡，不生成电线。', 'Bulbs only; no cable.')}
-            </p>
-            {choose('regionShape', t('区域', 'Region'), [
-              ['ellipsoid', t('椭球', 'Ellipsoid')],
-              ['box', t('长方体', 'Box')],
-            ])}
-            {vector('region', t('尺寸', 'Size'))}
-            {number('depth', t('向内分布深度', 'Shell depth'), 0.01, 1, 0.05)}
-            {number('minDistance', t('灯泡最小间隔', 'Minimum distance'), 0, 5, 0.01, 'm')}
-          </>
-        )}
-        {editPoints && vector('position', t('位置', 'Position'))}
-        {editPoints && (
-          <SliderControl
-            label={t('旋转', 'Rotation')}
-            value={(s.rotation[1] * 180) / Math.PI}
-            min={-180}
-            max={180}
-            step={1}
-            precision={1}
-            unit="°"
-            restoreOnCommit={false}
-            onChange={(v) =>
-              onPreview({ rotation: [s.rotation[0], (v * Math.PI) / 180, s.rotation[2]] })
-            }
-            onCommit={(v) =>
-              onCommit({ rotation: [s.rotation[0], (v * Math.PI) / 180, s.rotation[2]] })
-            }
-          />
-        )}
-      </PanelSection>
-      <PanelSection title={t('灯泡与模型', 'Bulbs & model')} defaultExpanded={false}>
-        {assetError && (
-          <p role="alert" className="text-xs text-amber-400">
-            {t(
-              '模型加载失败，当前显示占位灯泡。请检查模型是否仍在模型库中。',
-              'Model failed to load. Placeholder bulbs are shown; check the asset library.',
-            )}
-          </p>
-        )}
-        <BulbModelPicker value={s} onChange={onChange} />
-        {s.mode !== 'scatter' && (
-          <ArrangementPicker
-            value={arrangement(s)}
-            onChange={(form) => onChange(arrangementPatch(form))}
-          />
-        )}
-
-        {s.asset ? (
-          <>
-            {number('modelScale', t('模型倍率', 'Model scale'), 0.001, 100, 0.01)}
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {t(
-                '保留模型中的灯座、夹子和地插。下方仅标记灯泡发光部分。',
-                'Socket, clip and stake stay intact. Mark only luminous parts below.',
+      {!s.foliage && (
+        <>
+          {section === 'install' && (
+            <PanelSection title={t('布置方式', 'Layout')}>
+              {!s.lightZone && (
+                <Choices
+                  label={t('模式', 'Mode')}
+                  value={s.mode}
+                  options={[
+                    ['path', t('沿路径', 'Path')],
+                    ['wrap', t('缠绕', 'Wrap')],
+                    ['scatter', t('空间散点', 'Scatter')],
+                  ]}
+                  onChange={(mode) =>
+                    onChange({
+                      mode: mode as LightSettings['mode'],
+                      distribution: mode === 'scatter' ? 'density' : 'spacing',
+                      cableVisible: mode !== 'scatter',
+                    })
+                  }
+                />
               )}
-            </p>
-            <label className={rowClass}>
-              {t('发光材质/网格名称', 'Emission material/mesh names')}
-              <input
-                aria-label={t('发光材质/网格名称', 'Emission material/mesh names')}
-                className={`${inputClass} w-36`}
-                key={s.asset.id + s.asset.emissionMaterials.join(',')}
-                defaultValue={s.asset.emissionMaterials.join(',')}
-                onBlur={(e) =>
-                  onChange({
-                    asset: {
-                      ...s.asset!,
-                      emissionMaterials: e.target.value
-                        .split(',')
-                        .map((v) => v.trim())
-                        .filter(Boolean),
-                    },
-                  })
-                }
-              />
-            </label>
-            {s.asset.connection.map((v, i) => (
-              <SliderControl
-                key={['X', 'Y', 'Z'][i]}
-                label={`${t('接线点', 'Connection')} ${['X', 'Y', 'Z'][i]}`}
-                value={v}
-                precision={3}
-                step={0.01}
-                restoreOnCommit={false}
-                onCommit={(v) => {
-                  const connection = [...s.asset!.connection] as Vec3
-                  connection[i] = v
-                  onCommit({ asset: { ...s.asset!, connection } })
-                }}
-                onChange={(v) => {
-                  const connection = [...s.asset!.connection] as Vec3
-                  connection[i] = v
-                  onPreview({ asset: { ...s.asset!, connection } })
-                }}
-              />
-            ))}
-          </>
-        ) : (
-          number('bulbSize', t('灯泡尺寸', 'Bulb size'), 0.001, 1, 0.001, 'm')
-        )}
-        {choose('orientation', t('朝向', 'Orientation'), [
-          ['down', t('朝下', 'Down')],
-          ['up', t('朝上', 'Up')],
-          ['tangent', t('沿线', 'Along cable')],
-          ['branch', t('沿支线', 'Along branch')],
-          ['outward', t('朝外', 'Outward')],
-          ['original', t('模型原方向', 'Original')],
-        ])}
-        {s.asset && (
-          <>
-            <div className="flex flex-wrap gap-1.5">
-              {[...new Set([...s.asset.availableMaterials, ...(loadedMaterials ?? [])])].map(
-                (name) => (
-                  <button
-                    type="button"
-                    key={name}
-                    className="rounded-md border border-border/50 bg-secondary px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-ring"
-                    aria-pressed={s.asset!.emissionMaterials.includes(name)}
-                    onClick={() =>
-                      onChange({
-                        asset: {
-                          ...s.asset!,
-                          emissionMaterials: s.asset!.emissionMaterials.includes(name)
-                            ? s.asset!.emissionMaterials.filter((v) => v !== name)
-                            : [...s.asset!.emissionMaterials, name],
-                        },
-                      })
-                    }
-                  >
-                    {name}
-                  </button>
-                ),
-              )}
-            </div>
-            {s.asset.rotation.map((v, i) => (
-              <SliderControl
-                key={['X', 'Y', 'Z'][i]}
-                label={`${t('模型校准旋转', 'Model rotation')} ${['X', 'Y', 'Z'][i]}`}
-                value={(v * 180) / Math.PI}
-                min={-180}
-                max={180}
-                step={1}
-                precision={1}
-                unit="°"
-                restoreOnCommit={false}
-                onCommit={(v) => {
-                  const rotation = [...s.asset!.rotation] as Vec3
-                  rotation[i] = (v * Math.PI) / 180
-                  onCommit({ asset: { ...s.asset!, rotation } })
-                }}
-                onChange={(v) => {
-                  const rotation = [...s.asset!.rotation] as Vec3
-                  rotation[i] = (v * Math.PI) / 180
-                  onPreview({ asset: { ...s.asset!, rotation } })
-                }}
-              />
-            ))}
-          </>
-        )}
-        {s.mode !== 'scatter' &&
-          arrangement(s) === 'pendant' &&
-          number('drop', t('悬挂支线长度', 'Drop length'), 0, 5, 0.01, 'm')}
-        {s.mode !== 'scatter' &&
-          (arrangement(s) === 'alternating' || arrangement(s) === 'paired') && (
-            <>
-              {arrangement(s) === 'alternating' && (
+              {s.mode === 'path' && (
                 <>
-                  {choose('sidePattern', t('左右分布', 'Side pattern'), [
-                    ['alternate', t('逐颗交替', 'Alternating')],
-                    ['random', t('左右随机', 'Random sides')],
+                  {choose('curve', t('线形', 'Curve'), [
+                    ['sag', t('自然下垂', 'Sag')],
+                    ['straight', t('拉直', 'Straight')],
+                    ['bezier', t('贝塞尔', 'Bézier')],
                   ])}
-                  {s.sidePattern === 'random' && (
-                    <>
-                      <SliderControl
-                        label={t('左右随机强度', 'Side randomness')}
-                        value={s.sideRandomness * 100}
-                        min={0}
-                        max={100}
-                        step={1}
-                        precision={0}
-                        unit="%"
-                        restoreOnCommit={false}
-                        onChange={(v) => onPreview({ sideRandomness: v / 100 })}
-                        onCommit={(v) => onCommit({ sideRandomness: v / 100 })}
-                      />
-                      <SliderControl
-                        label={t('左侧比例', 'Left side probability')}
-                        value={s.leftProbability * 100}
-                        min={0}
-                        max={100}
-                        step={1}
-                        precision={0}
-                        unit="%"
-                        restoreOnCommit={false}
-                        onChange={(v) => onPreview({ leftProbability: v / 100 })}
-                        onCommit={(v) => onCommit({ leftProbability: v / 100 })}
-                      />
-                    </>
+                  {(!editPoints || s.winding || s.canopy || s.points.length < 3) &&
+                    check('closed', t('闭合路径', 'Closed path'))}
+                </>
+              )}
+              {s.mode === 'wrap' && (
+                <>
+                  {number('radius', t('底部半径', 'Bottom radius'), 0.02, 50, 0.05, 'm')}
+                  {number('topRadius', t('顶部半径', 'Top radius'), 0.02, 50, 0.05, 'm')}
+                  {number('height', t('缠绕高度', 'Height'), 0.02, 100, 0.1, 'm')}
+                  {number(
+                    'phase',
+                    t('起始角度（弧度）', 'Start angle (rad)'),
+                    -Math.PI,
+                    Math.PI,
+                    0.1,
                   )}
                 </>
               )}
-              {number('sideOffset', t('左右支线长度', 'Side branch length'), 0, 2, 0.005, 'm')}
-              <SliderControl
-                label={t('排列平面角度', 'Branch plane angle')}
-                value={(s.branchAngle * 180) / Math.PI}
-                min={-180}
-                max={180}
-                step={1}
-                precision={0}
-                unit="°"
-                restoreOnCommit={false}
-                onChange={(v) =>
-                  onPreview({ arrangement: arrangement(s), branchAngle: (v * Math.PI) / 180 })
-                }
-                onCommit={(v) =>
-                  onCommit({ arrangement: arrangement(s), branchAngle: (v * Math.PI) / 180 })
-                }
-              />
-              <ToggleControl
-                label={t('同一点成对排列', 'Pair at each station')}
-                checked={arrangement(s) === 'paired'}
-                onChange={(v) => onChange(arrangementPatch(v ? 'paired' : 'alternating'))}
-              />
-            </>
-          )}
-      </PanelSection>
-      <PanelSection title={t('数量与疏密', 'Distribution')} defaultExpanded={false}>
-        {choose(
-          'distribution',
-          t('计算方式', 'Method'),
-          s.mode === 'scatter'
-            ? [
-                ['count', t('按数量', 'Count')],
-                ['density', t('按密度', 'Density')],
-              ]
-            : [
-                ['spacing', t('按间距', 'Spacing')],
-                ['count', t('按数量', 'Count')],
-              ],
-        )}
-        {s.distribution === 'count'
-          ? number('count', t('灯泡数量', 'Count'), 1, 2000, 1)
-          : s.distribution === 'density'
-            ? number('density', t('每立方米数量', 'Bulbs / m³'), 0.1, 1000, 1)
-            : number('spacing', t('沿线间距', 'Spacing'), 0.02, 20, 0.01, 'm')}
-        <p className="text-xs tabular-nums text-muted-foreground">
-          {t('实际灯泡', 'Actual bulbs')}: {layout.bulbs.length}
-          {s.mode !== 'scatter' && ` · ${layout.length.toFixed(2)} m`}
-        </p>
-        {layout.warnings.map((v) => (
-          <p role="status" className="text-xs text-amber-400" key={v}>
-            {v}
-          </p>
-        ))}
-      </PanelSection>
-      <PanelSection title={t('颜色与发光', 'Color & glow')} defaultExpanded={false}>
-        <ToggleControl
-          label={t('智能款', 'Smart lights')}
-          checked={s.smart}
-          onChange={(smart) =>
-            onChange({
-              smart,
-              ...(!smart && s.colorRule === 'random' ? { colorRule: 'sequence' } : {}),
-            })
-          }
-        />
-        {number('brightness', t('发光亮度', 'Brightness'), 0, 10, 0.1)}
-        <LightingPresets values={[s]} onChange={onChange} />
-        {number('playbackRate', t('播放速度', 'Playback speed'), 0.1, 4, 0.1, '×')}
-
-        <PanelSection title={t('详细颜色与发光', 'Color & glow details')} defaultExpanded={false}>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {Array.from(s.colors.entries(), ([i, c]) => (
-              <div key={i} className="flex items-center gap-0.5">
-                <input
-                  aria-label={`${t('灯泡颜色', 'Bulb color')} ${i + 1}`}
-                  type="color"
-                  value={c}
-                  onChange={(e) =>
-                    onPreview({ colors: s.colors.map((v, j) => (j === i ? e.target.value : v)) })
+              {s.mode === 'scatter' && (
+                <>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t('仅布置灯泡，不生成电线。', 'Bulbs only; no cable.')}
+                  </p>
+                  {choose('regionShape', t('区域', 'Region'), [
+                    ['ellipsoid', t('椭球', 'Ellipsoid')],
+                    ['box', t('长方体', 'Box')],
+                  ])}
+                  {vector('region', t('尺寸', 'Size'))}
+                  {number('depth', t('向内分布深度', 'Shell depth'), 0.01, 1, 0.05)}
+                  {number('minDistance', t('灯泡最小间隔', 'Minimum distance'), 0, 5, 0.01, 'm')}
+                </>
+              )}
+              {editPoints && vector('position', t('位置', 'Position'))}
+              {editPoints && (
+                <SliderControl
+                  label={t('旋转', 'Rotation')}
+                  value={(s.rotation[1] * 180) / Math.PI}
+                  min={-180}
+                  max={180}
+                  step={1}
+                  precision={1}
+                  unit="°"
+                  restoreOnCommit={false}
+                  onChange={(v) =>
+                    onPreview({ rotation: [s.rotation[0], (v * Math.PI) / 180, s.rotation[2]] })
                   }
-                  onBlur={(e) =>
-                    onCommit({ colors: s.colors.map((v, j) => (j === i ? e.target.value : v)) })
+                  onCommit={(v) =>
+                    onCommit({ rotation: [s.rotation[0], (v * Math.PI) / 180, s.rotation[2]] })
                   }
-                  className={swatchClass}
                 />
-                {s.colors.length > 1 && (
+              )}
+            </PanelSection>
+          )}
+          {section === 'product' && s.asset && (
+            <PanelSection title={t('外部模型校准', 'Calibrate model')} defaultExpanded={false}>
+              {s.asset && assetError && (
+                <p role="alert" className="text-xs text-amber-400">
+                  {t(
+                    '模型加载失败，当前显示占位灯泡。请检查模型是否仍在模型库中。',
+                    'Model failed to load. Placeholder bulbs are shown; check the asset library.',
+                  )}
                   <button
                     type="button"
-                    className="h-6 w-6 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                    aria-label={`${t('删除颜色', 'Remove color')} ${i + 1}`}
-                    onClick={() => onChange({ colors: s.colors.filter((_, j) => j !== i) })}
+                    className="ml-2 underline underline-offset-4"
+                    onClick={() => retryLampModel(s.asset!.src)}
                   >
-                    ×
+                    {t('重新加载', 'Retry')}
                   </button>
-                )}
-              </div>
-            ))}
-            {s.colors.length < 12 && (
-              <button
-                type="button"
-                className="h-8 rounded-lg border border-border/50 bg-secondary px-3 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-                onClick={() => onChange({ colors: [...s.colors, '#ff5544'] })}
-              >
-                {t('加颜色', 'Add color')}
-              </button>
-            )}
-          </div>
-          {choose('colorRule', t('颜色规律', 'Pattern'), [
-            ['uniform', t('统一', 'Uniform')],
-            ['sequence', t('交替', 'Sequence')],
-            ['blocks', t('分组', 'Blocks')],
-            ['gradient', t('渐变', 'Gradient')],
-            ...(s.smart ? [['random', t('随机', 'Random')] as [string, string]] : []),
-          ])}
-          {s.colorRule === 'blocks' && number('blockSize', t('每组灯数', 'Block size'), 1, 100, 1)}
-          <SliderControl
-            label={t('闪动占比', 'Blink share')}
-            value={s.blinkShare ?? 1}
-            min={0}
-            max={1}
-            step={0.05}
-            precision={2}
-            onChange={(blinkShare) => onChange({ blinkShare })}
-          />
-          {choose(
-            'effect',
-            t('灯光效果', 'Effect'),
-            effectPresets.map((p) => [p.patch.effect, t(p.zh, p.en)]),
+                </p>
+              )}
+              {s.asset ? (
+                <>
+                  {number('modelScale', t('模型倍率', 'Model scale'), 0.001, 100, 0.01)}
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t(
+                      '保留模型中的灯座、夹子和地插。下方仅标记灯泡发光部分。',
+                      'Socket, clip and stake stay intact. Mark only luminous parts below.',
+                    )}
+                  </p>
+                  <label className={rowClass}>
+                    {t('发光材质/网格名称', 'Emission material/mesh names')}
+                    <input
+                      aria-label={t('发光材质/网格名称', 'Emission material/mesh names')}
+                      className={`${inputClass} w-36`}
+                      key={s.asset.id + s.asset.emissionMaterials.join(',')}
+                      defaultValue={s.asset.emissionMaterials.join(',')}
+                      onBlur={(e) =>
+                        onChange({
+                          asset: {
+                            ...s.asset!,
+                            emissionMaterials: e.target.value
+                              .split(',')
+                              .map((v) => v.trim())
+                              .filter(Boolean),
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  {s.asset.connection.map((v, i) => (
+                    <SliderControl
+                      key={['X', 'Y', 'Z'][i]}
+                      label={`${t('接线点', 'Connection')} ${['X', 'Y', 'Z'][i]}`}
+                      value={v}
+                      precision={3}
+                      step={0.01}
+                      restoreOnCommit={false}
+                      onCommit={(v) => {
+                        const connection = [...s.asset!.connection] as Vec3
+                        connection[i] = v
+                        onCommit({ asset: { ...s.asset!, connection } })
+                      }}
+                      onChange={(v) => {
+                        const connection = [...s.asset!.connection] as Vec3
+                        connection[i] = v
+                        onPreview({ asset: { ...s.asset!, connection } })
+                      }}
+                    />
+                  ))}
+                </>
+              ) : null}
+              {s.asset && (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...new Set([...s.asset.availableMaterials, ...(loadedMaterials ?? [])])].map(
+                      (name) => (
+                        <button
+                          type="button"
+                          key={name}
+                          className="rounded-md border border-border/50 bg-secondary px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-ring"
+                          aria-pressed={s.asset!.emissionMaterials.includes(name)}
+                          onClick={() =>
+                            onChange({
+                              asset: {
+                                ...s.asset!,
+                                emissionMaterials: s.asset!.emissionMaterials.includes(name)
+                                  ? s.asset!.emissionMaterials.filter((v) => v !== name)
+                                  : [...s.asset!.emissionMaterials, name],
+                              },
+                            })
+                          }
+                        >
+                          {name}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  {s.asset.rotation.map((v, i) => (
+                    <SliderControl
+                      key={['X', 'Y', 'Z'][i]}
+                      label={`${t('模型校准旋转', 'Model rotation')} ${['X', 'Y', 'Z'][i]}`}
+                      value={(v * 180) / Math.PI}
+                      min={-180}
+                      max={180}
+                      step={1}
+                      precision={1}
+                      unit="°"
+                      restoreOnCommit={false}
+                      onCommit={(v) => {
+                        const rotation = [...s.asset!.rotation] as Vec3
+                        rotation[i] = (v * Math.PI) / 180
+                        onCommit({ asset: { ...s.asset!, rotation } })
+                      }}
+                      onChange={(v) => {
+                        const rotation = [...s.asset!.rotation] as Vec3
+                        rotation[i] = (v * Math.PI) / 180
+                        onPreview({ asset: { ...s.asset!, rotation } })
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+            </PanelSection>
           )}
-          {s.effect !== 'steady' &&
-            number('effectSpeed', t('效果速度', 'Effect speed'), 0.05, 10, 0.1)}
-        </PanelSection>
-      </PanelSection>
-      <PanelSection title={t('自然变化', 'Natural variation')} defaultExpanded={false}>
-        <SliderControl
-          label={t('自然程度', 'Naturalness')}
-          value={s.naturalness * 100}
-          min={0}
-          max={100}
-          step={1}
-          precision={0}
-          unit="%"
-          restoreOnCommit={false}
-          onChange={(v) => onPreview(naturalnessPatch(v / 100))}
-          onCommit={(v) => onCommit(naturalnessPatch(v / 100))}
-        />
-
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {t(
-            '调整总滑块会覆盖详细自然设置。',
-            'The master slider replaces detailed variation settings.',
-          )}
-        </p>
-        <PanelSection title={t('详细自然设置', 'Detailed variation')} defaultExpanded={false}>
-          {angle('angleJitter', t('灯头倾斜范围 ±', 'Bulb tilt ±'))}
-          {s.mode !== 'scatter' &&
-            angle('mountJitter', t('绕电线偏转范围 ±', 'Rotation around cable ±'))}
-          {angle('axialJitter', t('灯头自转范围 ±', 'Bulb axial rotation ±'))}
-          {s.mode !== 'scatter' &&
-            number('cableJitter', t('电线不规则度', 'Cable variation'), 0, 2, 0.01, 'm')}
-          {number('sway', t('摆动幅度', 'Sway'), 0, 1, 0.05)}
-          {s.sway > 0 && number('swaySpeed', t('摆动速度', 'Sway speed'), 0.05, 10, 0.1)}
-          {number('seed', t('随机种子', 'Seed'), 0, 2147483647, 1)}
-          <button
-            type="button"
-            className="h-8 rounded-lg border border-border/50 bg-secondary px-3 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-            onClick={() => onChange({ seed: Math.floor(Math.random() * 2147483647) })}
-          >
-            {t('换一种随机效果', 'New random layout')}
-          </button>
-        </PanelSection>
-      </PanelSection>
-      {s.mode !== 'scatter' && (
-        <PanelSection title={t('电线', 'Cable')} defaultExpanded={false}>
-          {check('cableVisible', t('显示电线', 'Show cable'))}
-          {s.cableVisible && (
-            <>
-              {number('cableRadius', t('电线半径', 'Cable radius'), 0.0001, 0.1, 0.0001, 'm')}
-              <label className={rowClass}>
-                {t('电线颜色', 'Cable color')}
-                <input
-                  type="color"
-                  className={swatchClass}
-                  value={s.cableColor}
-                  onChange={(e) => onChange({ cableColor: e.target.value })}
-                />
-              </label>
-            </>
-          )}
-        </PanelSection>
+        </>
       )}
+      {section === 'light' && (
+        <div className="space-y-3 px-3">
+          <LightingPresets values={[s]} onChange={onChange} />
+        </div>
+      )}
+      {section === 'product' &&
+        s.mode !== 'scatter' &&
+        !s.foliage &&
+        check('cableVisible', t('显示电线', 'Show cable'))}
     </div>
   )
 }

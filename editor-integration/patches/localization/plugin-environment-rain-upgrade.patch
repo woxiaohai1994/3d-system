@@ -1,0 +1,25 @@
+--- a/src/atmosphere/weather.tsx
++++ b/src/atmosphere/weather.tsx
+@@ -60,6 +60,6 @@
+ function createDropGeometry(): BufferGeometry {
+-  const halfWidth = 0.012
+-  const halfHeight = 0.58
++  const halfWidth = 0.006
++  const halfHeight = 0.19
+   const positions = new Float32Array([
+     -halfWidth,
+     -halfHeight,
+@@ -132,7 +132,12 @@
+   material.name = 'environment-rain-material'
+   material.colorNode = TSL.vec3(0.68, 0.82, 1)
+   const visible = TSL.step(TSL.hash(seed.mul(113.9).add(21.7)), intensity)
+-  material.opacityNode = visible.mul(intensity.mul(0.34).add(0.09))
++  // Soften the camera-local volume. Avoid screen-filling streaks at the
++  // near plane and taper each drop into the mist, without another pass.
++  const distance = TSL.length(TSL.positionView)
++  const near = TSL.smoothstep(1.5, 5, distance)
++  const tail = TSL.smoothstep(-0.19, 0.19, TSL.positionGeometry.y)
++  material.opacityNode = visible.mul(near).mul(tail.mul(-0.78).add(1)).mul(intensity.mul(0.23).add(0.06))
+   material.maskNode = visible.greaterThan(0.5)
+   material.positionNode = TSL.vec3(
+     TSL.cameraPosition.x.add(randomX).add(drift).add(localX),

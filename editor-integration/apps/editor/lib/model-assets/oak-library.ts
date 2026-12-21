@@ -3,10 +3,12 @@ import pieces from '../../public/backlot/oak/parts/pieces.json'
 import { type ModelRecord, modelMetadataSchema, modelTransform } from './contracts'
 import finishes from './oak-finishes.json'
 import labels from './oak-labels.json'
+import lampModels from './oak-lighting.json'
 import { standalone } from './oak-selection'
 
 export const looks: Record<string, { key: string; slots: Record<string, string> }> = finishes.looks
 const models: Record<string, { hash: string; bytes: number; triangles: number }> = finishes.models
+export const oakLighting = new Map(Object.entries(lampModels))
 export const oakSources = new Map<string, ModelRecord>()
 export const oakPublic: ModelRecord[] = []
 export const oakPrivate = new Map<string, ModelRecord>()
@@ -62,6 +64,7 @@ for (const {
   }
   const { category, name, englishName } = label
   const shared = models[key]
+  const kit = oakLighting.get(key)
   const path = `/backlot/oak/${piece ? 'parts/' : ''}${key}`
   const id = `oak-${key}`
   const originalNames = [originalName, ...(label.aliases ?? [])]
@@ -93,13 +96,26 @@ for (const {
     materials: [],
     warnings: [],
   }
+  if (kit) {
+    const [x, y, z] = kit.dimensions as [number, number, number]
+    facts.min = [-x / 2, 0, -z / 2]
+    facts.max = [x / 2, y, z / 2]
+    facts.dimensions = [x, y, z]
+    facts.triangleCount = kit.triangleCount
+    facts.vertexCount = kit.vertexCount
+  }
   const asset: ModelRecord['asset'] = {
     id,
     name,
     category,
     tags,
     source: 'library',
-    src: shared ? `/backlot/oak/shared/${key}.glb` : `${path}.glb`,
+    src: kit
+      ? `/backlot/native/${kit.hash}.glb`
+      : shared
+        ? `/backlot/oak/shared/${key}.glb`
+        : `${path}.glb`,
+    ...(kit && { lightZones: kit.zones }),
     thumbnail: `${path}.webp`,
     ...modelTransform(facts, metadata),
     ...(mounting === 'floor' ? {} : { attachTo: mounting }),
@@ -114,8 +130,8 @@ for (const {
     facts,
     asset,
     baseAsset: asset,
-    bytes: shared?.bytes ?? bytes,
-    hash: shared?.hash ?? hash,
+    bytes: kit?.bytes ?? shared?.bytes ?? bytes,
+    hash: kit?.hash ?? shared?.hash ?? hash,
     filename: `${key}.glb`,
     revision: 0,
     status: 'published',

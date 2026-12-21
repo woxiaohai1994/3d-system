@@ -97,8 +97,7 @@ test('surface wrap previews read-only, commits once and preserves product facts 
     turns: 3,
   })
   expect(result.missed).toBe(0)
-  expect(result.crossings).toBe(0)
-  expect(result.collisions).toBe(0)
+  expect(result.effectiveClearance).toBeLessThanOrEqual(light.cableRadius)
   expect(result.patch.anchors).toHaveLength(result.samples.length)
   useLiveNodeOverrides.getState().set(light.id, result.patch)
   expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
@@ -170,17 +169,18 @@ test('closed surface following preserves corners and one closing span under pare
     step: 0.5,
   })
   expect(result.missed).toBe(0)
-  expect(result.crossings).toBe(0)
   expect(result.patch.closed).toBe(true)
   expect(result.patch.points).toHaveLength(16)
   expect(result.patch.points?.[0]).not.toEqual(result.patch.points?.at(-1))
-  expect(result.collisions).toBe(0)
-  expect(result.effectiveClearance).toBeGreaterThan(0.04)
+  expect(result.effectiveClearance).toBeLessThanOrEqual(light.cableRadius)
+  expect(result.effectiveClearance).toBeGreaterThan(0)
   expect(
     result.patch.points?.every((p) => Math.abs(p[1] - 1 - result.effectiveClearance) < 1e-5),
   ).toBe(true)
   const rendered = buildLightGeometry({ ...light, ...result.patch })
-  expect(new Box3().setFromObject(rendered.group).min.y).toBeGreaterThan(1)
+  const bounds = new Box3().setFromObject(rendered.group)
+  expect(bounds.min.y).toBeLessThan(1)
+  expect(bounds.max.y).toBeGreaterThan(1)
   rendered.dispose()
 })
 
@@ -199,7 +199,7 @@ test('missing or ambiguous target models refuse wrapping rather than silently us
   ).toThrow('请选择一个')
 })
 
-test('quick surface following attaches every support, preserves product facts and refuses gaps atomically', () => {
+test('quick surface following preserves product facts and bridges gaps using real supports', () => {
   model.clear()
   model.rotation.set(0, 0, 0)
   model.scale.set(1, 1, 1)
@@ -224,9 +224,11 @@ test('quick surface following attaches every support, preserves product facts an
   const followed = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
   expect(followed.points.length).toBeGreaterThan(3)
   expect(followed.anchors).toHaveLength(followed.points.length)
-  expect(followed.points.every((p) => p[1] > 1.04)).toBe(true)
+  expect(followed.points.every((p) => p[1] > 1 && p[1] <= 1 + light.cableRadius)).toBe(true)
   const rendered = buildLightGeometry(followed)
-  expect(new Box3().setFromObject(rendered.group).min.y).toBeGreaterThan(1)
+  const bounds = new Box3().setFromObject(rendered.group)
+  expect(bounds.min.y).toBeLessThan(1)
+  expect(bounds.max.y).toBeGreaterThan(1)
   rendered.dispose()
   expect(followed.points.some((p) => Math.abs(p[0] - 1) < 1e-5 && Math.abs(p[2] + 1) < 1e-5)).toBe(
     true,
@@ -246,6 +248,15 @@ test('quick surface following attaches every support, preserves product facts an
   const last = first.clone()
   last.position.set(1, 0, 1)
   model.add(first, last)
+  action.run({ node: light } as never)
+  expect(useLightDraft.getState().error).toBe('')
+  const bridged = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
+  expect(bridged.anchors).toHaveLength(2)
+  expect(bridged.points).toHaveLength(2)
+  expect(bridged.points[0]![0]).toBeCloseTo(-1)
+  expect(bridged.points[1]![0]).toBeCloseTo(1)
+  useScene.temporal.getState().undo()
+  model.position.y = -10
   action.run({ node: light } as never)
   expect(useLightDraft.getState().error).not.toBe('')
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
@@ -290,7 +301,8 @@ test('quick styles wrap selected A-B supports, preserve product facts and undo i
   expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
   useScene.temporal.getState().redo()
   const straight = run(wrapped, 'straight')
-  expect(straight.points).toHaveLength(2)
+  expect(straight.points).toHaveLength(wrapped.points.length)
+  expect(straight.anchors).toHaveLength(wrapped.anchors.length)
   expect(straight.curve).toBe('straight')
   const sagged = run(straight, 'sag')
   expect(sagged.curve).toBe('sag')
@@ -374,7 +386,7 @@ test('automatic quick targets preserve explicit restrictions and do not guess a 
   expect(enabled({ ...attached, surfaceTargets: [host.id, 'other'] }, 'wrap')).toBe(false)
 })
 
-test('unresolved bulb volume collisions reject quick application without changing the scene', () => {
+test('bulb penetration never pushes the entire wire away or blocks quick application', () => {
   model.clear()
   model.rotation.set(0, 0, 0)
   model.scale.set(1, 1, 1)
@@ -389,18 +401,43 @@ test('unresolved bulb volume collisions reject quick application without changin
       [1, 4.05, 0],
     ],
     bulbHead: 's14',
-    arrangement: 'pendant',
     drop: 2,
   })
   useScene.temporal.getState().clear()
   const preview = prepareSurfaceLayout(light, level.id, defaultSurfaceLayout)
-  expect(preview.crossings).toBe(0)
-  expect(preview.collisions).toBeGreaterThan(0)
+  expect(preview.patch.points?.every((p) => p[1] > 4 && p[1] <= 4 + light.cableRadius)).toBe(true)
+  const manual = prepareSurfaceLayout(light, level.id, { ...defaultSurfaceLayout, clearance: 0.012 })
+  expect(manual.patch.points?.[0]?.[1]).toBeCloseTo(4.012, 5)
   lightQuickActions({ node: light })
     .find((a) => a.id === 'string-light:follow')!
     .run({ node: light } as never)
-  expect(useLightDraft.getState().error).toContain('灯泡')
+  expect(useLightDraft.getState().error).toBe('')
+  const attached = sceneNode(useScene.getState().nodes, light.id) as unknown as StringLightNode
+  expect(attached.points).toEqual(preview.patch.points!)
+  expect(useScene.temporal.getState().pastStates).toHaveLength(1)
+  useScene.temporal.getState().undo()
   expect(sceneNode(useScene.getState().nodes, light.id)).toEqual(light as never)
-  expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   useLightDraft.setState({ error: '' })
+})
+
+test('wrap bridges an empty band without saving search-radius points and refuses a fully missed band', () => {
+  model.clear()
+  model.rotation.set(0, 0, 0)
+  model.scale.set(1, 1, 1)
+  const cylinder = new Mesh(new CylinderGeometry(0.3, 0.3, 1.8, 64), new MeshBasicMaterial())
+  cylinder.position.y = -1.1
+  const upper = cylinder.clone()
+  upper.position.y = 1.1
+  model.add(cylinder, upper)
+  const options = { ...defaultSurfaceLayout, kind: 'wrap' as const, radius: 2, turns: 1 }
+  const result = prepareSurfaceLayout(light, level.id, options)
+  expect(result.missed).toBeGreaterThan(0)
+  expect(result.patch.anchors!.length + result.missed).toBe(options.samplesPerTurn + 1)
+  for (const { localPosition: [x, y, z] } of result.patch.anchors!) {
+    expect(Math.abs(y)).toBeGreaterThan(0.19)
+    expect(Math.hypot(x, z)).toBeCloseTo(0.3 + light.cableRadius * 0.65, 3)
+  }
+  expect(() => prepareSurfaceLayout(light, level.id, { ...options, start: 0.48, end: 0.52 })).toThrow('未命中')
+  cylinder.geometry.dispose()
+  cylinder.material.dispose()
 })

@@ -11,7 +11,6 @@ import {
   isSlotMaterialName,
   itemClipRegistry,
   LIBRARY_MATERIAL_REF_PREFIX,
-  type LightEffect,
   SCENE_MATERIAL_REF_PREFIX,
   sceneRegistry,
   toLibraryMaterialRef,
@@ -20,21 +19,24 @@ import {
   useRegistry,
   useScene,
 } from '@pascal-app/core'
+import { readDecorationGuide } from '@pascal-app/core/schema'
 import {
+  bindModelLights,
   bindScenePlaybackMixer,
-  type ColorPreset,
   configureKtx2Support,
+  ktx2Loader,
+  whenKtx2Ready,
   createDefaultMaterial,
-  createSurfaceRoleMaterial,
   ErrorBoundary,
   glassMaterial,
   NodeRenderer,
   type RenderShading,
   resolveCdnUrl,
   resolveMaterialRef,
+  sceneLightsEnabled,
   stampPascalTextureRef,
-  useItemLightPool,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useAnimations } from '@react-three/drei'
@@ -51,14 +53,15 @@ import {
   useState,
 } from 'react'
 import type { AnimationAction, AnimationClip, Group, Material, Mesh, Object3D } from 'three'
-import { MathUtils, Texture } from 'three'
+import { MathUtils, Texture, Vector3 } from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { clone as cloneModel } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { positionLocal, smoothstep, time } from 'three/tsl'
 import { BlockFaceHostFrame } from '../shared/block-face-host'
 import { RoofFaceHostFrame } from '../shared/roof-face-host'
-import { cancelItemModelLoad, getUnavailableItemAsset, ItemGLTFLoader } from './model-loader'
+import { cancelItemModelLoad, getUnavailableItemAsset, ItemGLTFLoader, placementModelUrl } from './model-loader'
 
 type MutableMaterial = Material & {
   depthTest?: boolean
@@ -167,21 +170,17 @@ const resolveItemMaterial = (
   slotId: string | null,
   curatedRef: string | undefined,
   {
-    colorPreset,
     nodeSlots,
     sceneMaterials,
     shading,
-    textures,
   }: {
-    colorPreset: ColorPreset
     nodeSlots: ItemNode['slots']
-    sceneMaterials: SceneMaterials
+    sceneMaterials: SceneMaterials | undefined
     shading: RenderShading
-    textures: boolean
   },
 ): Material => {
-  // Monochrome (textures off): collapse to the themed furnishing clay colour.
-  if (!textures) return createSurfaceRoleMaterial('furnishing', colorPreset)
+  // White-model shading is a draw override. Keep authored materials on the
+  // source meshes so the same static batches also retain their alpha masks.
   if (authoredMaterial.name.toLowerCase() === 'glass') return glassMaterial
   if (slotId != null) {
     const override = resolveMaterialRef(nodeSlots?.[slotId], sceneMaterials, shading)
@@ -190,15 +189,11 @@ const resolveItemMaterial = (
     if (curated) return curated
     return authoredMaterial
   }
-  // Colored (textures on): show the item's real authored material — its
-  // textures, vertex colours, and default colours — for every item, not just
-  // slot-authored ones (no more strip-to-clay default).
   return authoredMaterial
 }
 
 const BrokenItemFallback = ({ node }: { node: ItemNode }) => {
   const handlers = useNodeEvents(node, 'item')
-  const shading = useViewer((s) => s.shading)
   const isExporting = useViewer((s) => s.isExporting)
   const [w, h, d] = getScaledDimensions(node)
   const material = useMemo(() => {
@@ -225,13 +220,37 @@ const BrokenItemFallback = ({ node }: { node: ItemNode }) => {
 let itemDracoLoader: DRACOLoader | null = null
 
 const configureItemModelLoader = (loader: ItemGLTFLoader, renderer: unknown) => {
-  configureKtx2Support(loader, renderer)
+  if (renderer) configureKtx2Support(loader, renderer)
+  else loader.setKTX2Loader(ktx2Loader)
   if (!itemDracoLoader) {
     itemDracoLoader = new DRACOLoader(loader.manager)
     itemDracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.5/')
   }
   loader.setDRACOLoader(itemDracoLoader)
   loader.setMeshoptDecoder(MeshoptDecoder)
+}
+
+// Start decoding the local catalog as soon as the device is configured. The
+// mounted meshes consume the same Suspense entries, including cancellation and retry.
+export function preloadSceneItems(nodes: Record<string, unknown>) {
+  let active = true
+  void whenKtx2Ready().then(() => {
+    if (!active) return
+    const urls = new Set<string>()
+    for (const raw of Object.values(nodes)) {
+      const item = raw as ItemNode | undefined
+      if (item?.type !== 'item' || item.visible === false) continue
+      const src = item.asset?.src
+      if (typeof src === 'string' && /^\/backlot\/oak\/[\w/-]+\.glb$/.test(src)) urls.add(src)
+      if (urls.size === 128) break
+    }
+    for (const url of urls) {
+      useLoader.preload(ItemGLTFLoader, url, (loader) => configureItemModelLoader(loader, null))
+    }
+  })
+  return () => {
+    active = false
+  }
 }
 
 type LoadedItemGltf = GLTF & {
@@ -489,7 +508,8 @@ export const ItemRenderer = ({ node: storeNode }: { node: ItemNode }) => {
   const faceNode =
     liveOverrides?.parentId &&
     sceneNodes[liveOverrides.parentId as AnyNodeId]?.type === 'level' &&
-    committed?.type === 'item' && committed.blockFaceId
+    committed?.type === 'item' &&
+    committed.blockFaceId
       ? committed
       : node
   if (faceNode.blockFaceId && faceNode.parentId) {
@@ -524,7 +544,6 @@ function getPreviewMaterial(shading: RenderShading): Material {
 }
 
 const PreviewModel = ({ node }: { node: ItemNode }) => {
-  const shading = useViewer((s) => s.shading)
   const isExporting = useViewer((s) => s.isExporting)
   const [w, h, d] = getScaledDimensions(node)
   // Loading placeholder — must never land in an exported GLB.
@@ -537,7 +556,7 @@ const PreviewModel = ({ node }: { node: ItemNode }) => {
 }
 
 const LoadedItemPreview = ({ node }: { node: ItemNode }) => {
-  const gltf = useItemGltf(resolveCdnUrl(node.asset.src) || '')
+  const gltf = useItemGltf(placementModelUrl(resolveCdnUrl(node.asset.src) || ''))
   if (getUnavailableItemAsset(gltf)) return <PreviewModel node={node} />
   return (
     <group rotation={node.rotation} scale={node.scale}>
@@ -565,7 +584,6 @@ export const ItemPreview = ({ node }: { node: ItemNode }) => {
 }
 
 const ClearPreviewModel = ({ node }: { node: ItemNode }) => {
-  const shading = useViewer((s) => s.shading)
   const [w, h, d] = getScaledDimensions(node)
   const material = useMemo(() => {
     const next = createDefaultMaterial('#ef4444', 1, shading) as MutableMaterial
@@ -594,7 +612,7 @@ const ModelRenderer = ({ node, markSettled }: { node: ItemNode; markSettled: () 
 }
 
 const LoadedModelRenderer = ({
-  gltf: { scene, nodes, animations },
+  gltf: { scene, animations },
   node,
   markSettled,
 }: {
@@ -603,6 +621,25 @@ const LoadedModelRenderer = ({
   markSettled: () => void
 }) => {
   const ref = useRef<Group>(null!)
+
+  // Read only the model's own roots. Child items may carry independent guides.
+  const guide = useMemo(() => readDecorationGuide(scene.children), [scene])
+  useEffect(() => {
+    const host = sceneRegistry.nodes.get(node.id)
+    const model = ref.current
+    if (!guide || !host || !model) return
+    model.updateMatrix()
+    const scale = new Vector3(...node.scale)
+    host.userData.decorationGuide = {
+      mode: guide.mode,
+      points: guide.points.map((p) =>
+        new Vector3(...p).applyMatrix4(model.matrix).multiply(scale).toArray(),
+      ),
+    }
+    return () => {
+      delete host.userData.decorationGuide
+    }
+  }, [guide, node.id, node.scale, node.asset])
 
   // Mounting past the suspense gate means the GLB resolved — the item's build
   // work is done (`ItemSystem` may clear its dirty mark, scene-ready may fire).
@@ -614,16 +651,37 @@ const LoadedModelRenderer = ({
     if (group) group.userData.itemHasAnimations = animations.length > 0
     markSettled()
   }, [markSettled, node.id, animations])
-  const shading = useViewer((s) => s.shading)
-  const textures = useViewer((s) => s.textures)
-  const colorPreset = useViewer((s) => s.colorPreset)
-  const sceneMaterials = useScene((s) => s.materials)
+  const { instance, meshEntries, hasCurated, hasGlassSlot } = useMemo(() => {
+    const instance = cloneModel(scene)
+    const meshEntries: { mesh: Mesh; captured: CapturedItemMaterialData }[] = []
+    let hasCurated = false
+    let hasGlassSlot = false
+    instance.traverse((child) => {
+      const mesh = child as Mesh
+      if (!mesh.isMesh) return
+      if (mesh.name === 'cutout') {
+        mesh.visible = false
+        return
+      }
+      const captured = captureItemMeshMaterials(mesh)
+      meshEntries.push({ mesh, captured })
+      if (isCapturedMaterialArray(captured)) {
+        hasCurated ||= captured.curatedRefs.some(Boolean)
+        hasGlassSlot ||= captured.authoredMaterials.some(isGlassMaterial)
+      } else {
+        hasCurated ||= !!captured.curatedRefs
+        hasGlassSlot ||= isGlassMaterial(captured.authoredMaterials)
+      }
+    })
+    return { instance, meshEntries, hasCurated, hasGlassSlot }
+  }, [scene])
+  const hasOverrides = hasCurated || Object.keys(node.slots ?? {}).length > 0
+  const textures = useViewer((s) => (hasOverrides || hasGlassSlot ? s.textures : true))
+  const lights = useViewer(sceneLightsEnabled)
+  const sceneMaterials = useScene((s) => (hasOverrides ? s.materials : undefined))
   // Freeze the interactive definition at mount — asset schemas don't change at runtime
   const interactiveRef = useRef(node.asset.interactive)
-
-  if (nodes.cutout) {
-    nodes.cutout.visible = false
-  }
+  const world = useThree((s) => s.scene)
 
   const handlers = useNodeEvents(node, 'item')
 
@@ -643,27 +701,8 @@ const LoadedModelRenderer = ({
     const root = ref.current
     if (!root) return
 
-    const meshEntries: { mesh: Mesh; captured: CapturedItemMaterialData }[] = []
-
-    root.traverse((child) => {
-      if (!(child as Mesh).isMesh) return
-
-      const mesh = child as Mesh
-      if (mesh.name === 'cutout') {
-        child.visible = false
-      }
-
-      const captured = captureItemMeshMaterials(mesh)
-      if (mesh.name !== 'cutout') meshEntries.push({ mesh, captured })
-    })
-
-    const materialOptions = {
-      colorPreset,
-      nodeSlots: node.slots,
-      sceneMaterials,
-      shading,
-      textures,
-    }
+    const materialOptions = { nodeSlots: node.slots, sceneMaterials, shading }
+    let batchMaterialChanged = false
 
     for (const { mesh, captured } of meshEntries) {
       let hasGlass = false
@@ -687,6 +726,8 @@ const LoadedModelRenderer = ({
           captured.curatedRefs,
           materialOptions,
         )
+        // Only single-material meshes can participate in the static batch.
+        if (mesh.material !== nextMaterial) batchMaterialChanged = true
         mesh.material = nextMaterial
         hasGlass = isGlassMaterial(nextMaterial)
       }
@@ -694,13 +735,22 @@ const LoadedModelRenderer = ({
       mesh.castShadow = !hasGlass
       mesh.receiveShadow = !hasGlass
     }
-  }, [shading, textures, colorPreset, node.slots, sceneMaterials])
+    if (batchMaterialChanged) useScene.getState().markDirty(node.id)
+    return bindModelLights(world, root, node.id, node.asset, { enabled: lights, textures })
+  }, [
+    world,
+    node.id,
+    node.asset,
+    textures,
+    lights,
+    node.slots,
+    sceneMaterials,
+    meshEntries,
+  ])
 
   const interactive = interactiveRef.current
   const animEffect =
     interactive?.effects.find((e): e is AnimationEffect => e.kind === 'animation') ?? null
-  const lightEffects =
-    interactive?.effects.filter((e): e is LightEffect => e.kind === 'light') ?? []
 
   // Expose this item's ambient clip (e.g. a fan's spin) to the GLB bake. The
   // catalog GLB owns the clip; it isn't in the scene graph, so the export can't
@@ -716,14 +766,14 @@ const LoadedModelRenderer = ({
     }
   }, [node.id, animEffect, animations])
 
-  // useGLTF caches scenes, and Clone shares child geometry/material references.
-  // Undo can unmount one item while another clone of the same asset still needs them.
+  // Mount one scene root per instance. SkeletonUtils remaps the bones and
+  // shares the loaded geometry and materials without a React tree per mesh.
   return (
     <>
       <group scale={node.scale}>
-        <Clone
+        <primitive
           dispose={null}
-          object={scene}
+          object={instance}
           position={node.asset.offset}
           ref={ref}
           rotation={node.asset.rotation}
@@ -740,15 +790,6 @@ const LoadedModelRenderer = ({
           rootRef={ref}
         />
       )}
-      {lightEffects.map((effect, i) => (
-        <ItemLightRegistrar
-          effect={effect}
-          index={i}
-          interactive={interactive!}
-          key={i}
-          nodeId={node.id}
-        />
-      ))}
     </>
   )
 }
@@ -833,26 +874,6 @@ const ItemAnimation = ({
       }
     }
   })
-
-  return null
-}
-
-const ItemLightRegistrar = ({
-  nodeId,
-  effect,
-  interactive,
-  index,
-}: {
-  nodeId: AnyNodeId
-  effect: LightEffect
-  interactive: Interactive
-  index: number
-}) => {
-  useEffect(() => {
-    const key = `${nodeId}:${index}`
-    useItemLightPool.getState().register(key, nodeId, effect, interactive)
-    return () => useItemLightPool.getState().unregister(key)
-  }, [nodeId, index, effect, interactive])
 
   return null
 }

@@ -73,11 +73,14 @@ const COLLIDER_EXCLUDED_KINDS = new Set(['zone', 'spawn', 'ceiling', 'roof', 'do
 
 const colliderMaterial = new MeshBasicMaterial({ visible: false })
 
-const keyboardMap: Array<{ name: Exclude<keyof MovementInput, 'joystick'>; keys: string[] }> = [
-  { name: 'forward', keys: ['ArrowUp'] },
-  { name: 'backward', keys: ['ArrowDown'] },
-  { name: 'leftward', keys: ['ArrowLeft'] },
-  { name: 'rightward', keys: ['ArrowRight'] },
+export const WALKTHROUGH_KEYS: Array<{
+  name: Exclude<keyof MovementInput, 'joystick'>
+  keys: string[]
+}> = [
+  { name: 'forward', keys: ['ArrowUp', 'KeyW'] },
+  { name: 'backward', keys: ['ArrowDown', 'KeyS'] },
+  { name: 'leftward', keys: ['ArrowLeft', 'KeyA'] },
+  { name: 'rightward', keys: ['ArrowRight', 'KeyD'] },
   { name: 'jump', keys: ['Space'] },
   { name: 'run', keys: ['ShiftLeft', 'ShiftRight'] },
 ]
@@ -475,7 +478,7 @@ export function GlbWalkthroughController({ url }: { url: string }) {
   if (!(world && start)) return null
 
   return (
-    <KeyboardControls map={keyboardMap}>
+    <KeyboardControls map={WALKTHROUGH_KEYS}>
       <BVHEcctrl
         acceleration={26}
         airDragFactor={0.3}

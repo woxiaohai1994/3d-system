@@ -16,9 +16,13 @@ import { appendLightPoint } from '../../../string-lights-plugin/src/drafting'
 import {
   beginLightDrawing,
   finishLightDrawing,
+  placeLightLine,
+  undoPlacedLine,
+  undoDrawingPoint,
 } from '../../../string-lights-plugin/src/drawing-session'
+import { chooseFace, choosePart } from '../../../string-lights-plugin/src/install-plan'
 import { LightSettings, type StringLightNode } from '../../../string-lights-plugin/src/schema'
-import { useLightDraft } from '../../../string-lights-plugin/src/store'
+import { allowDraftExit, useLightDraft } from '../../../string-lights-plugin/src/store'
 import { lightSurfaceScope } from '../../../string-lights-plugin/src/surface-scope'
 import { querySceneSurface } from '../../packages/editor/src/lib/scene-surface-query'
 
@@ -99,21 +103,16 @@ test('preselecting a house does not restrict ordinary drawing; two different-lev
   const b = querySceneSurface(new Ray(new Vector3(0, 10, 3), new Vector3(0, -1, 0)), scope)!
   expect(a.targetId).toBe(eave.id)
   expect(b.targetId).toBe(fence.id)
-  appendLightPoint(
-    a.point,
-    [{ index: 0, nodeId: a.targetId, localPosition: a.localPoint, referencePosition: a.point }],
-    lower.id,
-  )
-  appendLightPoint(
-    b.point,
-    [
-      ...useLightDraft.getState().anchors,
-      { index: 1, nodeId: b.targetId, localPosition: b.localPoint, referencePosition: b.point },
-    ],
-    lower.id,
-  )
-  const id = useLightDraft.getState().nodeId!
-  finishLightDrawing()
+  appendLightPoint(a.point, [
+    { index: 0, nodeId: a.targetId, localPosition: a.localPoint, referencePosition: a.point },
+  ])
+  appendLightPoint(b.point, [
+    ...useLightDraft.getState().anchors,
+    { index: 1, nodeId: b.targetId, localPosition: b.localPoint, referencePosition: b.point },
+  ])
+  expect(useLightDraft.getState().nodeId).toBeNull()
+  expect(finishLightDrawing()).toBe(true)
+  const [id] = useViewer.getState().selection.selectedIds
   const node = useScene.getState().nodes[id as never] as unknown as StringLightNode
   expect(node.anchors.map((a) => a.nodeId)).toEqual([eave.id, fence.id])
   expect(node.points[0]![1]).toBeCloseTo(5.1)
@@ -128,7 +127,10 @@ test('explicit target restriction stays explicit, and a later ordinary drawing l
     settings: LightSettings.parse({ surfaceSnap: false, surfaceTargets: [fence.id] }),
   })
   beginLightDrawing()
-  expect(useLightDraft.getState().settings.surfaceSnap).toBe(false)
+  // Starting a new path drops the previous draft's target and height lock.
+  expect(useLightDraft.getState().settings.surfaceSnap).toBe(true)
+  expect(useLightDraft.getState().settings.surfaceTargets).toEqual([])
+  beginLightDrawing([fence.id])
   expect(useLightDraft.getState().settings.surfaceTargets).toEqual([fence.id])
   beginLightDrawing([eave.id])
   expect(useLightDraft.getState().guideOnly).toBe(true)
@@ -140,7 +142,7 @@ test('explicit target restriction stays explicit, and a later ordinary drawing l
 test('a first-point draft has a visible plan marker and does not commit a scene object', () => {
   beginLightDrawing()
   const before = Object.keys(useScene.getState().nodes).length
-  appendLightPoint([1, 3, 2], [], lower.id)
+  appendLightPoint([1, 3, 2], [])
   expect(Object.keys(useScene.getState().nodes)).toHaveLength(before)
   const node = stringLightDefinition.schema.parse({
     ...LightSettings.parse({}),
@@ -163,4 +165,90 @@ test('a first-point draft has a visible plan marker and does not commit a scene 
     ).toBe(true)
   finishLightDrawing()
   expect(Object.keys(useScene.getState().nodes)).toHaveLength(before)
+})
+
+test('placing multiple lines keeps the same host and saves only confirmed paths in one undo step', () => {
+  beginLightDrawing(undefined, 'auto')
+  useLightDraft.setState({
+    install: { selected: [fence.id], focus: true, excluded: [], scope: 'single', parts: [] },
+  })
+  const hover = (y: number) =>
+    chooseFace({
+      corners: [
+        [-2, 1, 3],
+        [2, 1, 3],
+        [2, 1.4, 3],
+        [-2, 1.4, 3],
+      ],
+      edge: 0,
+      normal: [0, 0, 1],
+      section: [
+        [-2, y, 3],
+        [2, y, 3],
+      ],
+    })
+  const lights = () =>
+    Object.values(useScene.getState().nodes).filter(
+      (n) => (n.type as string) === 'xiaohai:string-light',
+    ) as unknown as StringLightNode[]
+  hover(1.05)
+  expect(allowDraftExit()).toBe(true)
+  expect(placeLightLine()).toBe(true)
+  undoPlacedLine()
+  hover(1.13)
+  expect(finishLightDrawing()).toBe(false)
+  expect(lights()).toHaveLength(0)
+  hover(1.05)
+  expect(placeLightLine()).toBe(true)
+  expect(useLightDraft.getState().install?.focus).toBe(true)
+  expect(useLightDraft.getState().automatic).toBe(fence.id)
+  expect(useLightDraft.getState().points).toEqual([])
+  hover(1.05)
+  expect(placeLightLine()).toBe(false)
+  hover(1.2)
+  expect(placeLightLine()).toBe(true)
+  undoPlacedLine()
+  expect(useLightDraft.getState().install?.lines).toHaveLength(1)
+  hover(1.35)
+  expect(placeLightLine()).toBe(true)
+  hover(1.27)
+  expect(lights()).toHaveLength(0)
+  expect(finishLightDrawing()).toBe(true)
+  expect(lights().map((n) => n.points[0]![1])).toEqual([1.05, 1.35])
+  expect(lights().every((n) => n.anchors.every((a) => a.nodeId === fence.id))).toBe(true)
+  expect(useViewer.getState().selection.selectedIds).toEqual([lights()[1]!.id])
+  expect(useLightDraft.getState().install).toBeUndefined()
+  useScene.temporal.getState().undo()
+  expect(lights()).toHaveLength(0)
+})
+
+test('two supports on a scanned model return to line hover and can be followed by a traced path', () => {
+  beginLightDrawing(undefined, 'auto')
+  useLightDraft.setState({
+    install: { selected: [fence.id], focus: true, excluded: [], scope: 'single', parts: [] },
+  })
+  choosePart(undefined, false, 'segment')
+  appendLightPoint([-2, 1, 3], [])
+  undoDrawingPoint()
+  expect(useLightDraft.getState().automatic).toBe(fence.id)
+  choosePart(undefined, false, 'segment')
+  appendLightPoint([-2, 1, 3], [])
+  appendLightPoint([2, 1, 3], [])
+  expect(placeLightLine()).toBe(true)
+  expect(useLightDraft.getState().automatic).toBe(fence.id)
+  expect(useLightDraft.getState().install?.manual).toBeUndefined()
+  choosePart(undefined, false, 'line')
+  appendLightPoint([-2, 1.3, 3], [])
+  appendLightPoint([0, 1.3, 3], [])
+  appendLightPoint([2, 1.2, 3], [])
+  expect(placeLightLine()).toBe(true)
+  expect(useLightDraft.getState().install?.manual).toBe('line')
+  appendLightPoint([-2, 1.4, 3], [])
+  appendLightPoint([2, 1.4, 3], [])
+  expect(finishLightDrawing()).toBe(true)
+  const lights = Object.values(useScene.getState().nodes).filter(
+    (n) => (n.type as string) === 'xiaohai:string-light',
+  ) as unknown as StringLightNode[]
+  expect(lights.map((n) => n.points.length)).toEqual([2, 3, 2])
+  expect(lights.every((n) => n.surfaceTargets[0] === fence.id)).toBe(true)
 })

@@ -197,6 +197,13 @@ describe('isSelectionHighlightEnabled', () => {
   test('returns false when the definition explicitly opts out', () => {
     registerNode(makeDefinition('paint-layer', { capabilities: { selectionHighlight: false } }))
     expect(isSelectionHighlightEnabled('paint-layer')).toBe(false)
+    expect(isSelectionHighlightEnabled('paint-layer', true)).toBe(false)
+  })
+
+  test('a color editing surface can show only a hover outline', () => {
+    registerNode(makeDefinition('lights', { capabilities: { selectionHighlight: 'hover' } }))
+    expect(isSelectionHighlightEnabled('lights')).toBe(false)
+    expect(isSelectionHighlightEnabled('lights', true)).toBe(true)
   })
 })
 
@@ -376,6 +383,27 @@ describe('inspector extensions', () => {
     expect(getInspectorExtensions('wall')).toEqual([extension])
     expect(getInspectorExtensions('slab')).toEqual([extension])
     expect(getInspectorExtensions('roof')).toEqual([])
+  })
+
+  test('wildcards include future kinds once, honor exclusions and keep load order', async () => {
+    const all = makeExtension('test:plugin:badge', ['*', 'wall'], {
+      excludeKinds: ['level'],
+      treeBadge: async () => ({ default: () => null }),
+    })
+    const wall = makeExtension('test:plugin:wall', ['wall'])
+    await loadPlugin({ id: 'test:plugin', apiVersion: 1, inspectorExtensions: [all, wall] })
+
+    expect(getInspectorExtensions('wall')).toEqual([all, wall])
+    expect(getInspectorExtensions('level')).toEqual([])
+    expect(getInspectorExtensions('future-kind')[0]?.treeBadge).toBe(all.treeBadge)
+
+    const restore = nodeRegistry._snapshot()
+    const replacement = makeExtension(all.id, ['door'])
+    await loadPlugin({ id: 'test:plugin', apiVersion: 1, inspectorExtensions: [replacement] })
+    expect(getInspectorExtensions('wall')).toEqual([wall])
+    expect(getInspectorExtensions('door')).toEqual([replacement])
+    restore()
+    expect(getInspectorExtensions('wall')).toEqual([all, wall])
   })
 
   test('extensions from separate plugins accumulate in load order', async () => {

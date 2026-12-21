@@ -19,6 +19,7 @@ import {
   type ZoneNode,
 } from '@pascal-app/core'
 import {
+  runViewportFrames,
   getPascalTextureRef,
   getUncutWallGeometry,
   isViewerPresentationTextureBorrowed,
@@ -137,7 +138,12 @@ export function withExportDeadline<Result>(
  * `useViewer.setExporting(true)` first and reset it after the export. */
 export function nextFrames(): Promise<void> {
   return new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    let remaining = 2
+    const stop = runViewportFrames(() => {
+      if (--remaining) return
+      stop()
+      resolve()
+    })
   })
 }
 

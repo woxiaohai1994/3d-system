@@ -9,6 +9,7 @@ import {
   type ReactNode,
   Suspense,
   useEffect,
+  useMemo,
   useSyncExternalStore,
 } from 'react'
 import { I18nText, useI18n } from '../../../i18n'
@@ -18,6 +19,8 @@ import {
   managedPluginIds,
   showsPluginManager,
 } from '../../../lib/plugin-panels'
+import { preloadedComponent } from '../../../lib/preloaded-component'
+import { preparePanelTargetSelection } from '../../../lib/selection-routing'
 import useEditor from '../../../store/use-editor'
 import { ErrorBoundary } from '../primitives/error-boundary'
 import type { ExtraPanel } from './icon-rail'
@@ -70,30 +73,33 @@ function PluginPanelCrashed({ label }: { label: string }) {
   )
 }
 
-// `React.lazy` must be called once per loader so the resolved component keeps a
-// stable identity across renders (otherwise switching panels remounts the tree
-// every time the sidebar re-renders). Cache the wrapped component by its loader.
-const wrappedPanelCache = new WeakMap<EditorHostPanel['component'], ComponentType>()
+// Keep a stable component per registered panel. Two panels can share a loader
+// while declaring different selection behavior.
+const wrappedPanelCache = new WeakMap<EditorHostPanel, ComponentType>()
 
 function resolvePanelComponent(panel: EditorHostPanel): ComponentType {
-  const cached = wrappedPanelCache.get(panel.component)
+  const cached = wrappedPanelCache.get(panel)
   if (cached) return cached
   const Lazy = lazy(panel.component)
-  const Wrapped: ComponentType = () => (
-    <ErrorBoundary fallback={<PluginPanelCrashed label={panel.label} />}>
-      <Suspense
-        fallback={
-          <div className="p-4 text-sidebar-foreground/50 text-sm">
-            <I18nText message="Loading…" />
-          </div>
-        }
-      >
-        <Lazy />
-      </Suspense>
-    </ErrorBoundary>
-  )
+  const Wrapped: ComponentType = () => {
+    const Panel = useMemo(() => preloadedComponent(panel.component) ?? Lazy, [])
+    useEffect(() => preparePanelTargetSelection(panel), [])
+    return (
+      <ErrorBoundary fallback={<PluginPanelCrashed label={panel.label} />}>
+        <Suspense
+          fallback={
+            <div className="p-4 text-sidebar-foreground/50 text-sm">
+              <I18nText message="Loading…" />
+            </div>
+          }
+        >
+          <Panel />
+        </Suspense>
+      </ErrorBoundary>
+    )
+  }
   Wrapped.displayName = `PluginPanel(${panel.id})`
-  wrappedPanelCache.set(panel.component, Wrapped)
+  wrappedPanelCache.set(panel, Wrapped)
   return Wrapped
 }
 

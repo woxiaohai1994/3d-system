@@ -148,11 +148,7 @@ import {
 import { FloorplanStairLayer } from '../editor-2d/renderers/floorplan-stair-layer'
 import { FloorplanVoronoiLayer } from '../editor-2d/renderers/floorplan-voronoi-layer'
 import { buildSvgPolylinePath, formatPolygonPath, getArcPlanPoint } from '../editor-2d/svg-paths'
-import { FloorplanMotionDrawing } from '../scene-camera/floorplan-motion-drawing'
-import {
-  FloorplanMotionReferenceLayer,
-  FloorplanMoveRecordingPath,
-} from '../scene-camera/motion-reference-layer'
+
 import { snapFenceDraftPoint } from '../tools/fence/fence-drafting'
 import { snapToHalf } from '../tools/item/placement-math'
 import {
@@ -9291,25 +9287,10 @@ export function FloorplanPanel({
       }
 
       if (isRoofBuildActive) {
-        // Roof is placed as a footprint (no directional draw → polygon context:
-        // grid / lines / off, no angle lock). Mode-driven, matching the chip:
-        // `grid` quantizes via `getSnappedFloorplanPoint` (step 0 in non-grid
-        // modes), `lines` pulls onto alignment, `off` is free.
-        const snappedPoint = alignFloorplanDraftPoint(getSnappedFloorplanPoint(planPoint), {
-          applySnap: isMagneticSnapActive(),
-        })
-        emitFloorplanGridEvent('move', snappedPoint, event)
-        setCursorPoint((previousPoint) =>
-          previousPoint && pointsEqual(previousPoint, snappedPoint) ? previousPoint : snappedPoint,
-        )
-
-        if (roofDraftStart) {
-          setRoofDraftEnd((previousPoint) =>
-            previousPoint && pointsEqual(previousPoint, snappedPoint)
-              ? previousPoint
-              : snappedPoint,
-          )
-        }
+        // The roof tool publishes the same fitted endpoints for both views.
+        emitFloorplanGridEvent('move', planPoint, event)
+        const point = useFloorplanDraftPreview.getState().roofDraftEnd ?? planPoint
+        setCursorPoint((previous) => previous && pointsEqual(previous, point) ? previous : point)
         return
       }
 
@@ -9596,7 +9577,6 @@ export function FloorplanPanel({
       levelId,
       publishFloorplanNavigationPose,
       referenceScaleDraft,
-      roofDraftStart,
       siteVertexDragState,
       surfaceSize.height,
       surfaceSize.width,
@@ -9604,7 +9584,6 @@ export function FloorplanPanel({
       walls,
       setCursorPoint,
       setDraftEnd,
-      setRoofDraftEnd,
       setFenceDraftEnd,
     ],
   )
@@ -11438,7 +11417,6 @@ export function FloorplanPanel({
 
             <g
               data-floorplan-scene=""
-              data-motion-path-level={levelId}
               ref={floorplanSceneRef}
               transform={
                 floorplanSceneRotationDeg !== 0 ? `rotate(${floorplanSceneRotationDeg})` : undefined
@@ -11547,17 +11525,6 @@ export function FloorplanPanel({
                       `floorplan-wall-move-ghost-layer.tsx`. */}
                   <FloorplanWallMoveGhostLayer />
                 </g>
-                {isFloorplanOpen && (
-                  <>
-                    <FloorplanMotionReferenceLayer
-                      buildingPosition={buildingPosition}
-                      buildingRotationY={buildingRotationY}
-                      unitsPerPixel={floorplanUnitsPerPixel}
-                    />
-                    <FloorplanMoveRecordingPath levelId={levelId} />
-                    <FloorplanMotionDrawing levelId={levelId} unitsPerPixel={floorplanUnitsPerPixel} />
-                  </>
-                )}
                 <FloorplanMeasurementToolLayer />
                 <FloorplanRegisteredToolLayer />
                 {floorplanSceneSlot}

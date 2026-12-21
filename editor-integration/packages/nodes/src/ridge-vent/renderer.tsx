@@ -19,6 +19,7 @@ import {
   createSurfaceRoleMaterial,
   getRoofMaterialArray,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -84,7 +85,6 @@ const RidgeVentRenderer = ({ node: storeNode }: { node: RidgeVentNode }) => {
   const ref = useRef<THREE.Group>(null!)
   useRegistry(storeNode.id, 'ridge-vent', ref)
   const handlers = useNodeEvents(storeNode, 'ridge-vent')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -203,7 +203,6 @@ const RidgeVentRenderer = ({ node: storeNode }: { node: RidgeVentNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.material,
     node.materialPreset,
     segment,

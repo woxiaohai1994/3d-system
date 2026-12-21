@@ -4,11 +4,13 @@ import {
   MathUtils,
   type PerspectiveCamera,
   Quaternion,
+  Ray,
   Raycaster,
   Spherical,
   Vector2,
   Vector3,
 } from 'three'
+import type { RoomNavigation } from './room-navigation'
 import { querySceneSurface } from './scene-surface-query'
 
 export type CameraNavigationMode = {
@@ -56,6 +58,8 @@ function zoomScale(delta: number, speed: number) {
 /** A locked center constrains the existing engine; gestures and damping stay shared. */
 export class EditorCameraControls extends CameraControlsImpl {
   private orbitCenter: Vector3 | null = null
+  // Read on press so excluding a batch member never reframes the view.
+  panTargets?: () => readonly string[]
   private rotationPivot: Vector3 | null = null
   private pointerOrbitPivot: Vector3 | null = null
   private lastPointerOrbitPivot: Vector3 | null = null
@@ -64,6 +68,8 @@ export class EditorCameraControls extends CameraControlsImpl {
   private lastZoomDirection = 0
   private lastZoomCursor = new Vector2()
   fly = false
+  rooms?: RoomNavigation
+  private lastRoomPick = Number.NEGATIVE_INFINITY
 
   // The engine normally consumes at most one pointer move between renders.
   // A short second drag can begin and end before that render. Preserve the
@@ -156,21 +162,26 @@ export class EditorCameraControls extends CameraControlsImpl {
     const scale = zoomScale(delta, this.dollySpeed)
     const now = performance.now()
     const direction = Math.sign(scale - 1)
+    const rooms = this.orbitCenter || this.fly ? undefined : this.rooms
+    if (rooms?.active) {
+      rooms.input(this, direction, 0, now)
+      return
+    }
     const reversed = direction !== this.lastZoomDirection
     if (reversed && this.lastZoomDirection !== 0) this.freezeAtCurrentPose()
-    const radius = this._sphericalEnd.radius
+    let radius = this._sphericalEnd.radius
     if (radius <= 0) return
-    // A retreat must work immediately, even with the cursor on a nearby
-    // wall. Only approach needs a surface query. Reuse the picked plane
-    // during a scroll burst; invalidate on pointer travel and on reversal.
+    // Keep the same surface for a burst, but refresh near openings and on indoor retreat.
     const pick =
       reversed ||
+      (rooms && now - this.lastRoomPick > 160) ||
       now - this.lastZoomInput > 180 ||
       Math.abs(this.lastZoomCursor.x - x) > 0.045 ||
       Math.abs(this.lastZoomCursor.y - y) > 0.045
     this.lastZoomDirection = direction
     this.lastZoomInput = now
     if (pick) {
+      this.lastRoomPick = now
       this.zoomSurface = null
       this.lastZoomCursor.set(x, y)
       if (scale < 1) {
@@ -178,29 +189,67 @@ export class EditorCameraControls extends CameraControlsImpl {
         const raycaster = new Raycaster()
         raycaster.setFromCamera(this.lastZoomCursor, this.camera)
         const hit = querySceneSurface(raycaster.ray, {
+          targetIds: this.panTargets?.(),
           excludeIds: [...sceneRegistry.nodes]
             .filter(([, object]) => object.userData.cameraHelper)
             .map(([id]) => id),
           far: this.camera.far,
         })
         if (hit) this.zoomSurface = new Vector3(...hit.point)
+        rooms?.pick(raycaster.ray, hit, false)
+      } else if (rooms) {
+        const raycaster = new Raycaster()
+        this.camera.updateMatrixWorld()
+        raycaster.setFromCamera(this.lastZoomCursor, this.camera)
+        raycaster.ray.direction.negate()
+        rooms.pick(raycaster.ray, null, true)
       }
+    }
+    const limit = rooms?.input(this, direction, Math.abs(Math.log(scale)), now) ?? Infinity
+    if (rooms?.active) {
+      this.freezeAtCurrentPose()
+      this.lastZoomInput = Number.NEGATIVE_INFINITY
+      return
     }
     let distance = radius
     if (scale < 1 && this.zoomSurface) {
       const position = this.getPosition(new Vector3(), false)
       const forward = this.camera.getWorldDirection(new Vector3())
       const depth = this.zoomSurface.clone().sub(position).dot(forward)
+      // The previous room's orbit target can be closer than the next object.
+      // Advance the pivot and radius together, keeping both eye poses unchanged.
+      if (rooms && !rooms.bypass && pick && radius < 2.1 && depth > this._spherical.radius + 0.3) {
+        const offset = Math.min(depth - this._spherical.radius, 2.4 - radius)
+        this._target.addScaledVector(forward, offset)
+        this._targetEnd.addScaledVector(forward, offset)
+        this._lastDistance += offset
+        this._spherical.radius += offset
+        this._sphericalEnd.radius += offset
+        radius += offset
+        distance = radius
+      }
       const remaining = depth - (this._spherical.radius - radius)
-      distance = Math.min(radius, Math.max(0, remaining))
+      distance = Math.min(distance, Math.max(0, remaining))
+      if (rooms?.state === 'detail') {
+        distance = Math.min(distance * 0.7, Math.max(0, remaining - this.camera.near - 0.015))
+      }
     }
-    const next = radius + distance * (scale - 1)
+    if (rooms?.indoor && !rooms.bypass) distance = Math.min(distance, 2.4)
+    const budget = Math.max(0, limit - Math.abs(radius - this._spherical.radius))
+    const travel = Math.min(distance * Math.abs(scale - 1), budget)
+    if (!travel) return
+    const next = radius + direction * travel
     const adjustedDelta = Math.log(next / radius) / (-Math.log(0.95) * this.dollySpeed)
     engineDolly(adjustedDelta, x, y)
   }
 
   protected override _zoomInternal = (delta: number, x: number, y: number) => {
     if (!Number.isFinite(delta)) return
+    // macOS sends a pinch as Ctrl+wheel, which the engine routes to optical zoom.
+    if (this.rooms && !this.rooms.bypass && !this.fly && !this.orbitCenter) {
+      this._dollyInternal(delta, x, y)
+      return
+    }
     // Accumulate against the destination; the displayed zoom still trails it while damping.
     const previous = this._zoomEnd
     this._zoomEnd = Math.max(
@@ -261,7 +310,33 @@ export class EditorCameraControls extends CameraControlsImpl {
     return this.setLookAt(position.x, position.y, position.z, target.x, target.y, target.z, false)
   }
 
+  keyboardTravel(travel: number, delta: number) {
+    const rooms = this.rooms
+    if (!rooms || this.fly || this.orbitCenter) return travel
+    const now = performance.now()
+    const sign = -Math.sign(travel)
+    if (!rooms.active && (this.lastZoomDirection !== sign || now - this.lastRoomPick > 100)) {
+      this.lastRoomPick = now
+      this.lastZoomInput = Number.NEGATIVE_INFINITY
+      this.lastZoomDirection = sign
+      const direction = this.camera
+        .getWorldDirection(new Vector3())
+        .setY(0)
+        .normalize()
+        .multiplyScalar(-sign)
+      const ray = new Ray(this.camera.position.clone(), direction)
+      rooms.pick(ray, sign < 0 ? querySceneSurface(ray, { far: 3 }) : null, sign > 0)
+    }
+    const limit = rooms.input(this, sign, Math.min(delta, 0.05) * 1.6, now, true)
+    if (rooms.active) this.freezeAtCurrentPose()
+    return -sign * Math.min(Math.abs(travel), limit, rooms.indoor ? delta * 2 : 0.2)
+  }
+
   override update(delta: number) {
+    if (this.rooms?.active) {
+      this.rooms.step(this, delta)
+      this._needsUpdate = true
+    }
     const dolly = this._isUserControllingDolly
     const zoom = this._isUserControllingZoom
     const smoothTime = this.smoothTime
@@ -286,13 +361,14 @@ export class EditorCameraControls extends CameraControlsImpl {
     return changed
   }
 
-  setOrbitCenter(target: Vector3 | null) {
+  setOrbitCenter(target: Vector3 | null, options?: { panTargets: () => readonly string[] }) {
+    this.panTargets = target ? options?.panTargets : undefined
     this.dollyToCursor = cameraNavigationSettings.dollyToCursor && !target
     if (!target) {
       this.orbitCenter = null
       return
     }
-    if (this.orbitCenter?.distanceToSquared(target) === 0) return
+    if (this.orbitCenter?.equals(target) && this._targetEnd.equals(target)) return
     this.orbitCenter = target.clone()
     const position = this.getPosition(new Vector3(), false)
     void this.setLookAt(position.x, position.y, position.z, target.x, target.y, target.z, false)
@@ -303,7 +379,9 @@ export class EditorCameraControls extends CameraControlsImpl {
   }
 
   override moveTo(x: number, y: number, z: number, enableTransition = false) {
-    if (!this.orbitCenter) return super.moveTo(x, y, z, enableTransition)
+    // A pannable focus translates the eye and orbit pivot together. A fixed
+    // focus instead keeps looking at its original point as the eye moves.
+    if (!this.orbitCenter || this.panTargets) return super.moveTo(x, y, z, enableTransition)
     const target = this.orbitCenter
     const position = this.getPosition(new Vector3()).add(
       new Vector3(x, y, z).sub(this.getTarget(new Vector3())),
@@ -401,7 +479,13 @@ export function stepKeyboardPan(
   }
   const step = (speed * Math.min(delta, 0.05)) / Math.hypot(horizontal, vertical)
   if (horizontal) void control.truck(horizontal * step, 0, false)
-  if (vertical) void control.forward(vertical * step, false)
+  if (vertical) {
+    const travel =
+      control instanceof EditorCameraControls
+        ? control.keyboardTravel(vertical * step, delta)
+        : vertical * step
+    if (travel) void control.forward(travel, false)
+  }
 }
 
 const keyNames = {
@@ -539,6 +623,8 @@ export function bindCameraNavigation({
     }
   }
   const keyUp = (event: KeyboardEvent) => {
+    if (event.key === 'Alt' && control instanceof EditorCameraControls && control.rooms)
+      control.rooms.bypass = false
     if (event.code.startsWith('Shift')) keys.fast = false
     const key = keyNames[event.code as keyof typeof keyNames]
     if (key && keys[key]) {
@@ -555,6 +641,7 @@ export function bindCameraNavigation({
     }
   }
   const pointerDown = (event: PointerEvent) => {
+    if (control instanceof EditorCameraControls && control.rooms) control.rooms.bypass = false
     calibrate()
     activate()
     if (!control.enabled) return
@@ -589,6 +676,7 @@ export function bindCameraNavigation({
     )
     // Freeze the surface hit on press so crossing other geometry cannot move the pivot.
     const hit = querySceneSurface(raycaster.ray, {
+      targetIds: control instanceof EditorCameraControls ? control.panTargets?.() : undefined,
       excludeIds: [...sceneRegistry.nodes]
         .filter(([, object]) => object.userData.cameraHelper)
         .map(([id]) => id),
@@ -632,7 +720,10 @@ export function bindCameraNavigation({
     if (event.pointerId === orbitPointer && !(event.buttons & 2)) endOrbit()
     if (event.pointerType !== 'touch' && event.buttons === 0) pointerUp(event)
   }
-  const onWheel = () => {
+  const onWheel = (event: WheelEvent) => {
+    if (control instanceof EditorCameraControls && control.rooms) {
+      control.rooms.bypass = event.altKey
+    }
     if (control.enabled) lastWheel = performance.now()
     activate()
     wheel()

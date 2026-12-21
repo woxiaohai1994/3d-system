@@ -1,4 +1,5 @@
 'use client'
+import { ChoiceMenu, Choice } from '@pascal-app/editor/ui/dropdown-menu'
 
 import { useI18n } from '@pascal-app/editor/i18n'
 import {
@@ -11,6 +12,7 @@ import {
   DialogTrigger,
 } from '@pascal-app/editor/ui/dialog'
 import { useEffect, useMemo, useState } from 'react'
+import { LightSlider } from './light-slider'
 import { EffectPreview } from './effect-preview'
 import { bulbColor } from './layout'
 import {
@@ -55,7 +57,6 @@ function ColorStrip({ preset, seed }: { preset: ColorPreset; seed: number }) {
     ...preset.patch,
     colors: preset.patch.colors.map((c) => (/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff')),
     blockSize: Math.max(1, preset.patch.blockSize || 1),
-    smart: true,
     seed,
   }
   return (
@@ -77,12 +78,7 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
   const saved = usePresetLibrary((s) => s[kind])
   const defaults = kind === 'colors' ? colorPresets : effectPresets
   const presets = useMemo(() => mergePresets<Draft>(defaults, saved), [defaults, saved])
-  const active = presets.find(
-    (p) =>
-      !mixed &&
-      matchesPreset(value, p.patch) &&
-      (!isColor(p) || p.patch.colorRule !== 'random' || value.smart),
-  )
+  const active = presets.find((p) => !mixed && matchesPreset(value, p.patch))
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<Draft>(presets[0]!)
   const [error, setError] = useState('')
@@ -93,9 +89,8 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
       () => setLoadError(true),
     )
   }, [])
-  const locked = (p: Draft) => isColor(p) && p.patch.colorRule === 'random' && !value.smart
   const apply = (p: Draft) =>
-    onChange(isColor(p) ? colorPresetPatch(p.id, value.smart, [p]) : effectPresetPatch(p.id, [p]))
+    onChange(isColor(p) ? colorPresetPatch(p.id, [p]) : effectPresetPatch(p.id, [p]))
   const select = (p: Draft) => {
     setDraft(structuredClone(p))
     setError('')
@@ -109,8 +104,6 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
     try {
       if (isColor(draft)) {
         const next = ColorPresetSchema.parse(draft)
-        if (applyNow && locked(next))
-          throw new Error(t('请先开启智能款。', 'Enable smart lights first.'))
         await savePreset('colors', next)
         if (applyNow) apply(next)
       } else {
@@ -153,8 +146,7 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
             className={cardClass}
             aria-label={name(p)}
             aria-pressed={active?.id === p.id}
-            disabled={locked(p)}
-            title={locked(p) ? t('开启智能款后可用', 'Enable smart lights first') : name(p)}
+            title={name(p)}
             onClick={() => apply(p)}
           >
             {isColor(p) ? (
@@ -168,9 +160,7 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
               <span className="min-w-0 truncate">{name(p)}</span>
               {isColor(p) && (
                 <span className="shrink-0 text-right text-[10px] opacity-70">
-                  {locked(p)
-                    ? t('需开启智能款', 'Smart lights required')
-                    : t(...holidayNames[p.holiday])}
+                  {t(...holidayNames[p.holiday])}
                 </span>
               )}
             </span>
@@ -287,21 +277,21 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
               {isColor(draft) ? (
                 <>
                   <ColorStrip preset={draft} seed={value.seed} />
-                  <label className="block space-y-1 text-xs text-muted-foreground">
+                  <div className="block space-y-1 text-xs text-muted-foreground">
                     <span>{t('适用节日', 'Holiday')}</span>
-                    <select
+                    <ChoiceMenu
                       aria-label={t('适用节日', 'Holiday')}
                       className={inputClass}
                       value={draft.holiday}
-                      onChange={(e) => setDraft({ ...draft, holiday: e.target.value as Holiday })}
+                      onPick={(picked) => setDraft({ ...draft, holiday: picked as Holiday })}
                     >
                       {Object.entries(holidayNames).map(([id, names]) => (
-                        <option key={id} value={id}>
+                        <Choice key={id} value={id}>
                           {t(...names)}
-                        </option>
+                        </Choice>
                       ))}
-                    </select>
-                  </label>
+                    </ChoiceMenu>
+                  </div>
                   <p className="text-xs text-muted-foreground">
                     {t(
                       '颜色按下列顺序重复，可移动调整灯珠顺序。',
@@ -371,14 +361,14 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
                   >
                     {t('添加颜色', 'Add color')}
                   </button>
-                  <label className="block space-y-1 text-xs text-muted-foreground">
+                  <div className="block space-y-1 text-xs text-muted-foreground">
                     <span>{t('排列规律', 'Color pattern')}</span>
-                    <select
+                    <ChoiceMenu
                       className={inputClass}
                       aria-label={t('排列规律', 'Color pattern')}
                       value={draft.patch.colorRule}
-                      onChange={(e) =>
-                        patchDraft({ colorRule: e.target.value as LightSettings['colorRule'] })
+                      onPick={(picked) =>
+                        patchDraft({ colorRule: picked as LightSettings['colorRule'] })
                       }
                     >
                       {[
@@ -386,68 +376,57 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
                         ['sequence', t('按顺序循环', 'Repeat sequence')],
                         ['blocks', t('分组循环', 'Repeat blocks')],
                         ['gradient', t('渐变', 'Gradient')],
-                        ['random', t('随机（仅智能款）', 'Random (smart only)')],
+                        ['random', t('随机', 'Random')],
                       ].map(([id, label]) => (
-                        <option key={id} value={id} disabled={id === 'random' && !value.smart}>
+                        <Choice key={id} value={id!}>
                           {label}
-                        </option>
+                        </Choice>
                       ))}
-                    </select>
-                  </label>
+                    </ChoiceMenu>
+                  </div>
                   {draft.patch.colorRule === 'blocks' && (
-                    <label className="block text-xs">
-                      {t('每组灯数', 'Bulbs per block')}
-                      <input
-                        aria-label={t('每组灯数', 'Bulbs per block')}
-                        type="number"
-                        min={1}
-                        max={100}
-                        step={1}
-                        className={inputClass}
-                        value={draft.patch.blockSize ?? 3}
-                        onChange={(e) => patchDraft({ blockSize: Number(e.target.value) })}
-                      />
-                    </label>
+                    <LightSlider
+                      label={t('分组跨度', 'Block size')}
+                      min={1}
+                      max={100}
+                      step={1}
+                      precision={0}
+                      value={draft.patch.blockSize ?? 3}
+                      onChange={(blockSize) => patchDraft({ blockSize })}
+                      onCommit={(blockSize) => patchDraft({ blockSize })}
+                    />
                   )}
                 </>
               ) : (
                 <>
                   <EffectPreview preset={draft} value={value} />
-                  <label className="block space-y-1 text-xs text-muted-foreground">
+                  <div className="block space-y-1 text-xs text-muted-foreground">
                     <span>{t('灯光模式', 'Light mode')}</span>
-                    <select
+                    <ChoiceMenu
                       className={inputClass}
                       aria-label={t('灯光模式', 'Light mode')}
                       value={draft.patch.effect}
-                      onChange={(e) =>
-                        patchDraft({ effect: e.target.value as LightSettings['effect'] })
-                      }
+                      onPick={(picked) => patchDraft({ effect: picked as LightSettings['effect'] })}
                     >
                       {effectPresets.map((p) => (
-                        <option key={p.id} value={p.patch.effect}>
+                        <Choice key={p.id} value={p.patch.effect}>
                           {name(p)}
-                        </option>
+                        </Choice>
                       ))}
-                    </select>
-                  </label>
+                    </ChoiceMenu>
+                  </div>
                   {(['brightness', 'effectSpeed'] as const).map((key) => (
-                    <label key={key} className="block space-y-1 text-xs text-muted-foreground">
-                      <span>
-                        {key === 'brightness' ? t('亮度', 'Brightness') : t('速度', 'Speed')}
-                      </span>
-                      <input
-                        className={inputClass}
-                        aria-label={
-                          key === 'brightness' ? t('亮度', 'Brightness') : t('速度', 'Speed')
-                        }
-                        type="number"
-                        min={key === 'brightness' ? 0 : 0.05}
-                        max={10}
-                        step={0.05}
-                        value={draft.patch[key]}
-                        onChange={(e) => patchDraft({ [key]: Number(e.target.value) })}
-                      />
-                    </label>
+                    <LightSlider
+                      key={key}
+                      label={key === 'brightness' ? t('亮度', 'Brightness') : t('速度', 'Speed')}
+                      min={key === 'brightness' ? 0 : 0.05}
+                      max={10}
+                      step={0.05}
+                      precision={2}
+                      value={draft.patch[key]}
+                      onChange={(v) => patchDraft({ [key]: v })}
+                      onCommit={(v) => patchDraft({ [key]: v })}
+                    />
                   ))}
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     {t(
@@ -504,7 +483,6 @@ function PresetPicker({ value, onChange, kind, mixed }: Props & { kind: 'colors'
             </button>
             <button
               type="button"
-              disabled={locked(draft)}
               className="rounded-lg bg-foreground px-3 py-2 text-xs text-background disabled:opacity-40"
               onClick={() => save(true)}
             >

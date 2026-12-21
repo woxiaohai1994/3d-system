@@ -1,0 +1,34 @@
+--- a/src/presentation-runtime.tsx
++++ b/src/presentation-runtime.tsx
+@@ -1,12 +1,14 @@
+-import { isIsolationActive, SceneAtmosphere, SceneGroundReplacement } from '@pascal-app/viewer'
++import { getSceneTheme, isIsolationActive, SceneAtmosphere, SceneGroundReplacement, useViewer } from '@pascal-app/viewer'
+ import { useFrame } from '@react-three/fiber'
+-import { useState } from 'react'
++import { useLayoutEffect, useRef, useState } from 'react'
+ import AtmosphereLayer from './atmosphere/layer'
+ import SurroundingsLayer from './surroundings/layer'
+ import { useEnvironmentStore } from './store'
+
+ export default function EnvironmentPresentation() {
+   const enabled = useEnvironmentStore((state) => state.environmentEnabled)
++  const wasEnabled = useRef(enabled)
++  useLayoutEffect(() => { wasEnabled.current = enabled }, [enabled])
+   const [isolated, setIsolated] = useState(isIsolationActive)
+   // The public isolation API exposes a getter, not a subscription.
+   useFrame(() => {
+@@ -15,9 +17,13 @@
+   })
+   if (!enabled || isolated) return null
+
++  // Start at the current editor lighting only when switching on, never on initial load.
++  const theme = getSceneTheme(useViewer.getState().sceneTheme)
++  const initialHour = wasEnabled.current ? undefined
++    : theme.id === 'sunset' ? 17.5 : theme.appearance === 'dark' ? 0 : 15
+   return (
+     <>
+-      <AtmosphereLayer atmosphereComponent={SceneAtmosphere} />
++      <AtmosphereLayer initialHour={initialHour} atmosphereComponent={SceneAtmosphere} />
+       <SurroundingsLayer groundReplacementComponent={SceneGroundReplacement} />
+     </>
+   )

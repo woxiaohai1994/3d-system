@@ -28,9 +28,13 @@ import {
   type WallNode,
 } from '../../schema'
 import type { CollectionId } from '../../schema/collections'
+import {
+  indexAttachments,
+  rebindAttachments,
+  refitAttachments,
+} from '../../services/point-attachment'
 import { deriveNodeUpdatePatches } from '../../services/node-update'
 import { constrainWallCurveOffsetToAvoidIntersections } from '../../systems/wall/wall-curve'
-import { reconcileFilmGraph } from '../../utils/film-graph'
 import {
   activeSceneCommitNodeIds,
   addActiveSceneCommitNodeIds,
@@ -606,7 +610,16 @@ export function parseUpdatedNode(
       ) as AnyNode,
     )
   const parsed = parseNode(candidate)
-  if (parsed.success) return preserveChildren(parsed.data)
+  if (parsed.success) {
+    // Site geometry consumers use identity to distinguish a boundary edit from a metadata change.
+    if (currentNode.type === 'site' && parsed.data.type === 'site') {
+      if (!Object.hasOwn(data, 'polygon')) parsed.data.polygon = currentNode.polygon
+      if (!Object.hasOwn(data, 'terrain') && currentNode.terrain) {
+        parsed.data.terrain = currentNode.terrain
+      }
+    }
+    return preserveChildren(parsed.data)
+  }
 
   const schema = (registered as unknown as ZodSchemaLike) ?? getNodeSchemaForType(candidate.type)
   const sanitized = sanitizeNumericValue(schema, data, currentNode, [])
@@ -628,9 +641,14 @@ function reconcileNodeUpdates(
   previousNodes: Record<AnyNodeId, AnyNode>,
   nextNodes: Record<AnyNodeId, AnyNode>,
   updates: NodeUpdateOp[],
+  dirtyIds: Set<AnyNodeId>,
 ) {
   for (const { id, data } of deriveNodeUpdatePatches(previousNodes, nextNodes, updates))
     nextNodes[id] = parseUpdatedNode(nextNodes[id]!, data)
+  for (const { id, data } of refitAttachments(previousNodes, nextNodes, updates)) {
+    nextNodes[id] = parseUpdatedNode(nextNodes[id]!, data)
+    dirtyIds.add(id)
+  }
 }
 
 function refreshDefaultRidgeVentsForSegment(
@@ -1335,6 +1353,63 @@ const createNodesActionImpl = (
   for (const id of extraNodesToClearDirty) get().clearDirty(id)
 }
 
+function prepareNodeDeletion(
+  nextNodes: Record<AnyNodeId, AnyNode>,
+  ids: readonly AnyNodeId[],
+  nodesToMarkDirty: Set<AnyNodeId>,
+  mergedWallIds: readonly AnyNodeId[] = [],
+) {
+  const allIds = new Set<AnyNodeId>()
+  if (!ids.length) return allIds
+  const requestedDeleteIds = new Set(ids)
+  const { byOwner, attachments } = indexAttachments(nextNodes)
+  const collect = (id: AnyNodeId) => {
+    if (allIds.has(id)) return
+    allIds.add(id)
+    const node = nextNodes[id]
+    if (!node) return
+    for (const companion of byOwner.get(id) ?? []) {
+      if (companion.owners.every((owner) => allIds.has(owner as AnyNodeId))) collect(companion.id)
+    }
+    const extra = nodeRegistry
+      .get(node.type)
+      ?.parametrics?.onDeleteCascade?.(node, nextNodes, allIds, requestedDeleteIds)
+    if (extra) for (const companion of extra) collect(companion)
+    if ('children' in node && Array.isArray(node.children))
+      for (const child of node.children) collect(child as AnyNodeId)
+  }
+  for (const id of ids) collect(id)
+  // Merged walls transfer their children to the surviving wall.
+  for (const id of mergedWallIds) allIds.add(id)
+  // Let each deleted kind undo what it imposed on its neighbours (e.g. an
+  // auto-inserted elbow re-extends the duct runs it trimmed back onto the
+  // corner it replaced). Read against pre-deletion `nextNodes`; skip
+  // patches that target a node also being deleted.
+  for (const id of allIds) {
+    const node = nextNodes[id]
+    if (!node) continue
+    const onDelete = nodeRegistry.get(node.type)?.parametrics?.onDelete
+    if (!onDelete) continue
+    for (const { id: targetId, data } of onDelete(node, nextNodes, allIds, requestedDeleteIds)) {
+      if (allIds.has(targetId)) continue
+      const target = nextNodes[targetId]
+      if (!target) continue
+      nextNodes[targetId] = { ...target, ...data } as AnyNode
+      nodesToMarkDirty.add(targetId)
+    }
+  }
+
+  for (const [id, lifecycle] of attachments) {
+    if (allIds.has(id)) continue
+    const current = nextNodes[id]!
+    const patch = lifecycle.detach(current, nextNodes, allIds)
+    if (!patch) continue
+    nextNodes[id] = parseUpdatedNode(current, patch)
+    nodesToMarkDirty.add(id)
+  }
+  return allIds
+}
+
 export function planSceneNodeChanges(
   state: Pick<SceneSnapshot, 'nodes' | 'rootNodeIds' | 'collections' | 'materials'>,
   changes: SceneNodeChanges,
@@ -1440,21 +1515,7 @@ export function planSceneNodeChanges(
     }
   }
 
-  const allIdsToDelete = new Set<AnyNodeId>()
-  const collectDelete = (id: AnyNodeId) => {
-    if (allIdsToDelete.has(id)) return
-    allIdsToDelete.add(id)
-    const node = nextNodes[id]
-    if (node && 'children' in node && Array.isArray(node.children)) {
-      for (const childId of node.children) {
-        collectDelete(childId as AnyNodeId)
-      }
-    }
-  }
-
-  for (const id of deleteOps) {
-    collectDelete(id)
-  }
+  const allIdsToDelete = prepareNodeDeletion(nextNodes, deleteOps, nodesToMarkDirty)
 
   for (const id of allIdsToDelete) {
     const node = nextNodes[id]
@@ -1485,7 +1546,7 @@ export function planSceneNodeChanges(
     delete nextNodes[id]
   }
 
-  reconcileNodeUpdates(state.nodes, nextNodes, updateOps)
+  reconcileNodeUpdates(state.nodes, nextNodes, updateOps, nodesToMarkDirty)
   refreshDefaultGuttersForRoofIds(
     nextNodes,
     roofsToRefresh,
@@ -1515,7 +1576,6 @@ export function planSceneNodeChanges(
     ...nodesToClearDirty,
     ...parentsToMarkDirty,
   ])
-  for (const id of reconcileFilmGraph(state.nodes, resources.nodes)) commitNodeIds.add(id)
   validateNodeRelations(state.nodes, resources.nodes, commitNodeIds)
   return {
     scene: {
@@ -1641,7 +1701,7 @@ const updateNodesActionImpl = (
       }
     }
 
-    reconcileNodeUpdates(state.nodes, nextNodes, updates)
+    reconcileNodeUpdates(state.nodes, nextNodes, updates, extraNodesToUpdate)
     refreshDefaultGuttersForRoofIds(
       nextNodes,
       roofsToRefresh,
@@ -1700,36 +1760,35 @@ const deleteNodesActionImpl = (
   const nodesToMarkDirty = new Set<AnyNodeId>()
   const deletedIds = new Set<AnyNodeId>()
   const mergePlans = planWallDeletionMerges(get().nodes, ids)
-  const requestedDeleteIds = new Set(ids)
-
   set((state) => {
     const nextNodes = { ...state.nodes }
     const nextCollections = { ...state.collections }
     let nextRootIds = [...state.rootNodeIds]
 
-    // Collect all ids to delete (the requested ids + all their descendants) before
-    // mutating anything, so the recursive walk reads consistent state.
-    const allIds = new Set<AnyNodeId>()
-    const collect = (id: AnyNodeId) => {
-      if (allIds.has(id)) return
-      allIds.add(id)
-      const node = nextNodes[id]
-      const cascadeDeletes = node
-        ? nodeRegistry
-            .get(node.type)
-            ?.parametrics?.onDeleteCascade?.(node, nextNodes, allIds, requestedDeleteIds)
-        : null
-      if (cascadeDeletes) {
-        for (const companionId of cascadeDeletes) collect(companionId)
-      }
-      if (node && 'children' in node) {
-        for (const cid of node.children as AnyNodeId[]) collect(cid)
-      }
-    }
-    for (const id of ids) collect(id)
+    // Both halves acquire a new local frame, including the surviving id.
+    const merged = new Map<string, WallNode[]>()
+    const geometry = (plan: WallMergePlan) => ({
+      start: plan.mergedStart,
+      end: plan.mergedEnd,
+      children: plan.mergedChildren,
+    })
     for (const plan of mergePlans) {
-      allIds.add(plan.secondaryWallId)
+      const wall = nextNodes[plan.primaryWallId]
+      if (wall?.type !== 'wall') continue
+      const host = { ...wall, ...geometry(plan) }
+      merged.set(plan.primaryWallId, [host])
+      merged.set(plan.secondaryWallId, [host])
     }
+    for (const { id, data } of rebindAttachments(state.nodes, merged)) {
+      nextNodes[id] = parseUpdatedNode(nextNodes[id]!, data)
+      nodesToMarkDirty.add(id)
+    }
+    const allIds = prepareNodeDeletion(
+      nextNodes,
+      ids,
+      nodesToMarkDirty,
+      mergePlans.map((plan) => plan.secondaryWallId),
+    )
     const affectedRoofIds = new Set<AnyNodeId>()
     for (const id of allIds) {
       const node = nextNodes[id]
@@ -1740,36 +1799,13 @@ const deleteNodesActionImpl = (
     }
     for (const id of allIds) deletedIds.add(id)
 
-    // Let each deleted kind undo what it imposed on its neighbours (e.g. an
-    // auto-inserted elbow re-extends the duct runs it trimmed back onto the
-    // corner it replaced). Read against pre-deletion `nextNodes`; skip
-    // patches that target a node also being deleted.
-    for (const id of allIds) {
-      const node = nextNodes[id]
-      if (!node) continue
-      const onDelete = nodeRegistry.get(node.type)?.parametrics?.onDelete
-      if (!onDelete) continue
-      for (const { id: targetId, data } of onDelete(node, nextNodes, allIds, requestedDeleteIds)) {
-        if (allIds.has(targetId)) continue
-        const target = nextNodes[targetId]
-        if (!target) continue
-        nextNodes[targetId] = { ...target, ...data } as AnyNode
-        nodesToMarkDirty.add(targetId)
-      }
-    }
-
     for (const plan of mergePlans) {
       const primaryWall = nextNodes[plan.primaryWallId]
       if (!(primaryWall && primaryWall.type === 'wall') || allIds.has(plan.primaryWallId)) {
         continue
       }
 
-      nextNodes[plan.primaryWallId] = {
-        ...primaryWall,
-        start: plan.mergedStart,
-        end: plan.mergedEnd,
-        children: plan.mergedChildren,
-      }
+      nextNodes[plan.primaryWallId] = { ...primaryWall, ...geometry(plan) }
       nodesToMarkDirty.add(plan.primaryWallId)
 
       for (const update of plan.attachmentUpdates) {
@@ -1886,7 +1922,6 @@ function validatedSet(set: Parameters<typeof createNodesActionImpl>[0]): typeof 
   return (change) =>
     set((state) => {
       const patch = change(state)
-      if (patch.nodes) addActiveSceneCommitNodeIds(reconcileFilmGraph(state.nodes, patch.nodes))
       if (patch.nodes)
         validateNodeRelations(state.nodes, patch.nodes, activeSceneCommitNodeIds() ?? [])
       return patch

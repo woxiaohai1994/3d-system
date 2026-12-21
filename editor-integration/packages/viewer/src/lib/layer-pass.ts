@@ -6,6 +6,7 @@ import { type Camera, type Material, Object3D, type Scene, Vector2 } from 'three
 import { type NodeFrame, PassNode, RendererUtils } from 'three/webgpu'
 import { inFrontContext } from './in-front-layer'
 import { IN_FRONT_LAYER } from './layers'
+import { ProjectionIndex } from './projection-index'
 import { sceneDepthContext } from './scene-depth-context'
 
 const maskObserver = Symbol('LayerPassIndex.maskObserver')
@@ -27,6 +28,7 @@ type RenderObject = Object3D & {
 // Layers.set(), while imperative producers also use enable() and direct masks.
 // Nothing on Object3D/Layers.prototype is patched, and detach restores the field.
 export class LayerPassIndex {
+  private readonly projection?: ProjectionIndex
   private readonly members = new Map<number, Set<Object3D>>()
   private readonly cleanups = new Map<Object3D, () => void>()
 
@@ -37,6 +39,7 @@ export class LayerPassIndex {
     for (const layer of layers) this.members.set(1 << layer, new Set())
     try {
       this.attach(source)
+      this.projection = new ProjectionIndex(source)
     } catch (error) {
       this.dispose()
       throw error
@@ -61,6 +64,7 @@ export class LayerPassIndex {
     }
     let mask = layers.mask
     const sync = () => {
+      this.projection?.invalidate()
       for (const [bit, members] of this.members) {
         if ((mask & bit) !== 0 && object !== this.source) members.add(object)
         else members.delete(object)
@@ -82,6 +86,7 @@ export class LayerPassIndex {
     object.addEventListener('childadded', added)
     object.addEventListener('childremoved', removed)
     this.cleanups.set(object, () => {
+      this.projection?.invalidate()
       object.removeEventListener('childadded', added)
       object.removeEventListener('childremoved', removed)
       if (Object.getOwnPropertyDescriptor(layers, 'mask')?.get === getMask) {
@@ -141,6 +146,7 @@ export class LayerPassIndex {
   }
 
   dispose() {
+    this.projection?.dispose()
     for (const cleanup of this.cleanups.values()) cleanup()
     this.cleanups.clear()
   }
@@ -194,7 +200,14 @@ export class LayerPassNode extends PassNode {
     // NodeFrame deduplicates FRAME updates. Make the dependency explicit rather
     // than relying on which composite expression the TSL builder visits first.
     frame.updateBeforeNode(this.mainPass)
-    if (this.layer !== IN_FRONT_LAYER) return this.updateLayer(frame)
+    if (this.layer !== IN_FRONT_LAYER) {
+      // A resized main pass replaces its GPU depth attachment. Refresh only the
+      // contexts sampling it, before they draw with stale WebGPU bind groups.
+      const { width, height } = this.mainPass.renderTarget
+      if (width !== this.renderTarget.width || height !== this.renderTarget.height)
+        this.needsUpdate = true
+      return this.updateLayer(frame)
+    }
     const renderer = frame.renderer!
     const source = this.index.source
     const background = source.background

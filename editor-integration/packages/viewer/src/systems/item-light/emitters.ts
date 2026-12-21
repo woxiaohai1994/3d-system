@@ -1,16 +1,23 @@
-import { type InstancedBufferAttribute, Matrix4, type Object3D, type Scene, Vector3 } from 'three'
-import { stride } from './light-grid'
-import { SurfaceLight } from './surface-light'
+import type { Camera, InstancedBufferAttribute, Object3D, Scene, Vector3 } from 'three'
+import { SCENE_LAYER } from '../../lib/layers'
+import { productField } from './product-light'
 
+// Every source enters the same field. Positions are local metres, power is
+// linear RGB, slots are optional animation addresses. A zero radius is a
+// virtual source (such as a window) without a visible filament.
 export type Emitters = {
+  id?: string
   mesh: Object3D
   centers: InstancedBufferAttribute
   power: InstancedBufferAttribute
+  slots?: Float32Array
+  warm?: boolean
+  down?: boolean
   reach: number
   intensity: number
   radius: number
-  beam?: { cosine: number }
-  update?: () => void
+  beam?: { cosine: number; direction?: Vector3 }
+  update?: (dusk: number) => void
 }
 const sources = new WeakMap<Scene, Set<Emitters>>()
 export function registerEmitters(scene: Scene, source: Emitters) {
@@ -26,94 +33,26 @@ export function registerEmitters(scene: Scene, source: Emitters) {
 }
 
 export function createEmitterSync() {
-  let light = new SurfaceLight()
-  let data = new Float32Array(0)
-  const p = new Vector3(),
-    axis = new Vector3()
-  const last = new WeakMap<
-    Emitters,
-    { matrix: Matrix4; offset: number; pose: number; color: number; beam: number }
-  >()
-  let order: Emitters[] = []
-  const sync = (scene: Scene) => {
-    const visible: Emitters[] = []
-    let length = 0
-    for (const run of sources.get(scene) ?? []) {
-      let obj: Object3D | null = run.mesh
-      while (obj && obj.visible && obj !== scene) obj = obj.parent
-      if (obj !== scene) continue
-      run.update?.()
-      run.mesh.updateWorldMatrix(true, false)
-      length += run.centers.count * stride
-      visible.push(run)
-    }
-    const reset =
-      length !== data.length ||
-      order.length !== visible.length ||
-      visible.some((s, i) => s !== order[i])
-    if (length !== data.length) data = new Float32Array(length)
-    order = visible
-    let moved = reset,
-      changed = reset,
-      offset = 0
-    for (const run of visible) {
-      const { centers, power, mesh, reach, intensity, radius, beam } = run
-      const transform = mesh.matrixWorld
-      const cosine = beam?.cosine ?? -1
-      const prev = last.get(run)
-      const pose =
-        reset ||
-        !prev ||
-        prev.offset !== offset ||
-        prev.pose !== centers.version ||
-        !transform.equals(prev.matrix)
-      const color = reset || !prev || prev.color !== power.version || cosine !== prev.beam
-      moved ||= pose
-      changed ||= color
-      if (pose || color) {
-        axis.set(0, -1, 0).transformDirection(transform)
-        for (let i = 0; i < centers.count; i++) {
-          const k = offset + i * stride
-          if (pose) {
-            p.fromBufferAttribute(centers, i).applyMatrix4(transform).toArray(data, k)
-            data[k + 3] = reach
-            data[k + 7] = radius * radius
-            axis.toArray(data, k + 8)
-          }
-          if (color) {
-            data[k + 4] = power.getX(i) * intensity
-            data[k + 5] = power.getY(i) * intensity
-            data[k + 6] = power.getZ(i) * intensity
-            data[k + 11] = cosine
-          }
-        }
-        last.set(run, {
-          matrix: prev && !pose ? prev.matrix : transform.clone(),
-          offset,
-          pose: centers.version,
-          color: power.version,
-          beam: cosine,
-        })
-      }
-      offset += centers.count * stride
-    }
-    if (moved || changed) {
-      const next = light.sync(data, moved)
-      if (next !== light) light.removeFromParent()
-      light = next
-      if (length && !light.parent) scene.add(light)
-      light.visible = length > 0
-      return light
-    }
-    return null
-  }
+  const field = productField()
+  const visible: Emitters[] = []
   return {
-    sync,
-    dispose() {
-      light.removeFromParent()
-      light.dispose()
-      data = new Float32Array(0)
-      order = []
+    stats: field.stats,
+    dispose: field.dispose,
+    sync(scene: Scene, dusk = 1, hdr = true, enabled = true, camera?: Camera) {
+      visible.length = 0
+      if (!enabled) {
+        field.mute()
+        return null
+      }
+      for (const run of sources.get(scene) ?? []) {
+        let obj: Object3D | null = run.mesh
+        while (obj?.visible && obj !== scene) obj = obj.parent
+        if (obj !== scene || !run.mesh.layers.isEnabled(SCENE_LAYER) || !run.centers.count) continue
+        run.update?.(dusk)
+        run.mesh.updateWorldMatrix(true, false)
+        visible.push(run)
+      }
+      return field.sync(scene, visible, dusk, hdr, camera) ?? null
     },
   }
 }

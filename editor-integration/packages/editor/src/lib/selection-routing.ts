@@ -2,13 +2,19 @@ import {
   type AnyNode,
   type AnyNodeId,
   emitter,
+  getNodePluginId,
   type ItemNode,
   nodeRegistry,
+  resolveLevelId,
   resolveSelectionProxyId,
+  sceneRegistry,
   useScene,
 } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import useEditor from '../store/use-editor'
+import useInteractionScope from '../store/use-interaction-scope'
+import { selectionEnabled } from './interaction/scope'
+import { type EditorHostPanel, editorHostPanelRegistry } from './plugin-panels'
 import { emitDeleteSFX } from './sfx-bus'
 
 export type SelectionModifierKeys = {
@@ -22,6 +28,86 @@ export type SelectionModifierKeys = {
 export type NodeSelectionTarget = {
   phase: 'site' | 'structure' | 'furnish'
   structureLayer?: 'zones' | 'elements'
+}
+
+function panelTargetsVisibleLevels(editor: ReturnType<typeof useEditor.getState>): boolean {
+  return (
+    editor.viewMode !== '2d' &&
+    !editor.isPreviewMode &&
+    !editor.isFirstPersonMode &&
+    !editor.isCaptureMode &&
+    editorHostPanelRegistry.selectsVisibleLevels(
+      editor.activeSidebarPanel,
+      editor.workspaceMode,
+      useScene.getState().installedPlugins,
+    )
+  )
+}
+
+/** One transition when a targeting panel opens. Its own running tool keeps the pointer. */
+export function preparePanelTargetSelection(panel: EditorHostPanel): void {
+  const editor = useEditor.getState()
+  if (panel.id !== editor.activeSidebarPanel || !panelTargetsVisibleLevels(editor)) return
+  const active = useInteractionScope.getState().scope
+  const tool = editor.tool ?? (active.kind === 'drafting' ? active.tool : null)
+  if (tool && panel.pluginId && getNodePluginId(tool) === panel.pluginId) return
+
+  // A guarded draft exits only through armToolMode's beforeLeave check. Other
+  // live tools restore their previews synchronously on the native cancel bus.
+  const guarded = tool && nodeRegistry.get(tool)?.drafting?.beforeLeave
+  if (active.kind !== 'idle' && !guarded) emitter.emit('tool:cancel')
+  if (useEditor.getState().mode !== 'select') editor.armToolMode({ mode: 'select' })
+  if (useEditor.getState().mode !== 'select') return
+  if (active === useInteractionScope.getState().scope && active.kind !== 'idle') {
+    if (active.kind === 'moving' || active.kind === 'placing') editor.setMovingNode(null)
+    else useInteractionScope.getState().end()
+  }
+  if (editor.structureLayer === 'zones') editor.setStructureLayer('elements')
+  if (editor.floorplanSelectionTool !== 'click') editor.setFloorplanSelectionTool('click')
+}
+
+/** Read the active panel at event time. No extra raycast or event subscriptions. */
+export function isPickingVisibleLevelTarget(): boolean {
+  const editor = useEditor.getState()
+  return (
+    editor.mode === 'select' &&
+    selectionEnabled(useInteractionScope.getState().scope) &&
+    panelTargetsVisibleLevels(editor)
+  )
+}
+
+/** Hover and click must accept the same frontmost hit before propagation is stopped. */
+export function isNodeOnSelectableLevel(
+  node: AnyNode,
+  pickingTarget = isPickingVisibleLevelTarget(),
+): boolean {
+  if (pickingTarget && node.visible === false) return false
+  if (node.type === 'elevator') return true // Building scoped.
+  const { selection, levelMode } = useViewer.getState()
+  if (!selection.levelId) return true
+  const nodes = useScene.getState().nodes
+  const levelId = resolveLevelId(node, nodes)
+  if (levelId === selection.levelId) return true
+  // In solo mode the hidden floors above still cast shadows and may have visible=true.
+  if (levelMode === 'solo' || levelId === 'default') return false
+  if (!pickingTarget) {
+    // Imported buildings can be beside an empty starter building. A plain
+    // 3D click can enter a neighbouring building, never a hidden upper floor.
+    const editor = useEditor.getState()
+    const current = nodes[selection.levelId]
+    const other = nodes[levelId as AnyNodeId]
+    if (
+      !current?.parentId || !other?.parentId || current.parentId === other.parentId ||
+      node.visible === false || nodes[other.parentId as AnyNodeId]?.visible === false ||
+      editor.mode !== 'select' || editor.viewMode === '2d' || editor.workspaceMode !== 'edit' ||
+      editor.isPreviewMode || editor.isCaptureMode || editor.isFirstPersonMode ||
+      !selectionEnabled(useInteractionScope.getState().scope)
+    ) return false
+  }
+  return (
+    nodes[levelId as AnyNodeId]?.visible !== false &&
+    sceneRegistry.nodes.get(levelId)?.visible !== false
+  )
 }
 
 export function emitCanvasNodeSelection(node: AnyNode): void {

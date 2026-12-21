@@ -3,12 +3,11 @@ import type { ModelSurfaceHit } from '@pascal-app/viewer'
 import { MAX_SUPPORTS, type Vec3 } from './schema'
 
 export type SurfaceCast = (ray: Ray, far: number) => ModelSurfaceHit | null
-export type SurfaceSample = { point: Vec3; targetId?: string }
+export type SurfaceSample = { point: Vec3; targetId?: string; normal?: Vec3 }
 export type SurfacePathResult = {
   samples: SurfaceSample[]
   missed: number
   crossings: number
-  corrected: number
 }
 export type SurfaceDirection = 'nearest' | '+x' | '-x' | '+y' | '-y' | '+z' | '-z'
 const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)]
@@ -40,6 +39,7 @@ function offset(hit: ModelSurfaceHit, clearance: number): SurfaceSample {
       .addScaledVector(new Vector3(...hit.normal), clearance)
       .toArray(),
     targetId: hit.targetId,
+    normal: hit.normal,
   }
 }
 function intersection(a: Vec3, b: Vec3, cast: SurfaceCast) {
@@ -50,41 +50,18 @@ function intersection(a: Vec3, b: Vec3, cast: SurfaceCast) {
   const hit = cast(new Ray(from, delta.normalize()), length - 0.0001)
   return hit && hit.distance > 0.0001 ? hit : null
 }
-function finish(
-  samples: SurfaceSample[],
-  missed: number,
-  clearance: number,
-  range: number,
-  cast: SurfaceCast,
-): SurfacePathResult {
-  let corrected = 0
-  for (let pass = 0; pass < 6; pass++) {
-    const next: SurfaceSample[] = [samples[0]!]
-    let changed = false
-    for (let i = 1; i < samples.length; i++) {
-      const a = samples[i - 1]!,
-        b = samples[i]!
-      if (samples.length + corrected < MAX_SUPPORTS && intersection(a.point, b.point, cast)) {
-        const middle = new Vector3(...a.point).lerp(new Vector3(...b.point), 0.5)
-        const hit = project(middle, range, cast, 'nearest')
-        if (hit) {
-          const added = offset(hit, clearance)
-          if (new Vector3(...added.point).distanceTo(middle) > 0.0001) {
-            next.push(added)
-            corrected++
-            changed = true
-          }
-        }
-      }
-      next.push(b)
-    }
-    samples = next
-    if (!changed) break
+// Crossings are useful for explicit inspection only. A local intersection does
+// not alter the requested path or trigger a second surface projection.
+function finish(samples: SurfaceSample[], missed: number, cast: SurfaceCast): SurfacePathResult {
+  return {
+    samples,
+    missed,
+    get crossings() {
+      const hits = samples.filter((sample) => sample.targetId)
+      return hits.slice(1).filter((sample, i) => intersection(hits[i]!.point, sample.point, cast))
+        .length
+    },
   }
-  const crossings = samples
-    .slice(1)
-    .filter((sample, i) => intersection(samples[i]!.point, sample.point, cast)).length
-  return { samples, missed, crossings, corrected }
 }
 
 export function followSurface(
@@ -126,7 +103,7 @@ export function followSurface(
       }
     }
   }
-  return finish(samples, missed, clearance, range, cast)
+  return finish(samples, missed, cast)
 }
 
 export function wrapSurface(
@@ -237,5 +214,5 @@ export function wrapSurface(
       missed++
     }
   }
-  return finish(samples, missed, clearance, radius, cast)
+  return finish(samples, missed, cast)
 }

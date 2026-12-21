@@ -11,7 +11,7 @@ import {
   toSceneMaterialRef,
   useScene,
 } from '@pascal-app/core'
-import { createMaterial, createMaterialFromPresetRef, useViewer } from '@pascal-app/viewer'
+import { createMaterial, createMaterialFromPresetRef, SCENE_MATERIAL_SHADING as shading } from '@pascal-app/viewer'
 import type { Material, Mesh } from 'three'
 
 type ShelfSlotUserData = {
@@ -149,7 +149,6 @@ function buildPreviewMaterial(
   material: MaterialSchema | undefined,
   materialPreset: string | undefined,
 ): Material | null {
-  const shading = useViewer.getState().shading
   if (materialPreset) return createMaterialFromPresetRef(materialPreset, shading)
   if (material) return createMaterial(material, shading)
   return null

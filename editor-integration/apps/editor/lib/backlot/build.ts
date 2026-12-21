@@ -1,4 +1,3 @@
-import type { AnyNode } from '@pascal-app/core'
 import {
   BlockNode,
   BuildingNode,
@@ -19,17 +18,12 @@ import {
   WindowNode,
 } from '@pascal-app/core/schema'
 import { PoolNode } from '@pascal-app/plugin-pool'
-import { eaveBinding } from '@xiaohai/pascal-string-lights/eaves'
-import { layoutOnHost } from '@xiaohai/pascal-string-lights/layout'
-import { StringLightNode } from '@xiaohai/pascal-string-lights/schema'
 import {
   activeLots,
-  type Channel,
   districtFor,
   type Entry,
   type Marker,
   type Plan,
-  palettes,
   seasonalLawns,
   seasonalLeaves,
   type Vec,
@@ -230,44 +224,6 @@ class SetBuilder {
       { role: deciduous ? 'leaf' : 'evergreen' },
     )
   }
-  light(
-    level: Parent,
-    channel: Channel,
-    name: string,
-    points: number[][],
-    extras: Partial<StringLightNode> = {},
-    mark: Partial<Marker> = {},
-  ) {
-    const lot = this.plan.lots[this.lot]!
-    const porch = channel === 'porch' || channel === 'yard',
-      c9 = channel === 'path' || channel === 'eave'
-    const colors = palettes[lot.palette]!
-    return this.add(
-      level,
-      StringLightNode.parse({
-        name,
-        points,
-        visible: true,
-        style: porch ? 's14' : c9 ? 'c9' : 'inline',
-        bulbHead: porch ? 's14' : c9 ? 'c9' : 'mini',
-        arrangement: porch ? 'pendant' : 'direct',
-        orientation: porch ? 'down' : 'up',
-        curve: 'straight',
-        brightness: 2.2,
-        spacing: porch ? 0.46 : c9 ? 0.3 : 0.14,
-        drop: porch ? 0.09 : 0,
-        bulbSize: porch ? 0.065 : c9 ? 0.048 : 0.023,
-        seed: 73 + this.lot * 57 + level.id.length + Object.keys(this.nodes).length,
-        colors,
-        colorRule: colors.length === 1 ? 'uniform' : 'sequence',
-        effect:
-          channel === 'tree' || channel === 'crown' || channel === 'bush' ? 'twinkle' : 'steady',
-        blinkShare: 0.35,
-        ...extras,
-      }),
-      { channel, ...mark },
-    )
-  }
   roof(level: Parent, name: string, position: Vec, spec: RoofSpec, role: string) {
     const body = this.add(
       level,
@@ -280,18 +236,9 @@ class SetBuilder {
       }),
       { role },
     )
-    const segment = this.add(
+    this.add(
       body,
       RoofSegmentNode.parse({ name: name + ' · 坡面', wallHeight: 0.26, overhang: 0.33, ...spec }),
-      { role },
-    )
-    const binding = eaveBinding(body, segment)
-    this.light(
-      level,
-      'eave',
-      name + ' · C9',
-      binding.points,
-      { anchors: binding.anchors },
       { role },
     )
   }
@@ -444,21 +391,14 @@ class SetBuilder {
       ] as const)
         this.tree(level, x, z + d, x < 0 ? 'oak' : 'aspen', 6.8 + x * 0.1, 23 + this.lot)
     }
-    const points: Vec[] = []
     const xs = pool ? [-6.95, 6.95] : [-9, 0, 9]
     for (const [i, d] of (pool ? [3.1, -3.63] : [1.35, -1.35]).entries()) {
       for (const x of i === 0 ? xs : [...xs].reverse()) {
         const h = pool ? 3.25 : 3.7
         this.box(level, name + ' · 灯柱', x, base, z + d, 0.12, h, 0.12, material)
         this.box(level, '灯柱顶盖', x, base + h, z + d, 0.19, 0.065, 0.19, material)
-        points.push([x, base + h - 0.06, z + d])
       }
     }
-    this.light(level, 'yard', name + ' · 爱迪生灯串', points, {
-      curve: 'sag',
-      sag: 0.44,
-      spacing: 0.51,
-    })
   }
   house(i: number) {
     this.lot = i
@@ -687,8 +627,8 @@ class SetBuilder {
       'canopy',
     )
     const cols = narrow ? [-1.35, 1.35] : [-pw / 2 + 0.14, -1.17, 1.17, pw / 2 - 0.14]
-    const supports = cols.map((cx, j) => {
-      const col = this.add(
+    cols.forEach((cx, j) => {
+      this.add(
         floor,
         ColumnNode.parse({
           name: '门廊柱 ' + (j + 1),
@@ -707,21 +647,6 @@ class SetBuilder {
         this.box(floor, '砖砌柱墩', cx, 0.075, 2, 0.44, 0.72, 0.44, 'flooring-rusticbrick')
         this.box(floor, '柱墩压顶', cx, 0.795, 2, 0.51, 0.09, 0.51, 'preset-softwhite')
       }
-      const path = layoutOnHost(
-        this.nodes as unknown as Record<string, AnyNode>,
-        col.id,
-        false,
-        cedar ? 0.84 : 0,
-      )
-      this.light(floor, 'column', col.name!, path.points, {
-        anchors: path.anchors,
-        quickMount: 'column',
-        bulbSize: path.bulbSize,
-        surfaceTargets: [col.id],
-        orientation: 'tangent',
-        cableJitter: 0,
-      })
-      return col
     })
     if (i === 0 && !sunset) {
       for (const sign of [-1, 1]) {
@@ -753,17 +678,6 @@ class SetBuilder {
           )
       }
     }
-    const porch = cols.map((cx): Vec => [cx, 2.55, 2.14])
-    this.light(floor, 'porch', '门廊 S14', porch, {
-      curve: 'sag',
-      sag: 0.29,
-      anchors: supports.map((s, j) => ({
-        index: j,
-        nodeId: s.id,
-        localPosition: [0, 2.475, 0.14],
-        referencePosition: porch[j]!,
-      })),
-    })
     this.slab(floor, '车道', gx, 7.38, 4.09, 9.76, 'concrete-plate', 0.021)
     this.slab(floor, '入户步道', door, 7.22, 1.55, 10.04, 'concrete-plate', 0.024)
     this.slab(
@@ -779,30 +693,6 @@ class SetBuilder {
     )
     this.slab(floor, '人行道', 0, 12.9, 22, 1.3, 'concrete-plate', 0.041)
     this.slab(floor, district.name + '路面', 0, 16.6, 22, 6.1, 'preset-charcoal', 0.005)
-    for (const sign of [-1, 1]) {
-      const bx = gx + sign * 2.13
-      this.light(
-        floor,
-        'path',
-        sign === 1 ? '车道右侧' : '车道左侧',
-        [
-          [bx, 0.13, 2.99],
-          [bx, 0.13, 12.14],
-        ],
-        { spacing: 0.38 },
-      )
-      const k = door + sign * 0.86
-      this.light(
-        floor,
-        'path',
-        sign === 1 ? '步道右侧' : '步道左侧',
-        [
-          [k, 0.13, 2.31],
-          [k, 0.13, 12.14],
-        ],
-        { spacing: 0.32 },
-      )
-    }
     this.box(floor, '路缘石', -5.49, 0.028, 13.54, 10.98, 0.093, 0.16, 'concrete-plate')
     this.box(floor, '路缘石', 5.49, 0.028, 13.54, 10.98, 0.093, 0.16, 'concrete-plate')
     this.tree(floor, -7.6, 6.52, i === 2 ? 'aspen' : 'oak', 6.9, 42)
@@ -821,44 +711,6 @@ class SetBuilder {
     else
       for (const cx of [-9, -4, 1.7, 7.8])
         this.tree(floor, cx, -10.54, 'pine', 7 + ((cx + 10) % 3), 7)
-    this.light(
-      floor,
-      'tree',
-      '前院松树 · 螺旋缠绕',
-      [
-        [0, 0, 0],
-        [0, 2, 0],
-      ],
-      {
-        position: [-3.5, 0.46, 4.43],
-        mode: 'wrap',
-        height: 2.76,
-        radius: 1.05,
-        topRadius: 0.14,
-        turns: 11,
-        cableJitter: 0.075,
-        spacing: 0.11,
-      },
-    )
-    this.light(
-      floor,
-      'tree',
-      '行道树 · 树干',
-      [
-        [0, 0, 0],
-        [0, 2, 0],
-      ],
-      {
-        position: [-7.6, 0.11, 6.52],
-        mode: 'wrap',
-        height: 2.3,
-        radius: 0.32,
-        topRadius: 0.23,
-        turns: 17,
-        cableJitter: 0.019,
-        spacing: 0.115,
-      },
-    )
     this.item(floor, 'sofa', -2.39, -4.41)
     this.item(floor, 'rectangular-carpet', -2.39, -2.64)
     this.item(floor, 'coffee-table', -2.39, -2.62, 0, 0.065)
@@ -886,28 +738,7 @@ class SetBuilder {
     for (const f of [1, 2, 3]) {
       const key = f === 1 ? 'lawn1' : f === 2 ? 'lawn2' : 'lawn3'
       const at: Vec = [2.94, 0.03, 7.74]
-      const origin = oak.assets[key].position
       this.model(floor, key, at, 0, { festival: f }, lot.festival === f)
-      for (const wire of oak.lights.filter((w) => w.group === [0, 66, 73, 80][f])) {
-        const points = wire.points
-          .filter((p) => f !== 3 || p[2]! > 6)
-          .map((p) => p.map((value, k) => value + at[k]! - origin[k]!))
-        if (points.length > 1)
-          this.light(
-            floor,
-            'holiday',
-            '草坪饰灯',
-            points,
-            {
-              visible: lot.festival === f,
-              count: points.length,
-              distribution: 'count',
-              mountsAtPoints: true,
-              cableVisible: false,
-            },
-            { festival: f },
-          )
-      }
     }
     // The imported distant shell starts inside the extended backyard lots.
     if (district.key === 'maple' && i === (this.plan.onlyLot ?? 0)) this.model(floor, 'horizon')
@@ -921,18 +752,6 @@ class SetBuilder {
   oak() {
     const floor = this.building('橡树庄园'),
       setting = this.plan.lots[0]!
-    const hosts = new Map<Asset, ReturnType<typeof ItemNode.parse>>()
-    const owner: Partial<Record<number, Asset>> = {
-      2: 'roof',
-      3: 'roof',
-      4: 'hip',
-      5: 'gable',
-      6: 'stageRoof',
-      7: 'base',
-      47: 'fence',
-      100: 'base',
-      104: 'landscape',
-    }
     for (const key of Object.keys(oak.assets) as Asset[]) {
       if (key === 'horizon') continue
       const match = key.match(/^(?:inside|trim|lawn)([123])$/)
@@ -946,61 +765,14 @@ class SetBuilder {
               ? 3
               : undefined
       const shape = key === 'hip' || key === 'gable' ? key : undefined
-      hosts.set(
-        key,
-        this.model(
-          floor,
-          key,
-          undefined,
-          0,
-          { role: key, festival, shape },
-          (shape === undefined || setting.shape === shape) &&
-            (festival === undefined || setting.festival === festival),
-        ),
-      )
-    }
-    for (const wire of oak.lights) {
-      const shape = wire.group === 4 ? 'hip' : wire.group === 5 ? 'gable' : undefined
-      const dots = 'dots' in wire && wire.dots
-      const festival = 'festival' in wire ? wire.festival : undefined
-      // The survey contains absolute bulb centres. Bind each ordered run
-      // to its physical model so moving it preserves the original winding.
-
-      const key = owner[wire.group]
-      const host = key && !dots ? hosts.get(key) : undefined
-      this.light(
+      this.model(
         floor,
-        wire.channel as Channel,
-        wire.label,
-        wire.points,
-        {
-          mountsAtPoints: true,
-          ...(host
-            ? {
-                surfaceTargets: [host.id],
-                anchors: wire.points.map(([x, y, z], index) => ({
-                  index,
-                  nodeId: host.id,
-                  referencePosition: [x!, y!, z!],
-                  localPosition: [
-                    x! - host.position[0],
-                    y! - host.position[1],
-                    z! - host.position[2],
-                  ],
-                })),
-              }
-            : {}),
-          count: wire.points.length,
-          distribution: 'count',
-          drop: 0,
-          arrangement: 'direct',
-          cableVisible: !dots,
-          ...(dots ? { bulbSize: 0.027 } : {}),
-          visible:
-            (!shape || setting.shape === shape) &&
-            (festival === undefined || festival === setting.festival),
-        },
-        { shape, festival },
+        key,
+        undefined,
+        0,
+        { role: key, festival, shape },
+        (shape === undefined || setting.shape === shape) &&
+          (festival === undefined || setting.festival === festival),
       )
     }
   }

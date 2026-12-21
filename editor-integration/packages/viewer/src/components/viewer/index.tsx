@@ -20,13 +20,16 @@ import {
 import * as THREE from 'three/webgpu'
 import { hasDrawableGeometry } from '../../lib/drawable-geometry'
 import { PERF_OVERLAY_ENABLED } from '../../lib/gpu-perf'
+import { installInstancePrograms } from '../../lib/instance-program'
 import { applyIsolation, clearIsolation } from '../../lib/isolation'
 import { ensureKtx2Support } from '../../lib/ktx2-loader'
 import type { ColorPreset, RenderShading } from '../../lib/materials'
+import { instanceDetail } from '../../lib/mesh-detail'
 import { choosePointerEvents } from '../../lib/pointer-events'
 import { initializeGpuRenderer, type RendererPowerPreference } from '../../lib/renderer-capability'
 import { getSceneTheme } from '../../lib/scene-themes'
 import { installTextureNodeNullGuard } from '../../lib/texture-node-guard'
+import { installWhiteModel } from '../../lib/white-model'
 import useViewer, { type RenderContext } from '../../store/use-viewer'
 import { FloorElevationSystem } from '../../systems/floor-elevation/floor-elevation-system'
 import { GeometrySystem } from '../../systems/geometry/geometry-system'
@@ -82,6 +85,7 @@ extend(THREE as any)
 // renderers in parallel and only caching the second.
 const WEBGPU_RENDERER_CACHE = new WeakMap<HTMLCanvasElement, Promise<THREE.WebGPURenderer>>()
 const SCENE_READY_SETTLED_FRAMES = 2
+const MAX_INITIAL_DRAW_DEFERRAL_MS = 5000
 const SCENE_READY_MAX_WAIT_FRAMES = 180
 const DIRTY_BUILD_KINDS = new Set([
   'ceiling',
@@ -113,19 +117,11 @@ const warnedEmptyDraw = process.env.NODE_ENV === 'production' ? null : new WeakS
  * around its passes, so the guard survives outline rendering (its own passes
  * carry the same check inline).
  */
-function installEmptyDrawGuard(renderer: THREE.WebGPURenderer) {
+function installSceneDrawHook(renderer: THREE.WebGPURenderer) {
+  installInstancePrograms(renderer)
+  installWhiteModel(renderer, useViewer.getState)
   renderer.setRenderObjectFunction(
-    (
-      object: any,
-      scene: any,
-      camera: any,
-      geometry: any,
-      material: any,
-      group: any,
-      lightsNode: any,
-      clippingContext: any,
-      passId: any,
-    ) => {
+    (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
       if (!hasDrawableGeometry(geometry)) {
         if (warnedEmptyDraw && !warnedEmptyDraw.has(geometry ?? object)) {
           warnedEmptyDraw.add(geometry ?? object)
@@ -136,7 +132,39 @@ function installEmptyDrawGuard(renderer: THREE.WebGPURenderer) {
         }
         return
       }
-      ;(renderer as any).renderObject(
+      const instanced = object as THREE.InstancedMesh
+      if (
+        instanced.isInstancedMesh &&
+        !scene.overrideMaterial &&
+        !group &&
+        !material.transparent &&
+        !(material as THREE.MeshStandardMaterial).alphaTest &&
+        !useViewer.getState().isExporting &&
+        useViewer.getState().renderContext === 'editor'
+      ) {
+        const detail = instanceDetail(instanced, camera, renderer.domElement.height)
+        if (detail) {
+          const original = instanced.geometry
+          try {
+            instanced.geometry = detail
+            renderer.renderObject(
+              object,
+              scene,
+              camera,
+              detail,
+              material,
+              group,
+              lightsNode,
+              clippingContext,
+              passId,
+            )
+          } finally {
+            instanced.geometry = original
+          }
+          return
+        }
+      }
+      renderer.renderObject(
         object,
         scene,
         camera,
@@ -271,10 +299,12 @@ function hasCommittedSceneRoot() {
 }
 
 function SceneReadyTracker({
+  deferDraw,
   onSceneReadyChange,
   sceneReadyKey,
   sceneReadyMaxWaitMs,
 }: {
+  deferDraw: React.RefObject<boolean>
   onSceneReadyChange?: (ready: boolean) => void
   sceneReadyKey?: string | number | null
   sceneReadyMaxWaitMs?: number
@@ -301,6 +331,7 @@ function SceneReadyTracker({
   }, [invalidate, sceneReadyKey])
 
   useFrame(() => {
+    deferDraw.current = false
     if (!(onSceneReadyChangeRef.current && !readyRef.current)) return
 
     waitedFramesRef.current += 1
@@ -314,6 +345,9 @@ function SceneReadyTracker({
       ? performance.now() - waitStartRef.current >= sceneReadyMaxWaitMs
       : waitedFramesRef.current >= SCENE_READY_MAX_WAIT_FRAMES
     if (!capReached && (!hasCommittedSceneRoot() || hasPendingSceneBuildWork())) {
+      // Systems still tick behind the loading cover. Avoid compiling every
+      // temporary light layout as models arrive, but allow slow assets to stream.
+      deferDraw.current = performance.now() - waitStartRef.current < MAX_INITIAL_DRAW_DEFERRAL_MS
       settledFramesRef.current = 0
       invalidate()
       return
@@ -370,16 +404,8 @@ interface ViewerProps {
    */
   sceneReadyMaxWaitMs?: number
   /**
-   * Frame cap for the render loop, in frames per second. Defaults to 50, the
-   * value the viewer has always used.
-   *
-   * The viewer runs `frameloop="never"` and advances frames itself through
-   * `<FrameLimiter>`, so this cap is the only thing setting the cadence and a
-   * host cannot raise it from the outside. Hosts that animate the scene on
-   * their own clock — a timeline scrubbing node transforms, a walkthrough
-   * camera — are pinned to it and cannot reach display refresh, which reads as
-   * judder against a 60Hz+ monitor. Raise it for those; lower it to spare the
-   * GPU on a passive or background canvas.
+   * Optional presentation cap for thumbnails and passive surfaces.
+   * Interactive views follow requestAnimationFrame at the display's refresh.
    */
   maxFps?: number
   /**
@@ -419,7 +445,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
     sceneReadyKey,
     onSceneReadyChange,
     sceneReadyMaxWaitMs,
-    maxFps = 50,
+    maxFps,
     disablePostFx = false,
     renderPaused = false,
   },
@@ -457,18 +483,11 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
 
   const [pointerEvents] = useState(() => choosePointerEvents())
 
+  const deferDraw = useRef(false)
   const [rendererInitFailed, setRendererInitFailed] = useState(false)
 
   const isDark = useViewer((state) => getSceneTheme(state.sceneTheme).appearance === 'dark')
   const transparentBackground = useViewer((state) => state.transparentBackground)
-  // The shadows toggle drives `renderer.shadowMap.enabled` (via the Canvas
-  // `shadows` prop) rather than the lights' `castShadow`: toggling castShadow
-  // off disposes the shadow map's GPU texture but three r184's WebGPU node
-  // cache keeps the shadows-on builder state that references it, so toggling
-  // back on reuses destroyed resources and every frame submit fails with a
-  // GPUValidationError. Disabling at the renderer level rebuilds materials
-  // without disposing anything, so the round-trip is safe.
-  const shadowsEnabled = useViewer((state) => state.shadows)
   useLayoutEffect(() => {
     if (transparent === undefined) return
 
@@ -519,6 +538,10 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
   // Desktops (fine pointer) keep the original 1.5 cap.
   const maxDpr =
     typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches ? 1.25 : 1.5
+  const [showDiagnostics, setShowDiagnostics] = useState(false)
+  useEffect(() => {
+    if (PERF_OVERLAY_ENABLED) setShowDiagnostics(true)
+  }, [])
   const showGpuFallback = rendererInitFailed
   // When we can't mount the GPU canvas, the SceneReadyTracker never mounts and
   // the host editor would otherwise wait on its scene-readiness timeout. Signal
@@ -534,7 +557,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
     <>
       {/* DOM overlay, deliberately outside <Canvas> — drei Html wrappers carry
           a camera transform that defeats position:fixed (see perf-panel.tsx). */}
-      {(perf || PERF_OVERLAY_ENABLED) && <PerfPanel />}
+      {(perf || showDiagnostics) && <PerfPanel />}
       <Canvas
         ref={subscribeWallBuildInteractions}
         camera={{ position: [50, 50, 50], fov: 50 }}
@@ -573,7 +596,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
                 },
               })
               if (result.status === 'ready') {
-                installEmptyDrawGuard(result.renderer)
+                installSceneDrawHook(result.renderer)
                 return result.renderer
               }
 
@@ -597,7 +620,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
         }}
         shadows={{
           type: THREE.PCFShadowMap,
-          enabled: shadowsEnabled,
+          enabled: true,
         }}
       >
         <FrameLimiter fps={maxFps} paused={renderPaused} />
@@ -606,6 +629,7 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
         <GPUDeviceWatcher />
         <ToneMappingExposure />
         <SceneReadyTracker
+          deferDraw={deferDraw}
           onSceneReadyChange={onSceneReadyChange}
           sceneReadyKey={sceneReadyKey}
           sceneReadyMaxWaitMs={sceneReadyMaxWaitMs}
@@ -641,14 +665,18 @@ const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(
             kind's `def.system` is loaded via lazy() and rendered here,
             ordered by `system.priority`. */}
           <RegisteredSystems />
-          <PostProcessing disablePostFx={disablePostFx} hoverStyles={hoverStyles} />
+          <PostProcessing
+            deferDraw={deferDraw}
+            disablePostFx={disablePostFx}
+            hoverStyles={hoverStyles}
+          />
           {selectionManager === 'default' && <SelectionManager />}
-          {(perf || PERF_OVERLAY_ENABLED) && <PerfMonitor />}
+          {(perf || showDiagnostics) && <PerfMonitor />}
           {/* Feeds the action-cost ledger the frame's settle state (dirty
             queue + deferred wall rebuilds) at a priority after every other
             system, so a receipt closes when the user can actually see the
             edit. */}
-          {(perf || PERF_OVERLAY_ENABLED) && <PerfActionSettleSystem />}
+          {(perf || showDiagnostics) && <PerfActionSettleSystem />}
           {BATCH_SPIKE_ENABLED && <BatchedMeshSpike />}
           {children}
         </ErrorBoundary>

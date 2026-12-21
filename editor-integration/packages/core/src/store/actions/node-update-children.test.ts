@@ -8,6 +8,7 @@ import {
   enableCompiledNodeParsers,
 } from '../../schema/compiled-node-parsers'
 import { ItemNode } from '../../schema/nodes/item'
+import { SiteNode } from '../../schema/nodes/site'
 import { SlabNode } from '../../schema/nodes/slab'
 import type { AnyNode } from '../../schema/types'
 import useScene from '../use-scene'
@@ -61,6 +62,39 @@ function children(node: AnyNode) {
 
 for (const [writer, write] of Object.entries(writers)) {
   describe.each([false, true])(`${writer}, compiled parser = %s`, (enabled) => {
+    test('site metadata leaves the terrain and property line intact', () => {
+      enableCompiledNodeParsers(enabled)
+      const site = SiteNode.parse({
+        terrain: {
+          type: 'heightfield',
+          origin: [0, 0],
+          spacing: 1,
+          cols: 1,
+          rows: 1,
+          step: 0.01,
+          heights: 'AAA=',
+        },
+      })
+      seed(site)
+      write(site, { metadata: { hour: 2 } })
+      const updated = useScene.getState().nodes[site.id] as SiteNode
+      expect(updated.polygon).toBe(site.polygon)
+      expect(updated.terrain).toBe(site.terrain)
+      write(updated, {
+        polygon: {
+          type: 'polygon',
+          points: [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+          ],
+        },
+        terrain: undefined,
+      })
+      const edited = useScene.getState().nodes[site.id] as SiteNode
+      expect(edited.polygon.points).toHaveLength(3)
+      expect(edited.terrain).toBeUndefined()
+    })
     test.each([
       ...nodeFixtures(),
     ])('%s keeps existing children when the patch omits them', (_kind, fixture) => {

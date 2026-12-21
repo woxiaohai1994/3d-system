@@ -1,8 +1,9 @@
+import { assertLightLayout } from './placement-check'
 import { type AnyNode, type AnyNodeId, useScene } from '@pascal-app/core'
 import { blendPaths } from './blend-path'
 import { createLightNode, updateLight } from './commands'
 import { isStringLight, type StringLightNode } from './schema'
-import { liveLightContext, resolveLightNode, type LightResolutionContext } from './resolved-light'
+import { isBlendBoundary, liveLightContext, resolveLightNode, type LightResolutionContext } from './resolved-light'
 
 export function createBlendNodes(
   fromId: string,
@@ -17,7 +18,7 @@ export function createBlendNodes(
     to = context.node(toId)
   if (!isStringLight(from) || !isStringLight(to) || fromId === toId)
     throw new Error('请选择两条不同的灯串。')
-  if (from.blend || to.blend || from.mode !== 'path' || to.mode !== 'path')
+  if (!isBlendBoundary(from) || !isBlendBoundary(to))
     throw new Error('请选择两条独立的路径灯串；混合灯串可先解除联动。')
   if (!from.parentId || from.parentId !== to.parentId)
     throw new Error('两条边界灯串需要在同一楼层或分组中。')
@@ -44,6 +45,7 @@ export function commitBlend(fromId: string, toId: string, count: number, reverse
   const scene = useScene.getState()
   if (scene.readOnly) throw new Error('当前场景为只读。')
   const nodes = createBlendNodes(fromId, toId, count, reverse, liveLightContext())
+  nodes.forEach(assertLightLayout)
   scene.createNodes(
     nodes.map((node) => ({
       node: node as unknown as AnyNode,
@@ -61,6 +63,8 @@ export function detachBlend(node: StringLightNode) {
     sag: resolved.sag,
     spanSag: resolved.spanSag,
     curve: resolved.curve,
+    tangents: resolved.tangents,
+    spanKinds: resolved.spanKinds,
     closed: resolved.closed,
   })
 }
@@ -84,6 +88,8 @@ export function detachDeletedBlendSources(
         sag: resolved.sag,
         spanSag: resolved.spanSag,
         curve: resolved.curve,
+        tangents: resolved.tangents,
+        spanKinds: resolved.spanKinds,
         closed: resolved.closed,
       } as Partial<AnyNode>,
     })

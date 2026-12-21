@@ -10,6 +10,7 @@ import {
   selectionIntersectsSessionGroup,
   selectionMatchesSessionGroup,
 } from '../../../lib/session-groups'
+import { selectionGrouping, selectionLocked } from '../../../lib/selection-grouping'
 import useSessionGroups, {
   groupCurrentSelection,
   ungroupCurrentSelection,
@@ -25,9 +26,12 @@ export function MultiSelectionActions() {
   const sessionGroups = useSessionGroups((s) => s.groups)
   const sceneNodes = useScene((s) => s.nodes)
   const liveIds = useMemo(() => new Set(Object.keys(sceneNodes)), [sceneNodes])
+  const protectedCount = selectedIds.filter((id) => selectionLocked(sceneNodes[id as AnyNodeId])).length
   const showGroup = useMemo(
-    () => canCreateSessionGroup(sessionGroups, selectedIds, liveIds),
-    [sessionGroups, selectedIds, liveIds],
+    () =>
+      !selectionGrouping(selectedIds.map((id) => sceneNodes[id as AnyNodeId])) &&
+      canCreateSessionGroup(sessionGroups, selectedIds, liveIds),
+    [sessionGroups, selectedIds, liveIds, sceneNodes],
   )
   const showUngroup = useMemo(
     () => selectionIntersectsSessionGroup(sessionGroups, selectedIds, liveIds),
@@ -54,11 +58,14 @@ export function MultiSelectionActions() {
       )}
       <ActionButton
         icon={<Copy className="h-4 w-4" />}
+        disabled={protectedCount > 0}
+        className="disabled:opacity-40"
         label={t('Duplicate')}
         onClick={() => duplicateSelectionAndPickUp()}
       />
       <ActionButton
-        className="border-red-500/40 text-red-200 hover:bg-red-500/15"
+        className="border-red-500/40 text-red-200 hover:bg-red-500/15 disabled:opacity-40"
+        disabled={protectedCount === selectedIds.length}
         icon={<Trash2 className="h-4 w-4 text-red-400" />}
         label={t('Delete')}
         onClick={() => deleteSelection()}

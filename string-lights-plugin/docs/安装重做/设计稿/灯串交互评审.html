@@ -1,0 +1,175 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>灯串安装 · 交互设计评审</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;scroll-padding-top:20px}body{margin:0;background:#131416;color:#f5f5f4;font:15px/1.64 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;--accent:#c4b5ff;--hint:#abb1ba;--mint:#96f0ce}main{max-width:1420px;margin:auto;padding:0 3vw 56px}header,.row,.end,.head{display:flex;align-items:center;gap:12px;justify-content:space-between}header{padding:24px 0 19px;border-bottom:1px solid #37393e}h1,h2,h3,p{margin:0}h1{font-size:21px}h2{font-size:clamp(21px,2vw,28px);font-weight:600;line-height:1.4}h3{font-size:17px;color:#eee9ff}p{color:#c3c7cf;margin-top:6px;max-width:1000px}small,.muted{color:var(--hint);font-size:13px}button,input,select{font:inherit}button,select{background:#28292e;color:#e3e4ea;border:1px solid #383a43;border-radius:8px;padding:7px 14px;cursor:pointer;font-size:14px;min-height:37px}button:hover,select:hover{border-color:#b5a7ee}button[aria-pressed=true],button.primary{background:var(--accent);border-color:transparent;color:#181520;font-weight:600}button:disabled{opacity:.4;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:3px}.wrap{display:flex;gap:7px;flex-wrap:wrap}.end{justify-content:flex-end}a{color:var(--accent);text-decoration:none}.head{padding:24px 0 18px}.head div{flex:1}.head small{display:block;color:var(--mint);margin-bottom:5px}.board{display:grid;grid-template-columns:278px minmax(0,1fr);background:#1d1e22;border:1px solid #36373e;border-radius:16px;overflow:hidden}.form{padding:20px 19px;display:flex;flex-direction:column;gap:16px;border-right:1px solid #35363d}.form label{display:block}.form button{padding:6px 8px;flex:1}.form select{width:100%}.form output{color:var(--accent);font-variant-numeric:tabular-nums}input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--accent);cursor:pointer}#canvas{display:flex;flex-direction:column;justify-content:center;min-width:0;background:#22272c;position:relative}.form .wrap{gap:4px}.bar{padding:13px 18px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #393d43}.bar span{color:var(--mint);font-size:14px}.bar button{flex-shrink:0}.bar button+button{margin-left:6px}svg{width:100%;display:block;touch-action:pan-y;user-select:none;max-height:61vh;margin:auto;min-height:230px}svg [data-knob]{cursor:grab;touch-action:none}svg [data-action]{cursor:pointer}svg text{font-family:inherit;pointer-events:none}.tools{margin:19px 0 0}.tools button{border-radius:9px;padding:7px 16px}.strip{display:flex;overflow:auto;gap:10px;margin:15px 0 0;scrollbar-width:thin;padding:0 0 6px}.strip button{flex:none;width:136px;display:block;padding:3px 3px 4px;overflow:hidden;font-size:13px}.strip img{width:100%;border-radius:5px;display:block;margin-bottom:5px}.figure{display:grid;grid-template-columns:minmax(0,1fr) 238px;gap:20px;align-items:start}.figure aside{max-height:min(68vh,780px);overflow:auto;scrollbar-width:thin}.figure aside button{display:block;width:100%;text-align:left;margin:0 0 5px;padding:7px 10px}.figure aside b{margin-right:9px;font-size:12px;font-variant-numeric:tabular-nums;opacity:.74}.figure .hero{width:100%;max-height:70vh;object-fit:contain;display:block;cursor:zoom-in}.center{max-width:1020px;margin:28px auto}.center h3{margin-top:27px}.center p,.center li{font-size:16px;color:#d6d9dc}.center table{border-collapse:collapse;width:100%;margin:14px 0;font-size:15px}.center td,.center th{text-align:left;vertical-align:top;padding:13px 12px 13px 0;border-bottom:1px solid #45464a}.center td:first-child{width:22%;color:var(--mint)}.center th{color:var(--hint)}.center code{overflow-wrap:anywhere;font-size:13px}summary{cursor:pointer}dialog{padding:6px;background:#141417;border:none;max-width:98vw;max-height:98vh;overflow:auto}dialog img{display:block;max-width:96vw;max-height:88vh;object-fit:contain;cursor:zoom-out}dialog::backdrop{background:#0e0f10ed}dialog .row{padding:4px 8px 8px}footer{margin-top:30px;border-top:1px solid #313237;padding-top:13px;color:var(--hint);font-size:13px}#related{margin-top:21px}.guide{color:#c6c3d5;font-size:14px;margin-top:10px}section[hidden],div[hidden]{display:none}#headerNav button{padding-inline:17px}.form .rule{border-top:1px solid #373840;padding-top:13px}.notice{background:#202326;padding:17px;border-left:3px solid #9985ef;margin:18px 0}.glass{color:var(--mint)}.tag{font-size:12px;letter-spacing:.08em;color:var(--mint)}strong{color:#efeaff}
+@media(min-width:901px){header{padding:15px 0 13px}.tools{margin-top:13px}.head{padding:15px 0 14px}.form{gap:10px;padding:15px 19px}.form .rule{padding-top:7px}input[type=range]{margin-top:5px}.bar{padding:8px 13px 9px}.board{align-items:stretch}#canvas{align-self:start;position:sticky;top:0}#canvas svg{min-height:435px}.board{background:#22272c}.form{background:#1d1e22}}@media(max-width:900px){.board{grid-template-columns:222px minmax(0,1fr)}.form{padding:14px 12px;gap:12px}.form button{padding:5px 4px;font-size:13px}.figure{grid-template-columns:1fr}.figure aside{display:flex;gap:6px;overflow:auto;order:2}.figure aside button{width:auto;white-space:nowrap}.head{align-items:flex-start;flex-wrap:wrap}.head .end{flex:auto;justify-content:flex-start}.bar{padding:10px 12px}.bar span{font-size:13px}}@media(max-width:690px){main{padding-inline:13px}header{align-items:flex-start;flex-direction:column;padding:14px 0}.board{display:flex;flex-direction:column-reverse}.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;border:none}.form>h3,.form>.wrap,.form>.muted,.form>.rule,.form>select{grid-column:1/-1}.tools{flex-wrap:nowrap;overflow:auto;padding:0 0 7px}.tools button{flex:none;padding-inline:12px}.head{display:block;padding:15px 0 12px}.head p{font-size:14px}.end{margin-top:9px}svg{min-height:0}.bar{padding:8px}.bar button{padding-inline:9px}.bar span{font-size:12px}.stretch{grid-column:1/-1}#headerNav button{padding-inline:10px}.head .end{gap:5px}.head .end button{padding-inline:8px}.strip button{width:114px}.center td,.center th,.center li,.center p{font-size:14px}.form input[type=range]{height:22px}}
+</style></head><body><main>
+<header><div><h1>灯串安装设计</h1><small>三维导演台　/　交互评审稿</small></div><nav id="headerNav" class="wrap"></nav></header>
+<section id="lab"><div class="tools wrap" id="tools"></div><div class="head"><div><small>交互试样　·　可直接操作</small><h2 id="lt"></h2><p id="ld"></p></div></div>
+<div class="board"><div class="form" id="form"></div><div id="canvas"><svg id="svg" viewBox="0 0 820 465" role="img" aria-label="可拖动的布灯效果示意"></svg><div class="bar"><span id="feedback" role="status"></span><button id="reset">重置本例</button></div></div></div><div class="guide" id="guide"></div><div id="related"></div><div class="strip" id="thumbs"></div></section>
+<section id="gallery" hidden><div class="head"><div><small id="idx"></small><h2 id="gtitle"></h2><p id="gdesc"></p></div><nav class="end"><button id="prev">← 上一张</button><button id="next">下一张 →</button><button id="gtry">试一试</button></nav></div><div class="figure"><div><img id="hero" class="hero" alt="设计稿，点开放大"><p class="muted">点图放大　·　方向键翻页　·　静态概念图，交互请到「试一试」</p></div><aside id="inventory"></aside></div></section>
+<section id="rules" hidden><article class="center"><div class="tag">交互与联动规则　/　讨论稿</div>
+<h2>先选要装饰的地方，再直接摆弄灯串</h2>
+<p>选物体后可以从“装饰”进入，也可以先选产品再指向物体。两条入口共用当前灯款和路径。新建时看灯款，布置时看接下来可以做什么，完成后点选局部再编辑。</p>
+<div class="notice">默认操作只有点、拖和完成。点物体看整件预览，点挂点开始连续拉线，按住拖可以沿表面画。系统只在不确定时显示备选。预览不能替用户换灯款、强行跨墙或丢掉已布置的部分。</div>
+<h3>一条路径可以跨几个房间</h3>
+<p>例如，铜线灯先在墙上画出爱心，标记接线口。点墙角延长，沿下一面墙走，再点桌沿垂下来，最后按住在桌面画一个 S。桌面段贴住桌面，上一段自然下垂，爱心保持形状。每次点击只加当前段，换物体不结束，换视角也不结束。</p>
+<p>同面绘制时可以暂时正视该面。拖出边界先高亮相邻面与转角，预览下一段，再点一次确认换面。隔着窗洞或被挡时不自动选后墙。跨空间时允许用户转动镜头、通过门洞续接，必要时增加过渡挂点。只让线穿过真实开口。</p>
+<p>点线的中段调松紧。点加号固定一个转折，拖挂点沿所属表面移动。点最后一个挂点继续延长，点起点闭合，点完成结束。撤回一次只退当前动作。手绘和自动求出的密集采样点平时不出现。需要闭合图案后继续连接时，明确进出位置，保留连接线。</p>
+<h3>让相机辅助布置</h3>
+<p>主系统现有相机控制支持聚焦、投影切换、应用和取消机位。建议在选定目标或改变操作时生成少量候选。墙面取正反法向，房间取鸟瞰和斜俯，跨物体取能同时看见两端的侧面和斜面，地面路径优先俯视，垂长优先正视。</p>
+<p>先排除关键挂点被遮挡或出屏的机位，再比较屏幕上的路径长度、挂点分离程度、上下方向是否容易拖、侧栏遮挡和镜头改变量。当前机位已经够用就保持。优势明显才自动切换，接近时给两至三张实际场景缩略图。鼠标悬停、拖动中间、多点连续绘制和用户锁定时都不主动切。允许随时回到进入前的编辑视角，不改拍摄相机或时间轴。</p>
+<h3>形状由用户决定，表面关系由内核维护</h3>
+<table><tr><th>用户意图</th><th>系统可以代劳的部分</th></tr>
+<tr><td>贴面和定型</td><td>保留用户画的局部曲线，图案能缩放、旋转、改控制点。桌上摆放沿桌面法线留线径，越过桌沿再切换为下垂。</td></tr>
+<tr><td>沿边、整圈</td><td>从门窗边、墙顶或实际檐口沿邻接关系追踪。遇到分叉、楼层变化和不同屋面先展示分支。支持截取一段、跳过一边和整圈闭合。C9 固定夹、普通灯串和冰条灯可共用这条安装线。</td></tr>
+<tr><td>跨接和天幕</td><td>一跨由相邻挂点确定下垂。天幕按两条边等比例配对，避免起止方向相反导致交叉。放射型再补一个汇聚点。调整范围时只重算涉及的跨段。</td></tr>
+<tr><td>绕物与藏线</td><td>硬物按可安装截面绕行。树按分层树冠，藤条按开放中心线，花环按闭合中心线，灌木按选中覆盖区生成连续的线。允许进入的叶层和必须避开的树体、枝干、挂饰由资产提供。没有标记时先按硬表面预览，允许标一次枝叶区后复用。</td></tr>
+<tr><td>帘灯和冰条</td><td>安装线决定横向范围，重力决定垂线方向。窗帘灯可等长或按下摆变化，冰条灯按长短节奏重复。门廊和凉亭按梁分跨，跳过门口，竖线单独验碰撞。重复垂线属于同一件装饰。</td></tr>
+<tr><td>地插两种入口</td><td>自动沿边优先读取小径、铺装、花坛或草地的设计轮廓，从起点标记左右。双侧沿边界向可插入一侧偏移，再按实际弧长排灯。转角去重、入口留空，贴合地形，避开硬地和障碍。能辨认局部边界就让用户点一小段或两端引导。只有贴图、没有可靠几何时保留可信段，切到手绘补齐。</td></tr></table>
+<p>自动和手绘的终点都是同一条可编辑路线。自动段保留与边界的关系，手改部分保存局部偏移。边界变化时仅重算依附的部分，无法重放的局部高亮供选择。方向以起点到终点为准，旋转相机不能交换左右。</p>
+<h3>调高、调角度和随机起伏</h3>
+<p>选“整圈”时四面一起升降，选择“单边”时两端在墙角接回原高度，选择“局部”时用两个界点限制修改范围。距顶和离地是两种参照，切换参照不应导致跳动。斜顶沿顶跟随或保持水平需要明确选一种。局部有高差时，整圈相对挪动保留高差，“统一高度”才抹平。试样会保留高差，直到手动统一。</p>
+<p>贴墙板与夹在檐口共用沿边操作。可旋转夹具保持夹点不动，以安装边为轴，灯座和灯头一起转。水平檐下以向上为 0°，向外为 90°，向下为 180°。沿斜边转角使用局部外向和连续轴，避免不同面方向翻转。整段一个基准角，没有逐灯入口。可输入精确角度，靠近常用方向轻吸附。硬限位和碰撞区域在角盘上标明，普通线不出现角盘。</p>
+<p>各款共用“自然起伏”。零值完全规整，增加时只引入该安装方式允许的偏差。普通垂挂灯按跨度平缓改变弧度，灯泡可轻微偏摆，动态轻摆另行开启。C9 改角度误差，地插改倾斜和入土深浅，树上改藏线和局部松弛，定型图案保持轮廓。误差超出可用范围时局部收小，不移动固定点。起伏只改变姿态，不让实体杆件弯曲。</p>
+<p>同一装饰保存随机种子和稳定的灯位标识。改变基准角度、移动相机、保存重开都保持同一组误差。重新排灯时优先匹配原灯位。只有主动“换一组”才重新抽取，且支持撤销。间距、偏摆、色彩和闪烁各自使用独立的随机序列。</p>
+<h3>对象改变时，什么应该一起改变</h3>
+<table><tr><th>操作</th><th>建议结果</th></tr>
+<tr><td>窗户变宽</td><td>依据新窗框有效轮廓和固定留边重算，保持灯款与目标灯距，增减灯数铺满。灯泡尺寸不随窗放大。</td></tr>
+<tr><td>明确换款</td><td>沿用同一对象身份，或由替换命令同时转交装饰关系。按新款真实外框重新布置。矩形改拱形要沿拱，找不到对应安装边时给重挂预览。</td></tr>
+<tr><td>删除再新建</td><td>删除窗户时同时删除它的专属窗框灯。原地新建另一扇窗不继承。撤销删除时恢复原窗和灯。仅跨过窗口、挂在墙上的灯保留。</td></tr>
+<tr><td>一串跨多个物体</td><td>某个支撑物被删时保留其他段。尝试在前后有效挂点间重新连接并验碰撞。无解时保留可用部分并标出断点，提供重新连接或拆开。不能让一个挂点牵连整串。</td></tr>
+<tr><td>墙、屋顶、桌子移动</td><td>固定段随各自所属面更新，桌面图案不变形，连接两端的跨段重算。房间改宽、拆墙、屋面换型后重找连续边界。找不到时显示受影响处，保留用户原路径供恢复。</td></tr></table>
+<h3>实现边界和已核对的事实</h3>
+<p>主系统掌握命中面、组件引用、移动与替换、碰撞、相机、撤销和提交。灯串插件描述可编辑路线、安装件、灯体外形、排列和效果。允许接触的宿主与需要避开的邻居分别查询，预览、确认、拖动与宿主变更共用判定。地插只允许插杆进入土层，灯头和线不埋入。检查自然摆动范围时也要留空隙。</p>
+<p>本次在独立内存场景里调用现有窗框布置、挂点和场景函数。宽 1.60 m 变 2.40 m，角点横向局部坐标从 0.845 m 变 1.2675 m，说明比例会跟随，但留边从 4.5 cm 放大到 6.75 cm。同一节点更换窗型后挂点仍可解析。删除后挂点无法解析，灯串节点仍在，新建同位窗也未恢复原挂点。该测试没有覆盖全部在用插件的完整浏览器删除流程。</p>
+<p>源码已有相机控制、按比例绑定的门窗挂点、级联删除扩展、灯串随机种子及线材和灯头起伏。自动选机位、自动地插找边、窗灯专属级联、多段混合等属于设计建议。试样使用简化图形和预设边界，未运行真实场景算法。照片式概念图的个别灯头比例、文字和硬件造型以交互规则为准。</p>
+<details><summary>后续验收场景</summary><p>先测窗框改宽、换款、删除、撤销与原位新建，再测墙面跨桌面和多房间路径。随后验证室内整圈、室外檐口、C9 夹装、地插左右侧与手调、树冠藏线、门廊帘灯以及天幕。每个场景同时检查切换视角、遮挡与误点、参数修改、保存重开和撤销。确认随机结果稳定，普通灯串没有夹具角度控件。</p></details></article></section>
+<footer>概念验证 · 示意图与试样独立于工程，不读取或保存项目。图中的材质、比例、控件位置和数值用于讨论。原生三维拾取、碰撞与保存仍需接入验证。</footer></main>
+<dialog id="zoom"><div class="row"><span id="cap"></span><button onclick="document.getElementById('zoom').close()">关闭</button></div><img alt="界面设计大图"></dialog>
+<script>
+const images=["01-选灯和选物体.png","02-墙面正视垂挂.png","03-误点玻璃.png","04-一键沿窗框.png","05-自动绕树.png","06-跨物体侧视.png","07-一串跨墙角到桌面.png","08-墙上画爱心.png","09-房间顶角绕一圈.png","10-庭院天幕成排.png","11-花环和藤条藏线.png","12-灌木局部铺灯.png","13-绕柱自由调范围.png","14-窗帘灯拖出高度.png","15-室外屋檐冰条灯.png","16-鸟瞰选范围侧面调高.png","17-自选机位与推荐.png","18-C9沿檐角度与起伏.png","19-C9地插深浅与倾斜.png","20-户外凉亭两面帘灯.png","21-C9贴檐板沿边夹装.png","22-门廊帘灯留出入口.png","23-普通灯串自然垂挂.png","24-地插自动沿边.png","25-地插手绘微调.png"],names=["01-选灯和选物体","02-墙面正视垂挂","03-误点玻璃","04-一键沿窗框","05-自动绕树","06-跨物体侧视","07-一串跨墙角到桌面","08-墙上画爱心","09-房间顶角绕一圈","10-庭院天幕成排","11-花环和藤条藏线","12-灌木局部铺灯","13-绕柱自由调范围","14-窗帘灯拖出高度","15-室外屋檐冰条灯","16-鸟瞰选范围侧面调高","17-自选机位与推荐","18-C9沿檐角度与起伏","19-C9地插深浅与倾斜","20-户外凉亭两面帘灯","21-C9贴檐板沿边夹装","22-门廊帘灯留出入口","23-普通灯串自然垂挂","24-地插自动沿边","25-地插手绘微调"],descs=["从灯串卡片选款，或先选已有物体再选灯。指向时只描边，不移动镜头。","在墙面正视图连续点挂点，拖线中间改变下垂。B 点建立第一段，还能继续。","锁定墙面时，玻璃不能默认为挂点。改挂窗框只更改当前落点，不换款也不清空前段。","主动选择沿边后，预览窗框整圈、三边或上沿。框灯归属于这扇窗。","为整棵树生成自然路径，拉上下边界决定覆盖范围，线局部进入枝叶，灯珠向外。","先点屋檐和栅栏，再用侧面看清两端高度与最低点。","同一串经过多个物体，各段按自己的挂法成形。只显示用户的挂点，点末端继续。","贴面手绘曲线，或投放一个可缩放、可转动的形状。闭合时可保留接线口继续走线。","点墙顶后选整圈。自动处理转角，也可以单独排除不想装饰的墙。","选择两条支撑边，自动铺平行天幕。改排数和下垂，不用逐根重画。","沿花环闭合中心线或藤条走向布灯，在可进入的枝叶范围内穿行。","整株覆盖后用笔刷增减范围。系统在覆盖区内生成有线的连续路径。","拖上下端确定缠绕范围。立柱属于硬表面，线和灯座都要在实体之外。","选窗上沿决定宽度，拉下方手柄定垂长。列距与下摆样式单独控制。","沿屋檐轮廓连续转角。冰条有长短节奏，每根都按重力向下。","鸟瞰选整圈、单边或局部，侧面小窗调高。主视角不需要反复切换。","多面路径允许手动切换候选机位，也可以锁定或退回上一视角。","檐夹固定。灯座与灯头按整段角度旋转，起伏强度只叠加有限误差。","地插沿地形布置。统一设入土深度，随机倾斜和深浅可分别关闭。","选凉亭相邻横梁，连续铺两跨帘灯，落地前预留高度。","贴墙板和夹屋檐共用沿边操作。安装件适配实际接触面，角度可调。","沿门廊布置，自动识别门口并留空。也允许手动跳过一跨。","普通灯串只有垂挂、线弧变化和灯泡轻摆。贴合定型段不随风漂移。","点小径选一侧或双侧。自动路径作底稿，可拖动局部纠正。","手绘适合绕开花坛和自由曲线。自动识别不完整时直接续画。"];
+const $=id=>document.getElementById(id), board=$('svg'),form=$('form'),str=v=>String(v);
+function button(text,f,on=false){const b=document.createElement('button');b.textContent=text;b.onclick=f;b.setAttribute('aria-pressed',on);return b}
+function row(target,choices,which,fn){target.replaceChildren(...choices.map((t,i)=>button(t,()=>fn(i),i===which)))}
+let page=0,current=0,index=23,anim=0;
+function pageTo(i){page=i;row($('headerNav'),['试一试','25 张概念图','交互与联动规则'],page,pageTo);['lab','gallery','rules'].forEach((id,j)=>$(id).hidden=j!==page);if(i!==0)cancelAnimationFrame(anim);if(i===1)photo(index);if(i===0)openLab(current);window.scrollTo(0,0)}
+function photo(n){index=(n+names.length)%names.length;$('hero').src=images[index];$('gtitle').textContent=names[index].slice(3);$('idx').textContent='概念图　'+str(index+1).padStart(2,'0')+' / 25';$('gdesc').textContent=descs[index];Array.from($('inventory').children).forEach((b,j)=>b.setAttribute('aria-pressed',j===index));const x=$('inventory').children[index],lst=$('inventory');if(x.offsetTop-lst.offsetTop+40>lst.scrollTop+lst.clientHeight||x.offsetTop-lst.offsetTop<lst.scrollTop)lst.scrollTop=x.offsetTop-lst.offsetTop-lst.clientHeight*.4;if(lst.scrollWidth>lst.clientWidth)lst.scrollLeft=x.offsetLeft-lst.offsetLeft-8}
+names.forEach((n,i)=>{const b=button(n,()=>photo(i));b.innerHTML='<b>'+n.slice(0,2)+'</b>'+n.slice(3);$('inventory').append(b)});
+$('prev').onclick=()=>photo(index-1);$('next').onclick=()=>photo(index+1);
+$('hero').onclick=()=>{$('cap').textContent=names[index];$('zoom').querySelector('img').src=images[index];$('zoom').showModal()};$('zoom').querySelector('img').onclick=()=>$('zoom').close();
+window.onkeydown=e=>{if(page===1&&!$('zoom').open){if(e.key==='ArrowLeft')photo(index-1);if(e.key==='ArrowRight')photo(index+1)}};
+function goImage(n){index=n-1;pageTo(1)}
+function seg(key,list){let r=document.createElement('div');r.className='wrap';row(r,list,s[key],j=>{s[key]=j;render()});form.append(r)}
+function actions(list){let r=document.createElement('div');r.className='wrap';for(let [t,fn,dis] of list){let b=button(t,()=>{fn();render()});b.disabled=!!dis;r.append(b)}form.append(r)}
+function append(text,tag='h3',cls=''){let el=document.createElement(tag);el.className=cls;el.textContent=text;form.append(el)}
+function slider(k,t,min,max,unit='',step=1){const l=document.createElement('label');l.innerHTML='<span class="row"><span>'+t+'</span><output id="out'+k+'"></output></span><input type="range" aria-label="'+t+'" id="i'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+s[k]+'">';form.append(l);function sync(){$('out'+k).textContent=s[k]+unit}sync();$('i'+k).oninput=e=>{s[k]=+e.target.value;sync();if(k==='height'){setHeight(s.height)}paint()}}
+const poly=(ps,c,w=2,fill='none',ex='')=>'<polyline points="'+ps.map(a=>a.join(',')).join(' ')+'" stroke="'+c+'" fill="'+fill+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round" '+ex+'/>',
+line=(x,y,X,Y,c,w=2,ex='')=>poly([[x,y],[X,Y]],c,w,'none',ex),path=(d,c,w=2,f='none')=>'<path d="'+d+'" fill="'+f+'" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round"/>',dot=(x,y,r,c,st='none',w=1)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'" stroke="'+st+'" stroke-width="'+w+'"/>',box=(x,y,w,h,c,r=0)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'" rx="'+r+'"/>',txt=(x,y,t,c='#efeff3',sz=18,anchor='middle')=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" font-size="'+sz+'" text-anchor="'+anchor+'">'+t+'</text>';
+const mint='#95edcc',purple='#c6b5ff',gold='#ffdb94',soft='#b4bccb',light=(x,y,r=4)=>dot(x,y,r*3,'#ffc86b15')+dot(x,y,r*1.8,'#ffd07136')+dot(x,y,r,gold)+dot(x,y,r*.59,'#fff9d4');
+const grip=(x,y,id,sym='')=>'<g data-knob="'+id+'">'+dot(x,y,sym?17:8,sym?purple:'#263735',sym?'#fff0':mint,3)+txt(x,y+7,sym,'#272235',21)+dot(x,y,22,'transparent')+'</g>';
+const badge=(x,y,t,w=120)=>box(x-w/2,y-22,w,34,'#13151ae8',9)+txt(x,y+1,t,'#f5f6fa',17);
+function bulbs(ps,step=25){let h=poly(ps,'#b7a587',2);for(let i=1;i<ps.length;i++){const [x,y]=ps[i-1],[X,Y]=ps[i],n=Math.max(1,Math.round(Math.hypot(X-x,Y-y)/step));for(let j=0;j<n;j++)h+=light(x+(X-x)*j/n,y+(Y-y)*j/n,3.6)}return h}
+function noise(i,channel=0){let v=Math.sin((i+1)*127.1+(s.seed||0)*71.68+channel*311.7)*43758.5453;return (v-Math.floor(v))*2-1}
+function clamp(x,a,b){return Math.max(a,Math.min(b,x))}
+function feedback(t){$('feedback').textContent=t}function draw(h){board.innerHTML=h}
+const tabs=[
+['地插路径','自动沿边后，还能单独改一小段','点「接画右侧」试试。左侧保留，右侧可以拖圆点改线或点草地继续画。点「手绘路径」也能从空白开始。',[24,25,19,18],{mode:0,side:1,offset:12,space:40,depth:6,tilt:15,spread:2,seed:3,delta:{},manual:[],keep:null,edited:false}],
+['檐夹与垂挂','同一段安装线，不同灯有不同的自然变化','切换安装方式。C9 可直接拖角度手柄，普通垂挂灯只调弧度和轻摆。试试先调成零，再换一组。',[18,21,23,2],{kind:0,angle:45,variation:8,sag:30,uneven:38,sway:25,seed:3}],
+['整圈调高','鸟瞰选范围，侧面调高度','拖动侧面紫色手柄。先调一整圈，再选单边或局部，看其他部分如何保留。',[16,9,17,10],{scope:0,side:0,ref:0,height:20,wide:450,ceil:280,values:[20,20,20,20],local:[0,0,0,0]}],
+['窗户联动','调宽、换款、删除与新建','拖动窗户宽度，再依次点换款、删窗和新建。观察窗框灯与独立墙面灯的不同归属。',[4,3,14,22],{wide:160,style:0,gen:1,has:true,lit:true,log:[],msg:'窗 01 和专属窗框灯已关联'}],
+['推荐视角','自动推荐，也保留机位选择权','切换任务，观察推荐结果。锁定机位后再换任务，系统只给提示，保持你的视角。',[17,7,8,6,1],{task:0,view:0,lock:0,mode:0,prev:0}]
+];
+let states=tabs.map(a=>structuredClone(a[4])),s=states[0];
+$('gtry').onclick=()=>{current=[24,25,19].includes(index+1)?0:[18,21,23,2,13,5,11,12].includes(index+1)?1:[9,16,10,15].includes(index+1)?2:[4,3,14,20,22].includes(index+1)?3:4;pageTo(0)};
+function openLab(i){current=i;s=states[i];row($('tools'),tabs.map(a=>a[0]),i,openLab);$('lt').textContent=tabs[i][1];$('ld').textContent=tabs[i][2];$('related').innerHTML='<h3>相关概念图</h3>';$('thumbs').replaceChildren();for(let n of tabs[i][3]){const b=button('',()=>goImage(n));b.innerHTML='<img alt="" src="'+images[n-1]+'">'+names[n-1].slice(3);$('thumbs').append(b)}$('reset').onclick=()=>{states[i]=structuredClone(tabs[i][4]);openLab(i)};render()}
+function render(){form.replaceChildren();[routeForm,angleForm,roomForm,winForm,camForm][current]();paint()}
+function paint(){cancelAnimationFrame(anim);[routePaint,anglePaint,roomPaint,winPaint,camPaint][current]()}
+function seedBtn(){actions([['⤨　换一组',()=>s.seed++]])}
+
+function routeForm(){append('地插 C9');seg('mode',['自动沿边','手绘路径']);if(!s.mode){seg('side',['左侧','双侧','右侧']);slider('offset','离路边',5,36,' cm');actions([['还原边线',()=>s.delta={}]])
+actions((s.side===1?[-1,1]:[s.side===0?-1:1]).map(j=>['接画'+(j===-1?'左侧':'右侧'),()=>{s.manual=Array.from({length:9},(_,k)=>gardenPoint(k/8,j));s.keep=s.side===1?-j:null;s.mode=1}]))}
+else {actions([['撤回一点',()=>s.manual.pop(),!s.manual.length],['清空',()=>{s.manual=[];s.keep=null},!s.manual.length&&!s.keep]]);append(s.keep?'另一侧已保留。点击草地接着画，拖动圆点微调。':'点击画面布点，拖动圆点改线。自动沿边的草稿会保留。','div','muted')}
+slider('space','灯距',20,80,' cm');slider('depth','入土深度',4,10,' cm');append('自然起伏','h3','rule');slider('tilt','倾斜误差 ±',0,24,'°');slider('spread','深浅误差 ±',0,3,' cm');seedBtn();$('guide').textContent='自动和手绘都生成可调的线。小径两侧独立，左、右按路线起点朝终点定义。随机误差只影响地插的姿态与入土深浅。'}
+function gardenPoint(t,side){let x=85+650*t,y=236+69*Math.sin(t*6-.52),a=Math.atan2(414*Math.cos(t*6-.52),650),d=side*(46+s.offset*1.15);let p=[x-Math.sin(a)*d,y+Math.cos(a)*d];for(let j=0;j<5;j++){let delta=s.delta[side+':'+j];if(delta){let w=Math.max(0,1-Math.abs(t*4-j));w=w*w*(3-2*w);p[0]+=w*delta[0];p[1]+=w*delta[1]}}return p}
+function manualCurve(ps){if(ps.length<2)return ps;let out=[];for(let i=1;i<ps.length;i++){let a=ps[i-2]||ps[0],b=ps[i-1],c=ps[i],d=ps[i+1]||c;for(let j=0;j<24;j++){let t=j/24;out.push([0,1].map(k=>.5*(2*b[k]+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(-a[k]+3*b[k]-3*c[k]+d[k])*t*t*t)))}}return [...out,ps.at(-1)]}
+function samples(ps,gap){let out=[],remain=0;for(let i=1;i<ps.length;i++){let [x,y]=ps[i-1],[X,Y]=ps[i],l=Math.hypot(X-x,Y-y);if(l<.001)continue;while(remain<=l){out.push([x+(X-x)*remain/l,y+(Y-y)*remain/l]);remain+=gap}remain-=l}return out}
+function lamp(x,y,degrees,len=22,scale=1){return '<g transform="translate('+x+' '+y+') rotate('+degrees+') scale('+scale+')">'+line(0,0,0,-len,'#121d1a',5)+box(-6,-len-6,12,10,'#35534a',2)+dot(0,-len-17,25,'#ffbb4320')+dot(0,-len-17,16,'#ffd15c24')+path('M-5 '+(-len-6)+' q-10 -11 5 -26 q15 15 5 26z','#ffdc8b',1.5,'#ffd687')+path('M-3 '+(-len-10)+'q-4 -6 3 -17q7 10 1 17z','none',0,'#fff5c4')+'</g>'}
+function routePaint(){let h=box(0,0,820,465,'#233f34'),tips='',c=0;for(let j=0;j<95;j++)h+=dot((j*177)%831,(j*39)%465,2+j%19,'#c0ee9307')
+let road=Array.from({length:130},(_,i)=>gardenPoint(i/129,0));h+=poly(road,'#a99d81',86)+poly(road,'#756f63',80)+poly(road,'#d1c4ac30',72,'none','stroke-dasharray="3 30"');
+let blocked=0;for(let j of s.mode?(s.keep?[s.keep,0]:[0]):s.side===1?[-1,1]:[s.side===0?-1:1]){
+let pts=j===0?manualCurve(s.manual):Array.from({length:129},(_,i)=>gardenPoint(i/128,j));
+if(pts.length>1)h+=poly(pts,mint,1.6);
+samples(pts,s.space*1.3).forEach(([x,y],i)=>{if(road.some(p=>Math.hypot(p[0]-x,p[1]-y)<43)){h+=dot(x,y,10,'#452322','#ff907b',2)+txt(x,y+6,'×','#ffb6a6',20);blocked++;return}let track=j||(s.keep?-s.keep:0);let dep=s.depth+noise(i,track+7)*s.spread,theta=noise(i,track+11)*s.tilt;h+=lamp(x,y,theta,41-dep*3,.79);c++});
+if(j===0)s.manual.forEach(([x,y],i)=>tips+=grip(x,y,'m'+i));
+else if(!s.mode)for(let i=0;i<5;i++)tips+=grip(...gardenPoint(i/4,j),j+':'+i)
+}
+draw(h+tips+badge(116,35,s.mode?'手绘 · '+s.manual.length+' 点':'庭院小径 · 鸟瞰',186)+badge(669,437,'入土 '+(s.depth-s.spread)+' – '+(s.depth+s.spread)+' cm',188));
+feedback(blocked?'有 '+blocked+' 个位置在铺装上，请拖回草地':s.mode?(s.manual.length<2?'在草地上点出一条线':'已按手绘路径排灯'):(Object.keys(s.delta).length?'已保留局部调整':'已沿小径排灯')+'　·　'+c+' 盏')}
+function angleForm(){append('安装方式');seg('kind',['檐夹','贴墙','垂挂']);if(s.kind<2){slider('angle','灯头角度',0,360,'°');append('0° 朝上，90° 朝外，180° 朝下。方位以安装边为准。','div','muted');slider('variation','角度误差 ±',0,25,'°')}
+else {slider('sag','下垂',10,58,' cm');slider('uneven','弧度变化',0,70,'%');slider('sway','灯泡轻摆',0,100,'%')}
+seedBtn();$('guide').textContent='角度作用于整段，不提供单灯编辑。起伏固定在各个挂段与灯位上，改变基础值不换排列。此处演示转角和随机效果，真机要结合夹具轴向、行程和碰撞限制。'}
+function anglePaint(){
+let h=box(0,0,820,465,'#25292d');
+if(s.kind<2){let y=204;h+=box(0,y+9,820,260,'#685446');for(let i=0;i<6;i++)h+=line(0,y+37+41*i,820,y+37+41*i,'#4c3d34',2);
+if(s.kind===0)h+=box(0,y-1,820,31,'#9e8366')+line(0,y,820,y,'#d8c7aa',4);
+else h+=box(0,0,820,y+10,'#685446')+line(0,y-80,820,y-80,'#4c3d34',2);
+h+=line(0,y,820,y,'#13271b',4);
+for(let i=0;i<9;i++){let x=58+88*i,ang=s.angle+noise(i)*s.variation;h+=box(x-10,y-6,20,28,'#aba69d',4)+dot(x,y+15,4,'#555')+lamp(x,y,ang,10,1.4)}
+let a=s.angle*Math.PI/180,X=410+124*Math.sin(a),Y=y-124*Math.cos(a);
+h+=dot(410,y,124,'none','#d1b9ff80',1.6)+line(410,y,410,y-127,'#fcf4fb88',1,'stroke-dasharray="4 5"')+line(410,y,X,Y,purple,2)+grip(X,Y,'angle','⟳')+badge(410,39,'整段转角　'+s.angle+'°',175)+txt(410,415,'拖动圆环上的手柄', '#f2e7d7',17);draw(h);feedback('基准 '+s.angle+'°　·　各灯偏差不超过 '+s.variation+'°');return}
+const time=performance.now()/1000;h=box(0,0,820,465,'#504942')+box(202,300,416,165,'#273642')+line(410,300,410,465,'#776359',9)+line(202,367,618,367,'#776359',9);
+for(let i=0;i<3;i++){let x=56+236*i,y=95,d=s.sag*1.85*(1+s.uneven/100*noise(i,16)),pts=Array.from({length:61},(_,j)=>[x+j*236/60,y+4*d*j/60*(1-j/60)]);h+=poly(pts,'#25261b',3);for(let j=0;j<6;j++){let [X,Y]=pts[5+j*10],a=.004*s.sway*Math.sin(1.6*time+noise(i*6+j,4)*2+1.4*i);h+=line(X,Y,X+28*Math.sin(a),Y+28*Math.cos(a),'#1e221a',3)+light(X+28*Math.sin(a),Y+28*Math.cos(a),7)}h+=dot(x,y,7,mint)+dot(x+236,y,7,mint)}
+draw(h+badge(410,38,'固定挂点 · 自然垂挂',212));feedback('3 段共用下垂基准，挂点保持不动');if(s.sway>0&&page===0&&current===1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)anim=requestAnimationFrame(anglePaint)}
+
+function valueH(){let d=s.values[s.side]+(s.scope===2?s.local[s.side]:0);return s.ref===0?d:s.ceil-d}
+function setHeight(v){let d=s.ref?s.ceil-v:v;if(s.scope===0){let old=s.values[s.side],delta=d-old,all=s.values.concat(s.values.map((v,i)=>v+s.local[i]));delta=clamp(delta,3-Math.min(...all),100-Math.max(...all));s.values=s.values.map(v=>v+delta);s.height=valueH();$('iheight').value=s.height;$('outheight').textContent=s.height+' cm'}else if(s.scope===1){s.values[s.side]=d;s.local[s.side]=0}else s.local[s.side]=d-s.values[s.side]}
+const sides=['后墙','右墙','前墙','左墙'];
+function roomForm(){append('调整范围');seg('scope',['整圈','单边','局部']);if(s.scope!==0)seg('side',sides);append('安装高度');seg('ref',['距顶','离地']);s.height=valueH();slider('height',s.ref?'离地':'距顶',s.ref?s.ceil-100:3,s.ref?s.ceil-3:100,' cm');if(!s.scope)actions([['按当前高度统一四边',()=>{s.values.fill(s.values[s.side]);s.local.fill(0)}]]);slider('wide','房间宽度',300,600,' cm',5);$('guide').textContent='层高 280 cm。整圈升降保留已有高差，带星号的墙有局部调整。单边在墙角衔接。点「按当前高度统一四边」才会消除高差。'}
+function roomPaint(){let w=s.wide*.63,x=230-w/2,pts=[[x,116],[x+w,116],[x+w,340],[x,340]],h=box(0,0,820,465,'#22262b')+box(x-10,106,w+20,244,'#979388',5)+box(x,116,w,224,'#62584e')+box(162,164,136,117,'#827d6f',6)+box(187,195,86,44,'#4a4035',6)+box(171,288,117,32,'#b7ae9e',7)+txt(230,52,'鸟瞰选范围',mint,20);
+for(let j=0;j<4;j++){let [X,Y]=pts[j],[u,v]=pts[(j+1)%4],active=!s.scope||s.side===j;
+h+='<g data-action="wall'+j+'">'+line(X,Y,u,v,'transparent',35)+line(X,Y,u,v,active&&s.scope!==2?mint:'#c8beb0',5)+bulbs([[X,Y],[u,v]],20);if((active&&s.scope===2)||s.local[j])h+=line(X*.67+u*.33,Y*.67+v*.33,X*.33+u*.67,Y*.33+v*.67,purple,6);h+=badge((X+u)/2+[0,37,0,-37][j],(Y+v)/2+[-28,0,34,0][j],s.values[j]+(s.local[j]?' *':' cm'),71)+'</g>'}
+let d=s.values[s.side],D=s.local[s.side],y=101+d*2.05,V=101+(d+D)*2.05,knobY=s.scope===2?V:y,knobX=s.scope===2?621:510;
+h+=txt(230,433,'房宽 '+s.wide+' cm',soft,18)+txt(619,52,sides[s.side]+' · 正视',mint,20)+box(459,90,324,295,'#6b5e52',5)+line(459,101,783,101,'#ded8c6',4)+box(514,315,214,70,'#3b4b51')+line(620,315,620,385,'#6b5e52',6)+bulbs([[464,y],[542,y],[565,V],[678,V],[701,y],[779,y]],22)+line(knobX,101,knobX,knobY,purple,2)+grip(knobX,knobY,'height','↕')+badge(619,433,'距顶 '+(d+(s.scope===2?D:0))+' cm　离地 '+(s.ceil-d-(s.scope===2?D:0))+' cm',250);
+draw(h);feedback((s.scope===0?'整圈':sides[s.side]+(s.scope===2?'中段':''))+'　·　'+(s.ref?'离地 ':'距顶 ')+valueH()+' cm')}
+function winForm(){append('窗 '+String(s.gen).padStart(2,'0')+'　·　'+(s.has?s.style?'三联窗':'双扇窗':'已删除'));if(s.has)slider('wide','窗宽',90,300,' cm',5);
+function change(cb){s.log.push([s.style,s.wide,s.gen,s.has,s.lit,s.msg]);cb()}
+actions([['换款',()=>change(()=>{s.style=1-s.style;s.msg=s.lit?'原窗换款，保留同一串灯':'新窗换款，仍未安装灯'}),!s.has],['删除窗户',()=>change(()=>{s.has=false;s.lit=false;s.msg='窗户与专属灯一起移除，墙上灯保留'}),!s.has]]);
+actions([['新建窗户',()=>change(()=>{s.has=true;s.lit=false;s.gen++;s.style=0;s.msg='原位新建，未继承任何旧灯'}),s.has],['安装窗框灯',()=>change(()=>{s.lit=true;s.msg='已为新窗安装一串新灯'}),!s.has||s.lit]]);
+actions([['撤销上次按钮操作',()=>{[s.style,s.wide,s.gen,s.has,s.lit,s.msg]=s.log.pop()},!s.log.length]]);
+append('上面的灯属于墙，下面的一圈属于窗。尝试删除后撤销，或在原位重新开窗。','div','muted');$('guide').textContent='规则演示。换款是同一扇窗的延续，新建是另一个对象。示例框灯固定离框 4 cm，按目标间距 10 cm 均分到整圈。'}
+function winPaint(){let w=s.wide*1.7,x=410-w/2,y=177,H=201;
+let h=box(0,0,820,465,'#736255')+box(0,420,820,45,'#503e31')+line(0,409,820,409,'#b7a692',7)+path('M65 54Q410 168 755 54','#202820',3);
+for(let j=0;j<=21;j++){let t=j/21;h+=light(65+t*690,54+228*t*(1-t),5)}
+h+=badge(410,53,'独立墙面灯',145);
+let n=0;
+if(s.has){h+=box(x-6,y-6,w+12,H+12,'#211e1c',2)+box(x,y,w,H,'#344d5d');for(let j=1;j<s.style+2;j++)h+=line(x+j*w/(s.style+2),y,x+j*w/(s.style+2),y+H,'#1e2122',8);
+if(s.style)h+=line(x,y+60,x+w,y+60,'#1e2122',7);
+if(s.lit){h+=bulbs([[x-13,y-13],[x+w+13,y-13],[x+w+13,y+H+13],[x-13,y+H+13],[x-13,y-13]],17);n=2*(Math.round((w+26)/17)+Math.round((H+26)/17))}
+h+=badge(410,283,s.lit?'窗框灯 · '+n+' 盏':'新窗 · 无灯',144)+badge(410,447,s.wide+' cm',117)+grip(x+w,277,'win','↔')}else h+=txt(410,270,'窗框和附属灯已移除','#eddccb',20);draw(h);feedback(s.msg)}
+const jobs=['墙上画图案','房间沿顶一圈','跨墙到桌面','沿小径插灯','屋檐到栅栏','整树缠绕'],views=['正视','鸟瞰','斜视','侧视'],rec=[0,1,2,1,3,2];
+function camForm(){append('正在做什么');let select=document.createElement('select');select.setAttribute('aria-label','布置任务');jobs.forEach((t,i)=>select.add(new Option(t,i,false,s.task===i)));select.onchange=()=>{s.task=+select.value;if(!s.lock&&!s.mode&&s.task!==2){s.prev=s.view;s.view=rec[s.task]}render()};form.append(select);seg('mode',['自动切换','仅推荐']);seg('lock',['自由','锁定视角']);append('可选视角','h3','rule');actions(views.map((t,i)=>[(rec[s.task]===i?'★ ':'')+t,()=>{s.prev=s.view;s.view=i}]));actions([['恢复原视角',()=>{[s.view,s.prev]=[s.prev,s.view]}]]);$('guide').textContent='本例用同一间房间的简图演示相机行为。正式推荐还要判断遮挡、挂点是否可见、控件是否重叠和转动幅度。跨墙到桌面有多种可能，默认不移动镜头。'}
+function camPaint(){let h=txt(410,48,jobs[s.task]+'　·　当前'+views[s.view],mint,21);
+let project=([x,y,z])=>{let [u,v]=[[x,-y],[x,z],[x*.8-z*.52,-y*.88+z*.44+x*.24],[z*1.48,-y]][s.view];return [410+u,230+v]};
+function face(ps,col){return poly(ps.map(project),'#b3b1a8',1.5,col)}
+let f=[[-223,-128,-118],[223,-128,-118],[223,-128,118],[-223,-128,118]];
+h+=face(f,'#766451')+face([f[0],f[1],[223,127,-118],[-223,127,-118]],'#9b8c7b')+face([f[1],f[2],[223,127,118],[223,127,-118]],'#b49c82');
+let table=[[8,-48,-76],[175,-48,-76],[175,-48,18],[8,-48,18]];
+for(let p of table)h+=poly([project(p),project([p[0],-128,p[2]])],'#44382e',8);
+h+=face(table,'#c09462');let pts=[[-203,97,-115],[-50,46,-115],[180,82,-115],[160,-45,-65],[93,-45,-15],[20,-45,6]].map(project);h+=bulbs(pts,20);for(let p of pts)h+=dot(...p,6,mint);
+h+=badge(410,431,'推荐 '+views[rec[s.task]]+(s.task===2?' · 可选俯视':'')+(s.lock?' · 已锁定':''),272);draw(h);feedback(s.lock?'自动切换已锁定':s.task===2?'跨多个面，保留机位并列出候选':s.mode?'只提示合适的机位':'选择明确任务后才切换')}
+let drag=null;
+function pointer(e){let {x,y}=new DOMPoint(e.clientX,e.clientY).matrixTransform(board.getScreenCTM().inverse());return [x,y]}
+board.addEventListener('pointerdown',e=>{let id=e.target.closest('[data-knob]')?.dataset.knob,act=e.target.closest('[data-action]')?.dataset.action;
+if(act&&current===2){s.side=Number(act.at(-1));s.scope=1;render();return}
+if(!id&&current===0&&s.mode){s.manual.push(pointer(e));render();return}if(!id)return;
+e.preventDefault();board.setPointerCapture(e.pointerId);drag={id,at:pointer(e),was:current===0?s.delta[id]||[0,0]:null}})
+board.onpointermove=e=>{if(!drag)return;let [x,y]=pointer(e),{id,at,was}=drag;
+function update(k,v){s[k]=v;$('i'+k).value=v;$('i'+k).dispatchEvent(new Event('input'))}
+if(id==='height'){let d=clamp(Math.round((y-101)/2.05),3,100);update('height',s.ref?s.ceil-d:d);return}
+if(id==='angle'){let a=Math.round((Math.atan2(x-410,204-y)*180/Math.PI+360)%360),v=Math.round(a/90)*90;update('angle',Math.abs(v-a)<3?v:a);return}
+if(id==='win'){update('wide',clamp(Math.round((x-410)/.85/5)*5,90,300));return}
+if(id.startsWith('m'))s.manual[+id.slice(1)]=[clamp(x,12,808),clamp(y,25,449)];
+else s.delta[id]=[clamp(was[0]+x-at[0],-70,70),clamp(was[1]+y-at[1],-98,98)];paint()}
+board.onpointerup=board.onlostpointercapture=board.onpointercancel=()=>drag=null;
+pageTo(0)
+</script></body></html>

@@ -6,6 +6,14 @@ import type { ReactNode } from 'react'
 import { forwardRef, Suspense, useCallback, useImperativeHandle, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { clamp } from 'three/src/math/MathUtils.js'
+import {
+  launchWalkJump,
+  resolveWalkContact,
+  STEP_HEIGHT,
+  supportVelocity,
+} from './walkthrough-contact'
+
+const identity = new THREE.Matrix4()
 
 export type MovementInput = {
   forward?: boolean
@@ -31,6 +39,8 @@ export type FloatCheckType = 'RAYCAST' | 'SHAPECAST' | 'BOTH'
 export interface BVHEcctrlApi {
   group: THREE.Group | null
   model: THREE.Group | null
+  readonly grounded: boolean
+  readonly speed: number
   resetLinVel: () => void
   addLinVel: (v: THREE.Vector3) => void
   setLinVel: (v: THREE.Vector3) => void
@@ -182,6 +192,7 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
     const joystickState = useRef(new THREE.Vector2())
     const runState = useRef(false)
     const jumpState = useRef(false)
+    const launching = useRef(false)
     const isOnGround = useRef(false)
     const prevIsOnGround = useRef(false)
     const prevAnimation = useRef<CharacterAnimationStatus>('IDLE')
@@ -195,18 +206,13 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
     const totalDepth = useRef(0)
     const triangleCount = useRef(0)
     const accumulatedContactNormal = useRef(new THREE.Vector3())
-    const accumulatedContactPoint = useRef(new THREE.Vector3())
-    const absorbVel = useRef(new THREE.Vector3())
-    const pushBackVel = useRef(new THREE.Vector3())
     const characterBbox = useRef(new THREE.Box3())
     const characterSegment = useRef(new THREE.Line3())
     const localCharacterBbox = useRef(new THREE.Box3())
     const localCharacterSegment = useRef(new THREE.Line3())
     const collideInvertMatrix = useRef(new THREE.Matrix4())
-    const relativeCollideVel = useRef(new THREE.Vector3())
     const scaledContactRadiusVec = useRef(new THREE.Vector3())
     const deltaDist = useRef(new THREE.Vector3())
-    const currSlopeAngle = useRef(0)
     const localMinDistance = useRef(Number.POSITIVE_INFINITY)
     const localClosestPoint = useRef(new THREE.Vector3())
     const localHitNormal = useRef(new THREE.Vector3())
@@ -313,7 +319,8 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
           if (dir.rightward) inputDir.current.add(camRightDir.current)
         }
 
-        inputDir.current.normalize()
+        // Preserve partial stick deflection while bounding diagonal keyboard speed.
+        inputDir.current.clampLength(0, 1)
       },
       [camera],
     )
@@ -380,13 +387,16 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
         .set(0, -capsuleLength / 2, 0)
         .add(characterGroupRef.current.position)
 
+      floatSensorSegment.current.start.copy(characterSegment.current.end)
+      // The spring needs a long probe for stairs. Extend solid shin contact
+      // independently so anything higher than a step blocks forward movement.
+      characterSegment.current.end.y -= Math.max(0, floatHeight - STEP_HEIGHT)
       characterBbox.current
         .makeEmpty()
         .expandByPoint(characterSegment.current.start)
         .expandByPoint(characterSegment.current.end)
         .expandByScalar(capsuleRadius)
 
-      floatSensorSegment.current.start.copy(characterSegment.current.end)
       floatSensorSegment.current.end
         .copy(floatSensorSegment.current.start)
         .addScaledVector(gravityDir.current, floatHeight + capsuleRadius)
@@ -404,6 +414,14 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
     const collisionCheck = useCallback(
       (mesh: THREE.Mesh, originMatrix: THREE.Matrix4, delta: number) => {
         if (!(mesh.visible && mesh.geometry.boundsTree) || mesh.userData.excludeCollisionCheck)
+          return
+
+        // Baked static colliders already share the controller's world space.
+        if (
+          mesh.geometry.boundingBox &&
+          originMatrix.equals(identity) &&
+          !characterBbox.current.intersectsBox(mesh.geometry.boundingBox)
+        )
           return
 
         originMatrix.decompose(
@@ -431,12 +449,9 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
 
         contactDepth.current = 0
         contactNormal.current.set(0, 0, 0)
-        absorbVel.current.set(0, 0, 0)
-        pushBackVel.current.set(0, 0, 0)
         totalDepth.current = 0
         triangleCount.current = 0
         accumulatedContactNormal.current.set(0, 0, 0)
-        accumulatedContactPoint.current.set(0, 0, 0)
 
         mesh.geometry.boundsTree.shapecast({
           intersectsBounds: (box) => box.intersectsBox(localCharacterBbox.current),
@@ -465,7 +480,6 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
                 contactNormal.current,
                 contactDepth.current,
               )
-              accumulatedContactPoint.current.add(triContactPoint.current)
               totalDepth.current += contactDepth.current
               triangleCount.current += 1
             }
@@ -474,26 +488,20 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
 
         if (triangleCount.current > 0) {
           accumulatedContactNormal.current.normalize()
-          accumulatedContactPoint.current.divideScalar(triangleCount.current)
           const avgDepth = totalDepth.current / triangleCount.current
-          relativeCollideVel.current.copy(currentLinVel.current)
-          const intoSurfaceVel = relativeCollideVel.current.dot(accumulatedContactNormal.current)
-
-          if (intoSurfaceVel < 0) {
-            absorbVel.current
-              .copy(accumulatedContactNormal.current)
-              .multiplyScalar(-intoSurfaceVel * (1 + (mesh.userData.restitution ?? 0.05)))
-            currentLinVel.current.add(absorbVel.current)
-          }
-
-          if (avgDepth > collisionPushBackThreshold) {
-            const correction = (collisionPushBackDamping / delta) * avgDepth
-            pushBackVel.current.copy(accumulatedContactNormal.current).multiplyScalar(correction)
-            currentLinVel.current.add(pushBackVel.current)
-          }
+          if (!characterGroupRef.current) return
+          resolveWalkContact(
+            currentLinVel.current,
+            characterGroupRef.current.position,
+            accumulatedContactNormal.current,
+            avgDepth - collisionPushBackThreshold,
+            collisionPushBackDamping,
+            delta,
+          )
+          if (avgDepth > collisionPushBackThreshold) updateSegmentBBox()
         }
       },
-      [capsuleRadius, collisionPushBackDamping, collisionPushBackThreshold],
+      [capsuleRadius, collisionPushBackDamping, collisionPushBackThreshold, updateSegmentBBox],
     )
 
     const handleCollisionResponse = useCallback(
@@ -513,6 +521,12 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
       (mesh: THREE.Mesh, originMatrix: THREE.Matrix4) => {
         if (!(mesh.visible && mesh.geometry.boundsTree) || mesh.userData.excludeFloatHit) return
 
+        if (
+          mesh.geometry.boundingBox &&
+          originMatrix.equals(identity) &&
+          !floatSensorBbox.current.intersectsBox(mesh.geometry.boundingBox)
+        )
+          return
         originMatrix.decompose(floatTempPos.current, floatTempQuat.current, floatTempScale.current)
         floatInvertMatrix.current.copy(originMatrix).invert()
         floatNormalInverseMatrix.current.getNormalMatrix(floatInvertMatrix.current)
@@ -567,7 +581,7 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
               ((capsuleRadius + floatHeight + floatPullBackHeight) / floatSensorRadius)
             const horizontalLength = Math.sqrt(Math.max(0, totalLengthSq - dot * dot))
 
-            if (horizontalLength < 1 && verticalLength < 1) {
+            if (dot <= 0 && horizontalLength < 1 && verticalLength < 1) {
               tri.getNormal(triNormal.current)
               triNormal.current.applyMatrix3(floatNormalMatrix.current).normalize()
               triHitPoint.current.applyMatrix4(originMatrix)
@@ -638,8 +652,8 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
         relativeHitPoint.current
           .copy(globalClosestPoint.current)
           .sub(floatSensorSegment.current.start)
-        const currentDistance = relativeHitPoint.current.length()
-        currSlopeAngle.current = floatHitNormal.current.angleTo(upAxis.current)
+        if (floatHitNormal.current.angleTo(upAxis.current) >= maxSlope) return
+        const currentDistance = -relativeHitPoint.current.dot(upAxis.current)
 
         if (currentDistance < floatHeight + capsuleRadius) {
           isOnGround.current = true
@@ -648,12 +662,16 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
 
         if (!shouldJump) {
           const displacement = floatHeight + capsuleRadius - currentDistance
-          const velocityOnHitNormal = currentLinVel.current.dot(floatHitNormal.current)
+          const velocityOnHitNormal = currentLinVel.current.y
           const springForce = displacement * floatSpringK
           const dampingForce = -velocityOnHitNormal * floatDampingC
           const totalForce = springForce + dampingForce - mass * gravity
 
-          currentLinVel.current.addScaledVector(floatHitNormal.current, (totalForce / mass) * delta)
+          currentLinVel.current.y = supportVelocity(
+            currentLinVel.current.y,
+            totalForce / mass,
+            delta,
+          )
         }
       },
       [
@@ -665,6 +683,7 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
         floatSpringK,
         floatingCheck,
         gravity,
+        maxSlope,
         mass,
       ],
     )
@@ -725,6 +744,12 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
     useImperativeHandle(
       ref,
       () => ({
+        get grounded() {
+          return isOnGround.current
+        },
+        get speed() {
+          return Math.hypot(currentLinVel.current.x, currentLinVel.current.z)
+        },
         get group() {
           return characterGroupRef.current
         },
@@ -761,7 +786,7 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
 
     useFrame((_, delta) => {
       elapsedRef.current += delta
-      if (paused || elapsedRef.current < delay) return
+      if (paused || elapsedRef.current < delay || delta <= 0 || slowMotionFactor <= 0) return
 
       const deltaTime = Math.min(1 / 45, delta) * slowMotionFactor
       const keys = getKeys() ?? presetKeys
@@ -780,7 +805,16 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
         joystick: joystickState.current,
       })
       handleCharacterMovement(run, deltaTime)
-      if (jump && isOnGround.current) currentLinVel.current.y = jumpVel
+      if (jump && isOnGround.current) {
+        launchWalkJump(
+          currentLinVel.current,
+          inputDir.current,
+          run ? maxRunSpeed : maxWalkSpeed,
+          jumpVel,
+        )
+        launching.current = true
+        isOnGround.current = false
+      }
       movingDir.current.copy(currentLinVel.current).normalize()
       currentLinVelOnPlane.current.copy(currentLinVel.current).projectOnPlane(upAxis.current)
 
@@ -790,7 +824,15 @@ const BVHEcctrl = forwardRef<BVHEcctrlApi, EcctrlProps>(
 
         updateSegmentBBox()
         handleCollisionResponse(colliderMeshes, deltaTime)
-        handleFloatingResponse(colliderMeshes, jump, deltaTime)
+        // The floor spring cancels a short key tap before the capsule clears
+        // its pull-back range. Keep solid collisions active during ascent.
+        if (currentLinVel.current.y <= 0) launching.current = false
+        if (launching.current) {
+          totalPlatformDeltaPos.current.set(0, 0, 0)
+          isOnMovingPlatform.current = false
+        } else {
+          handleFloatingResponse(colliderMeshes, jump, deltaTime)
+        }
         updateCharacterWithPlatform()
 
         if (characterGroupRef.current) {

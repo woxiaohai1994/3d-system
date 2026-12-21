@@ -7,8 +7,9 @@ import {
 } from '@pascal-app/core/procedural-items'
 import { isStringLight, type StringLightNode, type Vec3 } from './schema'
 import { resolveLightNode, type LightResolutionContext } from './resolved-light'
+import { layoutDependencies } from './drop-path'
 import { captureLightAnchor, resolveLightAnchor } from './attachment'
-import { bindLightScatter, resolveLightScatter } from './scatter-attachment'
+import { bindLightScatter, hasWrapAxis, resolveLightScatter } from './scatter-attachment'
 
 type Resolve = (id: string) => unknown
 
@@ -114,9 +115,10 @@ export function lightPlanDependencies(
   light: StringLightNode,
   nodes: Readonly<Record<string, unknown>>,
 ): AnyNodeId[] {
-  return Object.keys(dependencyNodes(light, (id) => nodes[id], nodes)).filter(
-    (id) => id !== light.id,
-  ) as AnyNodeId[]
+  const ids = new Set(Object.keys(dependencyNodes(light, (id) => nodes[id], nodes)))
+  for (const node of layoutDependencies(light, nodes)) ids.add(node.id)
+  ids.delete(light.id)
+  return [...ids] as AnyNodeId[]
 }
 
 export function planLightContext(
@@ -155,6 +157,7 @@ export function planLightContext(
         const actual = transformPoint(hostFrame, resolved.point)
         const reference = transformPoint(parentFrame, anchor.referencePosition)
         const delta = actual.map((value, i) => value - reference[i]!) as Vec3
+        if (delta.every((d) => Math.abs(d) < 1e-10)) continue
         points[anchor.index] = lightFrame.axes.map(
           (axis, i) => saved[i]! + axis.reduce((sum, value, j) => sum + value * delta[j]!, 0),
         ) as Vec3
@@ -179,7 +182,7 @@ export function bindPlanLightSupports(
   sceneNodes?: Readonly<Record<string, unknown>>,
 ): StringLightNode {
   const nodes = dependencyNodes(current, resolve, sceneNodes)
-  if (current.mode === 'scatter' && current.scatterAttachment)
+  if ((current.mode === 'scatter' && current.scatterAttachment) || hasWrapAxis(current))
     return bindLightScatter(current, nodes, (id) => sceneFrame(id, nodes, sceneNodes))
   let lightFrame: Frame, parentFrame: Frame
   try {

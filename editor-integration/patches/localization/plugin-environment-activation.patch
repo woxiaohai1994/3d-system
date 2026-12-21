@@ -1,0 +1,78 @@
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -74,6 +74,7 @@
+   skyEnabled: boolean
+   surroundingsPreset: SurroundingsPresetId
+   skySettings: SkySettings
++  skyScrubbing: boolean
+   skyPlaying: boolean
+   skyMotion: boolean
+   pondToolMode: PondToolMode
+@@ -81,13 +82,13 @@
+   pondQuality: WaterQuality
+   pondFeedback: string
+   setEnvironmentEnabled: (enabled: boolean) => void
+-  setWeatherSettings: (patch: Partial<WeatherSettings>) => void
++  setWeatherSettings: (patch: Partial<WeatherSettings>, source?: 'edit') => void
+   setAmbientMotion: (motion: boolean) => void
+   setBirdsEnabled: (enabled: boolean) => void
+-  setSkyEnabled: (enabled: boolean) => void
+-  setSkySettings: (patch: Partial<SkySettings>) => void
++  setSkyEnabled: (enabled: boolean, source?: 'edit') => void
++  setSkySettings: (patch: Partial<SkySettings>, source?: 'edit') => void
+   setSkyPlaying: (playing: boolean) => void
+-  setSkyMotion: (motion: boolean) => void
++  setSkyMotion: (motion: boolean, source?: 'edit') => void
+   setActiveSection: (section?: EnvironmentTool) => void
+   setCatalogueView: (view: EnvironmentStore['catalogueView']) => void
+   setWaterTab: (tab: EnvironmentStore['waterTab']) => void
+@@ -142,28 +143,38 @@
+   surroundingsPreset: 'regional',
+   skyEnabled: true,
+   skySettings: { ...DEFAULT_SKY_SETTINGS },
++  skyScrubbing: false,
+   skyPlaying: false,
+   skyMotion: true,
+   pondToolMode: 'select-basin',
+   pondTarget: null,
+   pondQuality: 'clear',
+   pondFeedback: '',
+-  setEnvironmentEnabled: (environmentEnabled) => set({ environmentEnabled }),
+-  setSkyEnabled: (skyEnabled) =>
+-    set((state) => ({ skyEnabled, skyPlaying: skyEnabled && state.skyPlaying })),
+-  setSkySettings: (patch) =>
+-    set((state) => ({
++  setEnvironmentEnabled: (environmentEnabled) =>
++    set((state) => ({ environmentEnabled, skyPlaying: environmentEnabled && state.skyPlaying })),
++  setSkyEnabled: (skyEnabled, source) =>
++    set((state) => ({
++      environmentEnabled: state.environmentEnabled || (source === 'edit' && skyEnabled),
++      skyEnabled,
++      skyPlaying: skyEnabled && state.skyPlaying,
++    })),
++  setSkySettings: (patch, source) =>
++    set((state) => ({
++      environmentEnabled: state.environmentEnabled || source === 'edit',
+       skySettings: patchSkySettings(state.skySettings, patch),
+       skyPlaying: false,
+     })),
+   setSkyPlaying: (skyPlaying) =>
+-    set((state) => ({
+-      skyPlaying: skyPlaying && state.skyEnabled && state.skySettings.sunMode === 'time',
+-    })),
+-  setSkyMotion: (skyMotion) => set({ skyMotion }),
++    set((state) => {
++      const playing = skyPlaying && state.skyEnabled && state.skySettings.sunMode === 'time'
++      return { skyPlaying: playing, environmentEnabled: state.environmentEnabled || playing }
++    }),
++  setSkyMotion: (skyMotion, source) =>
++    set((state) => ({ skyMotion, environmentEnabled: state.environmentEnabled || source === 'edit' })),
+   setAmbientMotion: (ambientMotion) => set({ ambientMotion }),
+-  setWeatherSettings: (patch) =>
+-    set((state) => ({
++  setWeatherSettings: (patch, source) =>
++    set((state) => ({
++      environmentEnabled: state.environmentEnabled || source === 'edit',
+       weatherSettings: {
+         ...state.weatherSettings,
+         ...patch,

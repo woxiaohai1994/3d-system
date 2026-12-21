@@ -7,7 +7,6 @@ export const profiles = {
   c9: { lumens: 1.95, reach: 1.55 },
   c6: { lumens: 0.94, reach: 1.12 },
   mini: { lumens: 0.135, reach: 0.82 },
-  silver: { lumens: 0.085, reach: 0.64 },
 } satisfies Record<BulbHead, { lumens: number; reach: number }>
 
 export const reachScale = { min: 0.5, max: 2.5, default: 2 }
@@ -19,4 +18,4 @@ export function bulbReach(head: BulbHead, scale = reachScale.default) {
 export function candela(lumens: number) {
   return lumens / (4 * Math.PI)
 }
-export const referenceBrightness = 2.2
+export const referenceBrightness = 1.5

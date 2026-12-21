@@ -85,3 +85,25 @@ test('upgrades the known previous patch and verifies the new result', () => {
   expect(readFileSync(f.source, 'utf8')).toBe(f.after)
   expect(applyLocalizationPatches(f.root, true).applied).toBe(0)
 })
+
+test('selects the matching upgrade when two previous versions are installed across machines', () => {
+  const f = fixture()
+  const directory = join(f.root, 'patches/localization')
+  const manifestPath = join(directory, 'manifest.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const versions = ['first version\n', 'second version\n']
+  manifest[0].upgrade = versions.map((version, index) => {
+    const patch = `upgrade-${index}.patch`
+    writeFileSync(
+      join(directory, patch),
+      `--- a/src/panel.ts\n+++ b/src/panel.ts\n@@ -1 +1 @@\n-${version}+${f.after}`,
+    )
+    return { patch, from: { 'src/panel.ts': createHash('sha256').update(version).digest('hex') } }
+  })
+  writeFileSync(manifestPath, JSON.stringify(manifest))
+  for (const version of versions) {
+    writeFileSync(f.source, version)
+    expect(applyLocalizationPatches(f.root).applied).toBe(1)
+    expect(readFileSync(f.source, 'utf8')).toBe(f.after)
+  }
+})

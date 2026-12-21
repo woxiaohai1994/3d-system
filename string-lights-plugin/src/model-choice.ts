@@ -1,6 +1,7 @@
+import { bulbLook } from './quick-layout'
 import { asBulbAsset, type LightAssetInput } from './assets'
 import type { LightSettings } from './schema'
-import { bulbHead, headSizes, type BulbHead } from './appearance'
+import { cableSpec, type BulbHead } from './appearance'
 
 export type ModelChoice =
   | { kind: 'builtin'; head: BulbHead }
@@ -13,11 +14,9 @@ export function appearancePatch(value: LightSettings, choice: ModelChoice): Part
     if (value.asset?.id === choice.asset.id) return {}
     return { asset: asBulbAsset(choice.asset), modelScale: 1 }
   }
-  if (!value.asset && value.bulbHead && bulbHead(value) === choice.head) return {}
+  if (!value.asset && value.bulbHead === choice.head) return {}
   return {
-    asset: null,
-    bulbHead: choice.head,
-    bulbSize: headSizes[choice.head],
-    ...(choice.head === 'silver' ? { cableRadius: 0.00035, cableColor: '#c7c9ca' } : {}),
+    ...bulbLook(choice.head, value.fixture === 'stake'),
+    ...cableSpec(choice.head, value.bulbHead === 's14' ? 'green' : value.jacket),
   }
 }

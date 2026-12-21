@@ -1,3 +1,12 @@
+import {
+  type BezierPoint,
+  sampleBezierSpan,
+  pathLengths,
+  locatePathParameter,
+  smoothBezierHandles,
+  bendBezierHandles,
+  straightBezierHandles,
+} from '../../lib/bezier-path'
 import type { FenceNode } from '../../schema'
 import type { Point2D } from '../wall/wall-mitering'
 
@@ -46,10 +55,6 @@ function distance(a: Point2D, b: Point2D): number {
   return Math.hypot(b.x - a.x, b.y - a.y)
 }
 
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value))
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
 }
@@ -72,34 +77,17 @@ export function getFenceControlHandle(
   if (stored) {
     return { x: stored[0], y: stored[1] }
   }
-  const prev = path[index - 1] ?? path[index]!
-  const next = path[index + 1] ?? path[index]!
-  const prevDistance = distance(
-    { x: path[index]![0], y: path[index]![1] },
-    {
-      x: prev[0],
-      y: prev[1],
-    },
+  const toPoint = (p: readonly [number, number] | undefined): BezierPoint | undefined =>
+    p && [p[0], 0, p[1]]
+  const {
+    outgoing: [x, , y],
+  } = smoothBezierHandles(
+    toPoint(path[index - 1]),
+    toPoint(path[index])!,
+    toPoint(path[index + 1]),
+    true,
   )
-  const nextDistance = distance(
-    { x: path[index]![0], y: path[index]![1] },
-    {
-      x: next[0],
-      y: next[1],
-    },
-  )
-  const handleLength = Math.min(prevDistance || nextDistance, nextDistance || prevDistance) / 3
-  const vx = next[0] - prev[0]
-  const vy = next[1] - prev[1]
-  const len = Math.hypot(vx, vy)
-  if (len < EPSILON || handleLength < EPSILON) {
-    return { x: 0, y: 0 }
-  }
-
-  return {
-    x: (vx / len) * handleLength,
-    y: (vy / len) * handleLength,
-  }
+  return { x, y }
 }
 
 export function getTwoPointFenceCurveTangents(
@@ -113,8 +101,6 @@ export function getTwoPointFenceCurveTangents(
   const chordLength = Math.hypot(dx, dy)
   if (chordLength < EPSILON) return undefined
 
-  const tangentX = dx / 3
-  const tangentY = dy / 3
   const normalX = -dy / chordLength
   const normalY = dx / chordLength
   const sagitta = clamp(
@@ -122,25 +108,14 @@ export function getTwoPointFenceCurveTangents(
     TWO_POINT_CURVE_MIN_SAGITTA,
     TWO_POINT_CURVE_MAX_SAGITTA,
   )
-  const bendX = normalX * sagitta * (4 / 3)
-  const bendY = normalY * sagitta * (4 / 3)
-
+  const [outgoing, incoming] = bendBezierHandles(
+    straightBezierHandles([start[0], 0, start[1]], [end[0], 0, end[1]]),
+    [normalX * sagitta, 0, normalY * sagitta],
+  )
   return [
-    [tangentX + bendX, tangentY + bendY],
-    [tangentX - bendX, tangentY - bendY],
+    [outgoing[0], outgoing[2]],
+    [-incoming[0], -incoming[2]],
   ]
-}
-
-function cubicBezier(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, u: number): Point2D {
-  const mu = 1 - u
-  const a = mu * mu * mu
-  const b = 3 * mu * mu * u
-  const c = 3 * mu * u * u
-  const d = u * u * u
-  return {
-    x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
-    y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
-  }
 }
 
 function hasAnyTangent(tangents: TangentList): boolean {
@@ -172,13 +147,18 @@ export function sampleFenceSpline(
     const p2 = pts[i + 1]!
     const outHandle = getFenceControlHandle(path, tangents, i)
     const nextHandle = getFenceControlHandle(path, tangents, i + 1)
-    // Bézier controls: leave p1 along its OUT handle, arrive at p2 along its
-    // IN handle (= negated OUT handle).
-    const c1: Point2D = { x: p1.x + outHandle.x, y: p1.y + outHandle.y }
-    const c2: Point2D = { x: p2.x - nextHandle.x, y: p2.y - nextHandle.y }
-
-    for (let s = 1; s <= steps; s += 1) {
-      result.push(cubicBezier(p1, c1, c2, p2, s / steps))
+    const samples = sampleBezierSpan(
+      [p1.x, 0, p1.y],
+      [p2.x, 0, p2.y],
+      [
+        [outHandle.x, 0, outHandle.y],
+        [-nextHandle.x, 0, -nextHandle.y],
+      ],
+      steps,
+    )
+    for (let j = 1; j < samples.length; j++) {
+      const [x, , y] = samples[j]!
+      result.push({ x, y })
     }
   }
 
@@ -201,13 +181,7 @@ function frameFromPolyline(points: Point2D[], t: number): CurveFrame {
     }
   }
 
-  const clamped = clamp01(t)
-  const lastIndex = points.length - 1
-  const scaled = clamped * lastIndex
-  const lower = Math.min(lastIndex - 1, Math.floor(scaled))
-  const upper = lower + 1
-  const localU = scaled - lower
-
+  const { start: lower, end: upper, fraction: localU } = locatePathParameter(points.length - 1, t)
   const a = points[lower]!
   const b = points[upper]!
   const point = {
@@ -249,9 +223,5 @@ export function getFenceSplineLength(
   segmentsPerSpan = DEFAULT_SEGMENTS_PER_SPAN,
 ): number {
   const points = sampleFenceSpline(path, tangents, segmentsPerSpan)
-  let total = 0
-  for (let i = 1; i < points.length; i += 1) {
-    total += distance(points[i - 1]!, points[i]!)
-  }
-  return total
+  return pathLengths(points, distance).at(-1)!
 }

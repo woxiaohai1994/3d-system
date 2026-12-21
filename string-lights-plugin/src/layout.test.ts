@@ -14,7 +14,6 @@ describe('string-light layout', () => {
       ],
       curve: 'straight',
       spacing: 0.5,
-      irregularity: 0,
     })
     const r = makeLayout(n)
     expect(r.length).toBeCloseTo(4)
@@ -97,7 +96,7 @@ describe('string-light layout', () => {
           new Vector3(...a.bulbs[i]!.position).distanceTo(new Vector3(...a.bulbs[j]!.position)),
         ).toBeGreaterThanOrEqual(0.15)
     const g = buildLightGeometry(n)
-    expect(g.group.children).toHaveLength(2)
+    expect(g.group.children).toHaveLength(4)
     g.dispose()
   })
   test('tiny region returns an honest packing warning and finite positions', () => {
@@ -112,10 +111,10 @@ describe('string-light layout', () => {
     expect(r.bulbs).toHaveLength(1)
     expect(r.warnings.length).toBe(1)
   })
-  test('paired fairy lights respect exact count and palette sequence', () => {
+  test('separate light stations respect exact count and palette sequence', () => {
     const r = makeLayout(
       LightSettings.parse({
-        style: 'fairy-pair',
+        bulbHead: 'mini',
         distribution: 'count',
         count: 5,
         colors: ['#ff0000', '#00ff00'],
@@ -123,7 +122,7 @@ describe('string-light layout', () => {
       }),
     )
     expect(r.bulbs).toHaveLength(5)
-    expect(r.bulbs[0]!.mount).toEqual(r.bulbs[1]!.mount)
+    expect(r.bulbs[0]!.mount).not.toEqual(r.bulbs[1]!.mount)
     expect(r.bulbs[0]!.position).not.toEqual(r.bulbs[1]!.position)
     expect(r.bulbs.map((b) => b.color)).toEqual([
       '#ff0000',

@@ -22,7 +22,7 @@ import { useText } from './controls'
 import { commitBlend, createBlendNodes, detachBlend } from './blend-commands'
 import { useBlendPreview } from './blend-preview'
 import { isStringLight, type LightSettings, type StringLightNode } from './schema'
-import { liveLightContext, resolveLightNode } from './resolved-light'
+import { isBlendBoundary, liveLightContext, resolveLightNode } from './resolved-light'
 import { STRING_LIGHT_ICON } from './icon'
 
 export function BlendControls({
@@ -45,8 +45,7 @@ export function BlendControls({
       isStringLight(n) &&
       n.id !== node.id &&
       n.parentId === node.parentId &&
-      n.mode === 'path' &&
-      !n.blend &&
+      isBlendBoundary(n) &&
       n.visible !== false &&
       !n.metadata?.isGhostPreview,
   )
@@ -94,7 +93,7 @@ export function BlendControls({
     })
     return () => useBlendPreview.setState({ ownerId: null, nodes: [] })
   }, [node.id, open, preview])
-  if (node.mode !== 'path') return null
+  if (!node.blend && !isBlendBoundary(node)) return null
   const warning = resolveLightNode(node, liveLightContext(nodes)).warning
   const toggle = (label: string, value: boolean, set: (value: boolean) => void) => (
     <ToggleControl label={label} checked={value} onChange={set} />

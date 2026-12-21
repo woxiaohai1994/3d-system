@@ -93,6 +93,70 @@ const shapedWindowTypes = new Set<WindowNode['windowType']>([
 
 const silllessWindowTypes = new Set<WindowNode['windowType']>(['bay', 'bow'])
 
+type WindowStyleSelection = {
+  nodes: WindowNode[]
+  onUpdate: (change: (node: WindowNode) => Partial<WindowNode>) => void
+}
+
+const windowStyle = (node: WindowNode) =>
+  node.windowType === 'hopper' ? 'awning' : (node.windowType ?? 'fixed')
+const windowDirection = (node: WindowNode) =>
+  node.windowType === 'hopper' ? 'down' : (node.awningDirection ?? 'up')
+
+function WindowStyleCards({ nodes, onUpdate }: WindowStyleSelection) {
+  const { locale } = useI18n()
+  const awningDirection = nodes.every((node) => windowDirection(node) === 'down') ? 'down' : 'up'
+  return (
+    <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
+      {windowTypeOptions.map(([kind, zh, en]) => {
+        const down = kind === 'awning' && awningDirection === 'down'
+        return (
+          <ComponentStyleCard
+            preview={{
+              type: 'window',
+              windowType: kind,
+              width: 1.55,
+              height: 1.45,
+              awningDirection,
+              operationState: kind === 'louvered' ? 0.2 : 0.42,
+              sill: !silllessWindowTypes.has(kind),
+              columnRatios: [1],
+              rowRatios: [1],
+            }}
+            key={kind}
+            name={down ? (locale === 'en' ? 'Hopper' : '下悬窗') : locale === 'en' ? en : zh}
+            selected={nodes.every((node) => windowStyle(node) === kind)}
+            onClick={() => {
+              if (nodes.every((node) => windowStyle(node) === kind)) return
+              onUpdate((node) => {
+                if (windowStyle(node) === kind) return {}
+                useInteractive.getState().cancelWindowAnimation(node.id)
+                useInteractive.getState().removeWindowOpenState(node.id)
+                return {
+                  windowType: kind,
+                  ...(kind === 'awning' ? { awningDirection: windowDirection(node) } : {}),
+                  ...(!shapedWindowTypes.has(kind) ? { openingShape: 'rectangle' } : {}),
+                  ...(silllessWindowTypes.has(kind) ? { sill: false } : {}),
+                }
+              })
+            }}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+export function WindowMultiSection(props: WindowStyleSelection) {
+  const { locale } = useI18n()
+  if (!props.nodes.length || props.nodes.some((node) => node.openingKind === 'opening')) return null
+  return (
+    <PanelSection title={locale === 'en' ? 'Window style' : '窗户款式'}>
+      <WindowStyleCards {...props} />
+    </PanelSection>
+  )
+}
+
 export default function WindowPanel() {
   const { windowLayouts } = useContext(ModelOptions)
   const grids = useMemo(() => windowGrids(windowLayouts), [windowLayouts])
@@ -280,8 +344,8 @@ export default function WindowPanel() {
   const archHeight = node.archHeight ?? 0.35
   const openingRevealRadius = node.openingRevealRadius ?? 0.025
   const maxRoundedRadius = Math.max(0.01, getMaxSharedWindowRadius(node.width, node.height))
-  const displayedWindowType = node.windowType === 'hopper' ? 'awning' : (node.windowType ?? 'fixed')
-  const awningDirection = node.windowType === 'hopper' ? 'down' : (node.awningDirection ?? 'up')
+  const displayedWindowType = windowStyle(node)
+  const awningDirection = windowDirection(node)
   const windowType = node.windowType ?? 'fixed'
   const isFixedWindow = windowType === 'fixed'
   const isTrackSashWindow =
@@ -428,40 +492,7 @@ export default function WindowPanel() {
 
       {showWindowTypeSection && (
         <PanelSection title={locale === 'en' ? 'Window style' : '窗户款式'}>
-          <div className="grid grid-cols-3 gap-1.5 px-1 pt-1">
-            {windowTypeOptions.map(([kind, zh, en]) => {
-              const down = kind === 'awning' && awningDirection === 'down'
-              return (
-                <ComponentStyleCard
-                  preview={{
-                    type: 'window',
-                    windowType: kind,
-                    width: 1.55,
-                    height: 1.45,
-                    awningDirection,
-                    operationState: kind === 'louvered' ? 0.2 : 0.42,
-                    sill: !silllessWindowTypes.has(kind),
-                    columnRatios: [1],
-                    rowRatios: [1],
-                  }}
-                  key={kind}
-                  name={down ? (locale === 'en' ? 'Hopper' : '下悬窗') : locale === 'en' ? en : zh}
-                  selected={displayedWindowType === kind}
-                  onClick={() => {
-                    if (displayedWindowType === kind) return
-                    useInteractive.getState().cancelWindowAnimation(node.id)
-                    useInteractive.getState().removeWindowOpenState(node.id)
-                    handleUpdate({
-                      windowType: kind,
-                      ...(kind === 'awning' ? { awningDirection } : {}),
-                      ...(!shapedWindowTypes.has(kind) ? { openingShape: 'rectangle' } : {}),
-                      ...(silllessWindowTypes.has(kind) ? { sill: false } : {}),
-                    })
-                  }}
-                />
-              )
-            })}
-          </div>
+          <WindowStyleCards nodes={[node]} onUpdate={(change) => handleUpdate(change(node))} />
           {showAwningDirectionSection && (
             <div className="mt-2">
               <SegmentedControl
@@ -679,10 +710,10 @@ export default function WindowPanel() {
               ) : (
                 <>
                   {[
-                    ['Top Left', 0],
-                    ['Top Right', 1],
-                    ['Bottom Right', 2],
-                    ['Bottom Left', 3],
+                    [uiText('Top Left'), 0],
+                    [uiText('Top Right'), 1],
+                    [uiText('Bottom Right'), 2],
+                    [uiText('Bottom Left'), 3],
                   ].map(([label, index]) => (
                     <SliderControl
                       key={label}
@@ -770,10 +801,10 @@ export default function WindowPanel() {
               ) : (
                 <>
                   {[
-                    ['Top Left', 0],
-                    ['Top Right', 1],
-                    ['Bottom Right', 2],
-                    ['Bottom Left', 3],
+                    [uiText('Top Left'), 0],
+                    [uiText('Top Right'), 1],
+                    [uiText('Bottom Right'), 2],
+                    [uiText('Bottom Left'), 3],
                   ].map(([label, index]) => (
                     <SliderControl
                       key={label}

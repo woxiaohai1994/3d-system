@@ -9,6 +9,8 @@ export function prepareOakSurfaces(root: Object3D) {
     if (!mesh.isMesh) return
     for (const material of [mesh.material].flat() as MeshStandardMaterial[]) {
       if (material.name.startsWith('slot_')) continue
+      // The editable slot label must not erase the authored surface identity.
+      material.userData.sourceMaterialName ??= material.name
       const role = material.transparent
         ? '玻璃'
         : material.metalness > 0.45

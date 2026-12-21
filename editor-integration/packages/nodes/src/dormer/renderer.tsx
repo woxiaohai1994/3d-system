@@ -20,6 +20,7 @@ import {
   createSurfaceRoleMaterial,
   NodeRenderer,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
@@ -84,7 +85,6 @@ const DormerRenderer = ({ node: storeNode }: { node: DormerNode }) => {
       : undefined,
   )
 
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -121,7 +121,6 @@ const DormerRenderer = ({ node: storeNode }: { node: DormerNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     node.material,
     node.materialPreset,
     node.topMaterial,

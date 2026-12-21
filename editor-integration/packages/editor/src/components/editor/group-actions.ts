@@ -17,6 +17,7 @@ import {
 import { markPerfAction, useViewer } from '@pascal-app/viewer'
 import { Plane, Vector2, Vector3 } from 'three'
 import { GROUP_MOVE_DRAG_LABEL } from '../../lib/contextual-help'
+import { selectionLocked } from '../../lib/selection-grouping'
 import { clientToPlan } from '../../lib/floorplan/plan-coords'
 import {
   copySelectedNodesToEditorClipboard,
@@ -35,7 +36,6 @@ import useEditor, {
 } from '../../store/use-editor'
 import useInteractionScope from '../../store/use-interaction-scope'
 import { useFloorplanGroupDrag } from '../editor-2d/floorplan-group-move'
-import { deleteSceneCamera } from '../scene-camera/delete-camera'
 import {
   classifyParticipant,
   collectParticipants,
@@ -424,6 +424,8 @@ export function startGroupPickUp(
 export function duplicateSelectionAndPickUp(): boolean {
   const { selectedIds, levelId } = useViewer.getState().selection
   if (selectedIds.length < 2) return false
+  const nodes = useScene.getState().nodes
+  if (selectedIds.some((id) => selectionLocked(nodes[id as AnyNodeId]))) return false
   const result = duplicateNodesToLevel(
     selectedIds as AnyNodeId[],
     (levelId ?? undefined) as AnyNodeId | undefined,
@@ -532,6 +534,12 @@ export async function pasteSelectionAndPickUp(targetLevelId?: AnyNodeId): Promis
  * cabinet run) therefore remove the same root that Paste will recreate.
  */
 export function cutSelectionToEditorClipboard(): boolean {
+  const nodes = useScene.getState().nodes
+  if (
+    useViewer.getState().selection.selectedIds.some((id) => selectionLocked(nodes[id as AnyNodeId]))
+  ) {
+    return false
+  }
   if (!copySelectedNodesToEditorClipboard()) return false
   const payload = getEditorClipboardSnapshot()
   if (!payload || payload.rootIds.length === 0) return false
@@ -551,16 +559,11 @@ export function cutSelectionToEditorClipboard(): boolean {
  * including the accidental-bulk-delete confirm.
  */
 export function deleteSelection(): boolean {
-  const selectedIds = useViewer.getState().selection.selectedIds as AnyNodeId[]
-  if (selectedIds.length === 0) return false
-
-  if (
-    selectedIds.length === 1 &&
-    useScene.getState().nodes[selectedIds[0]!]?.type === 'scene-camera'
-  ) {
-    deleteSceneCamera(selectedIds[0]!)
-    return true
-  }
+  const ids = useViewer.getState().selection.selectedIds as AnyNodeId[]
+  if (ids.length === 0) return false
+  const nodes = useScene.getState().nodes
+  const selectedIds = ids.filter((id) => !selectionLocked(nodes[id]))
+  if (!selectedIds.length) return true
 
   const commitDelete = () => {
     const detail =
@@ -573,8 +576,11 @@ export function deleteSelection(): boolean {
     } else {
       sfxEmitter.emit('sfx:structure-delete')
     }
-    useScene.getState().deleteNodes(selectedIds)
-    useViewer.getState().setSelection({ selectedIds: [] })
+    const scene = useScene.getState()
+    const removable = selectedIds.filter((id) => !selectionLocked(scene.nodes[id]))
+    if (removable.length) scene.deleteNodes(removable)
+    const deleted = new Set(removable)
+    useViewer.getState().setSelection({ selectedIds: ids.filter((id) => !deleted.has(id)) })
   }
 
   if (selectedIds.length >= BULK_DELETE_THRESHOLD) {

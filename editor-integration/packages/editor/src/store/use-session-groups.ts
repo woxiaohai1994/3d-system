@@ -10,6 +10,7 @@ import {
   selectionMatchesSessionGroup,
   ungroupSessionSelection,
 } from '../lib/session-groups'
+import { selectionGrouping } from '../lib/selection-grouping'
 import { sfxEmitter } from '../lib/sfx-bus'
 
 type SessionGroupsState = {
@@ -40,10 +41,15 @@ export function expandSessionSelectionForNode(nodeId: string): string[] | null {
   return expandSessionGroupMembers(groups, nodeId, liveNodeIdSet())
 }
 
-/** Ctrl/Cmd+G — create session group from multi-selection. */
+function groupingFor(ids: string[]) {
+  const nodes = useScene.getState().nodes
+  return selectionGrouping(ids.map((id) => nodes[id as AnyNodeId]))
+}
 export function groupCurrentSelection(): boolean {
   const selectedIds = useViewer.getState().selection.selectedIds as string[]
   if (selectedIds.length < 2) return false
+  const custom = groupingFor(selectedIds)
+  if (custom) return custom('group')
 
   const liveIds = liveNodeIdSet()
   const { groups, created } = createSessionGroup(useSessionGroups.getState().groups, selectedIds, {
@@ -63,6 +69,8 @@ export function groupCurrentSelection(): boolean {
 export function ungroupCurrentSelection(): boolean {
   const selectedIds = useViewer.getState().selection.selectedIds as string[]
   if (selectedIds.length === 0) return false
+  const custom = groupingFor(selectedIds)
+  if (custom) return custom('ungroup')
 
   const liveIds = liveNodeIdSet()
   const { groups, dissolved } = ungroupSessionSelection(

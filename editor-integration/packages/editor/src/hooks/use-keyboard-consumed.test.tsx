@@ -1,11 +1,8 @@
 import { expect, test } from 'bun:test'
-import { SceneCameraNode, useScene } from '@pascal-app/core'
+import { WallNode, useScene } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { create } from '@react-three/test-renderer'
 import { act } from 'react'
-import { initialSceneAnimationState, useSceneAnimation } from '../components/scene-animation/store'
-import { useRigEditor } from '../components/scene-camera/rig-state'
-import { useCameraStudio } from '../components/scene-camera/store'
 import useEditor from '../store/use-editor'
 import useInteractionScope from '../store/use-interaction-scope'
 import { useKeyboard } from './use-keyboard'
@@ -29,9 +26,6 @@ async function fixture() {
     scene: useScene.getState(),
     temporal: useScene.temporal.getState(),
     viewer: useViewer.getState(),
-    animation: useSceneAnimation.getState(),
-    rig: useRigEditor.getState(),
-    studio: useCameraStudio.getState(),
     editor: useEditor.getState(),
     scope: useInteractionScope.getState(),
   }
@@ -48,12 +42,11 @@ async function fixture() {
     IS_REACT_ACT_ENVIRONMENT: true,
   })
   Reflect.deleteProperty(globalThis, 'document')
-  const node = SceneCameraNode.parse({})
-  useSceneAnimation.setState(initialSceneAnimationState)
+  const node = WallNode.parse({ start: [0, 0], end: [3, 0] })
   useScene.setState({ nodes: { [node.id]: node }, rootNodeIds: [node.id], readOnly: false })
   useScene.temporal.getState().resume()
   useScene.temporal.getState().clear()
-  useScene.getState().updateNode(node.id, { name: '测试相机' })
+  useScene.getState().updateNode(node.id, { name: '测试墙体' })
   useEditor.getState().armToolMode({ mode: 'select' })
   useInteractionScope.getState().end()
   useViewer.setState({
@@ -86,9 +79,6 @@ async function fixture() {
       useScene.setState(saved.scene, true)
       useScene.temporal.setState(saved.temporal, true)
       useViewer.setState(saved.viewer, true)
-      useSceneAnimation.setState(saved.animation, true)
-      useRigEditor.setState(saved.rig, true)
-      useCameraStudio.setState(saved.studio, true)
       useEditor.setState(saved.editor, true)
       useInteractionScope.setState(saved.scope, true)
       for (const [key, descriptor] of Object.entries(originals)) {
@@ -99,7 +89,7 @@ async function fixture() {
   }
 }
 
-test('Escape consumed by a menu preserves the selected camera and ordinary Escape still clears it', async () => {
+test('Escape consumed by a menu preserves the selected wall and ordinary Escape still clears it', async () => {
   const f = await fixture()
   try {
     await f.key('Escape', true)
@@ -116,34 +106,11 @@ test('a consumed undo shortcut does not jump scene history', async () => {
   const f = await fixture()
   try {
     await f.key('z', true, true)
-    expect(useScene.getState().nodes[f.node.id]?.name).toBe('测试相机')
+    expect(useScene.getState().nodes[f.node.id]?.name).toBe('测试墙体')
     expect(useScene.temporal.getState().pastStates).toHaveLength(1)
     await f.key('z', false, true)
     expect(useScene.getState().nodes[f.node.id]?.name).toBe(f.node.name)
     expect(useScene.temporal.getState().pastStates).toHaveLength(0)
-  } finally {
-    await f.dispose()
-  }
-})
-
-test('Delete removes a pose-mode camera selected through its animation workspace', async () => {
-  const f = await fixture()
-  try {
-    useViewer.getState().setSelection({ selectedIds: [] })
-    useSceneAnimation.setState({ open: true, workspace: 'shot', cameraId: f.node.id })
-    useRigEditor.setState({
-      poseCameraId: f.node.id,
-      selectionCameraId: f.node.id,
-      selectedControls: ['Root'],
-    })
-    await f.key('Delete', true)
-    expect(useScene.getState().nodes[f.node.id]).toBeDefined()
-    await f.key('Delete', false)
-    expect(useScene.getState().nodes[f.node.id]).toBeUndefined()
-    expect(useRigEditor.getState().poseCameraId).toBeNull()
-    expect(useRigEditor.getState().selectedControls).toBeNull()
-    useScene.temporal.getState().undo()
-    expect(useScene.getState().nodes[f.node.id]).toBeDefined()
   } finally {
     await f.dispose()
   }

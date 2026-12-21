@@ -1,36 +1,37 @@
 import {
   type AnyNodeId,
   clampDoorOperationState,
-  DEFAULT_WALL_THICKNESS,
   type DoorNode,
   DoorNode as DoorNodeSchema,
+  getArchBoundaryY,
+  getClampedArchHeight,
   getDoorRenderOpenAmount,
+  getRoundedOpeningRadii as getDoorTopRadii,
   getEffectiveNode,
-  getWallThickness,
+  getEffectiveOpeningShape,
+  getRoundedBoundaryYAtX,
+  normalizeOpeningRadii,
   type SceneMaterial,
   type SceneMaterialId,
   sceneRegistry,
   useInteractive,
   useLiveNodeOverrides,
   useScene,
-  type WallNode,
 } from '@pascal-app/core'
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import * as THREE from 'three'
 import { applyWorldScaleBoxUVs } from '../../lib/box-uv'
 import {
-  type ColorPreset,
   createDefaultMaterial,
-  createSurfaceRoleMaterial,
   glassMaterial as defaultGlassMaterial,
   baseMaterial as getBaseMaterial,
-  type RenderShading,
   resolveMaterialRef,
 } from '../../lib/materials'
+import { BUILD_BUDGET_MS, buildStart } from '../../lib/build-budget'
 import { timeSpan } from '../../lib/perf-tracks'
-import useViewer from '../../store/use-viewer'
-import { getOpeningCutoutProxyDepth } from '../wall/opening-cutout-geometry'
+import { createArchShape, createRoundedShape } from '../wall/opening-cutout-geometry'
+import { syncOpeningCutout } from '../wall/opening-cutout-proxy'
 
 // Invisible material for root mesh — used as selection hitbox only
 const hitboxMaterial = new THREE.MeshBasicMaterial({ visible: false })
@@ -48,21 +49,17 @@ const GLASS_DEFAULT_REF = 'library:preset-glass'
 const defaultHardwareMaterial = createDefaultMaterial('#3a3a3a', 0.4)
 let baseMaterial = getBaseMaterial()
 let frameMaterial: THREE.Material = getBaseMaterial()
-let revealMaterial: THREE.Material = defaultRevealMaterial
+const revealMaterial: THREE.Material = defaultRevealMaterial
 let glassMaterial: THREE.Material = defaultGlassMaterial
 let hardwareMaterial: THREE.Material = defaultHardwareMaterial
 let currentDoorSlot: string | undefined
 // Per-frame viewer state, captured so the per-node mesh builder (which runs
 // outside React) can resolve each door's slot materials.
-let currentShading: RenderShading = 'rendered'
-let currentTextures = true
-let currentColorPreset: ColorPreset = 'clay'
 let currentSceneMaterials: Record<SceneMaterialId, SceneMaterial> | undefined
 
 const DOOR_RENDER_DEFAULTS = DoorNodeSchema.parse({ id: 'door_render_default' })
 const MAX_DOOR_REBUILDS_PER_FRAME = 16
 const DOOR_PROGRESSIVE_DIRTY_THRESHOLD = MAX_DOOR_REBUILDS_PER_FRAME
-const DOOR_PROGRESSIVE_TIME_BUDGET_MS = 8
 
 // Legacy/unparsed door nodes can miss schema-defaulted fields (segments,
 // columnRatios, dividerThickness, …) and crash the geometry build. Re-apply the
@@ -79,36 +76,24 @@ function normalizeDoorNodeForRender(node: DoorNode): DoorNode {
 export const DoorSystem = () => {
   const dirtyNodes = useScene((state) => state.dirtyNodes)
   const clearDirty = useScene((state) => state.clearDirty)
-  const shading = useViewer((state) => state.shading)
-  const textures = useViewer((state) => state.textures)
-  const colorPreset = useViewer((state) => state.colorPreset)
   const sceneMaterials = useScene((state) => state.materials)
-  const materialRevisionRef = useRef<string | null>(null)
   // Subscribe so an override-only update (no scene write) still re-runs
   // the component, letting the gate below pick up the latest dirtyNodes
   // set from the same render pass that received the override-publishing
   // `markDirty` call. Mirrors WallSystem.
   useLiveNodeOverrides((s) => s.overrides)
 
-  const joineryMaterial = createSurfaceRoleMaterial('joinery', colorPreset)
-  baseMaterial = textures ? getBaseMaterial(shading) : joineryMaterial
-  frameMaterial = textures ? getBaseMaterial(shading) : joineryMaterial
-  revealMaterial = textures ? defaultRevealMaterial : joineryMaterial
-  glassMaterial = textures ? defaultGlassMaterial : joineryMaterial
-  hardwareMaterial = textures ? defaultHardwareMaterial : joineryMaterial
+  baseMaterial = getBaseMaterial()
+  frameMaterial = getBaseMaterial()
 
   useEffect(() => {
-    const materialRevision = `${shading}:${textures ? 'textures' : 'solid'}:${colorPreset}`
-    if (materialRevisionRef.current === materialRevision) return
-    materialRevisionRef.current = materialRevision
-
     const nodes = useScene.getState().nodes
     for (const node of Object.values(nodes)) {
       if (node?.type === 'door') {
         useScene.getState().dirtyNodes.add(node.id as AnyNodeId)
       }
     }
-  })
+  }, [])
 
   // Editing a scene material a door slot references must rebuild that door
   // (door meshes are built by this system, not <GeometrySystem>).
@@ -128,15 +113,8 @@ export const DoorSystem = () => {
     // able to reach zero while an animation runs).
     const animatingDoorIds = Object.keys(useInteractive.getState().doorAnimations) as AnyNodeId[]
     if (dirtyNodes.size === 0 && animatingDoorIds.length === 0) return
-    const frameJoineryMaterial = createSurfaceRoleMaterial('joinery', colorPreset)
-    baseMaterial = textures ? getBaseMaterial(shading) : frameJoineryMaterial
-    frameMaterial = textures ? getBaseMaterial(shading) : frameJoineryMaterial
-    revealMaterial = textures ? defaultRevealMaterial : frameJoineryMaterial
-    glassMaterial = textures ? defaultGlassMaterial : frameJoineryMaterial
-    hardwareMaterial = textures ? defaultHardwareMaterial : frameJoineryMaterial
-    currentShading = shading
-    currentTextures = textures
-    currentColorPreset = colorPreset
+    baseMaterial = getBaseMaterial()
+    frameMaterial = getBaseMaterial()
     currentSceneMaterials = sceneMaterials
 
     const nodes = useScene.getState().nodes
@@ -152,7 +130,7 @@ export const DoorSystem = () => {
     }
 
     const useProgressiveDoorRebuilds = dirtyDoorIds.length > DOOR_PROGRESSIVE_DIRTY_THRESHOLD
-    const frameStartedAt = performance.now()
+    const frameStartedAt = useProgressiveDoorRebuilds ? buildStart() : 0
     let rebuiltDoorsThisFrame = 0
 
     for (const id of dirtyDoorIds) {
@@ -162,7 +140,7 @@ export const DoorSystem = () => {
         }
         if (
           rebuiltDoorsThisFrame > 0 &&
-          performance.now() - frameStartedAt >= DOOR_PROGRESSIVE_TIME_BUDGET_MS
+          performance.now() - frameStartedAt >= BUILD_BUDGET_MS
         ) {
           break
         }
@@ -207,7 +185,7 @@ const NO_RAYCAST = () => {}
 // flat panel blankets the room interior and wins the selection raycast over the
 // slab/items beneath it. Drop the swung leaf out of the raycast so a click on
 // the floor falls through to what's underneath; the door stays selectable via
-// its proud invisible cutout proxy at the opening (see syncDoorCutout).
+// its proud invisible cutout proxy at the opening (see syncOpeningCutout).
 function disableSubtreeRaycast(object: THREE.Object3D) {
   object.traverse((child) => {
     ;(child as unknown as { raycast: () => void }).raycast = NO_RAYCAST
@@ -226,40 +204,36 @@ function nodeReferencesSceneMaterial(node: { slots?: Record<string, string> }): 
 type DoorMaterialSlotId = 'panel' | 'frame' | 'glass' | 'hardware'
 
 function doorSlotDefault(slotId: DoorMaterialSlotId): THREE.Material {
-  if (!currentTextures) return createSurfaceRoleMaterial('joinery', currentColorPreset)
   if (slotId === 'glass') {
     return (
-      resolveMaterialRef(GLASS_DEFAULT_REF, currentSceneMaterials, currentShading) ??
+      resolveMaterialRef(GLASS_DEFAULT_REF, currentSceneMaterials) ??
       defaultGlassMaterial
     )
   }
   if (slotId === 'hardware') {
     return (
-      resolveMaterialRef(HARDWARE_DEFAULT_REF, currentSceneMaterials, currentShading) ??
+      resolveMaterialRef(HARDWARE_DEFAULT_REF, currentSceneMaterials) ??
       defaultHardwareMaterial
     )
   }
   if (slotId === 'frame') {
     return (
-      resolveMaterialRef(FRAME_DEFAULT_REF, currentSceneMaterials, currentShading) ??
-      getBaseMaterial(currentShading)
+      resolveMaterialRef(FRAME_DEFAULT_REF, currentSceneMaterials) ??
+      getBaseMaterial()
     )
   }
   return (
-    resolveMaterialRef(PANEL_DEFAULT_REF, currentSceneMaterials, currentShading) ??
-    getBaseMaterial(currentShading)
+    resolveMaterialRef(PANEL_DEFAULT_REF, currentSceneMaterials) ??
+    getBaseMaterial()
   )
 }
 
-// Resolve a door's slot to a material: the `node.slots` override (colored mode
-// only) → the body/glass/hardware default. Textures-off ignores overrides — the
-// monochrome escape hatch.
+// Keep authored finishes on the mesh. White-model display is applied in the draw hook.
 function resolveDoorSlotMaterial(node: DoorNode, slotId: DoorMaterialSlotId): THREE.Material {
   const fallback = doorSlotDefault(slotId)
-  if (!currentTextures) return fallback
   const ref = node.slots?.[slotId]
   if (!ref) return fallback
-  return resolveMaterialRef(ref, currentSceneMaterials, currentShading) ?? fallback
+  return resolveMaterialRef(ref, currentSceneMaterials) ?? fallback
 }
 
 function addBox(
@@ -337,42 +311,6 @@ function addShapeAt(
   parent.add(mesh)
 }
 
-function getClampedArchHeight(width: number, height: number, archHeight: number | undefined) {
-  return Math.min(Math.max(archHeight ?? width / 2, 0.01), Math.max(height, 0.01))
-}
-
-function createArchShape(
-  left: number,
-  right: number,
-  bottom: number,
-  top: number,
-  archHeight: number,
-) {
-  const centerX = (left + right) / 2
-  const halfWidth = (right - left) / 2
-  const clampedArchHeight = getClampedArchHeight(right - left, top - bottom, archHeight)
-  const springY = top - clampedArchHeight
-  const shape = new THREE.Shape()
-  const segments = 32
-
-  shape.moveTo(left, bottom)
-  shape.lineTo(right, bottom)
-  shape.lineTo(right, springY)
-  for (let index = 1; index <= segments; index += 1) {
-    const x = right + (left - right) * (index / segments)
-    shape.lineTo(x, getArchBoundaryY(x - centerX, halfWidth, springY, clampedArchHeight))
-  }
-  shape.lineTo(left, bottom)
-  shape.closePath()
-  return shape
-}
-
-function getArchBoundaryY(x: number, halfWidth: number, springY: number, archHeight: number) {
-  if (halfWidth <= 1e-6) return springY
-  const t = Math.min(Math.abs(x) / halfWidth, 1)
-  return springY + archHeight * Math.sqrt(Math.max(1 - t * t, 0))
-}
-
 function getOneSidedArchBoundaryYAtX(
   x: number,
   left: number,
@@ -392,30 +330,6 @@ function getOneSidedArchBoundaryYAtX(
   return (
     springY + clampedArchHeight * Math.sqrt(Math.max(1 - distanceFromApex * distanceFromApex, 0))
   )
-}
-
-function getRoundedBoundaryYAtX(
-  x: number,
-  left: number,
-  right: number,
-  top: number,
-  radii: TopCornerRadii,
-) {
-  if (radii.topLeft > 1e-6 && x < left + radii.topLeft) {
-    const centerX = left + radii.topLeft
-    const centerY = top - radii.topLeft
-    const dx = x - centerX
-    return centerY + Math.sqrt(Math.max(radii.topLeft * radii.topLeft - dx * dx, 0))
-  }
-
-  if (radii.topRight > 1e-6 && x > right - radii.topRight) {
-    const centerX = right - radii.topRight
-    const centerY = top - radii.topRight
-    const dx = x - centerX
-    return centerY + Math.sqrt(Math.max(radii.topRight * radii.topRight - dx * dx, 0))
-  }
-
-  return top
 }
 
 function createArchBandShape(
@@ -494,38 +408,7 @@ function normalizeTopCornerRadii(
   width: number,
   height: number,
 ): TopCornerRadii {
-  const next = { ...radii }
-  const scale = Math.min(
-    1,
-    width / Math.max(next.topLeft + next.topRight, 1e-6),
-    height / Math.max(next.topLeft, 1e-6),
-    height / Math.max(next.topRight, 1e-6),
-  )
-
-  if (scale < 1) {
-    next.topLeft *= scale
-    next.topRight *= scale
-  }
-
-  return next
-}
-
-function getDoorTopRadii(node: DoorNode, width: number, height: number): TopCornerRadii {
-  if (node.openingRadiusMode === 'individual') {
-    const [topLeft = 0, topRight = 0] = node.openingTopRadii ?? [0.15, 0.15]
-    return normalizeTopCornerRadii(
-      {
-        topLeft: Math.max(topLeft, 0),
-        topRight: Math.max(topRight, 0),
-      },
-      width,
-      height,
-    )
-  }
-
-  const maxRadius = Math.min(width / 2, height)
-  const radius = Math.min(Math.max(node.cornerRadius ?? 0.15, 0), maxRadius)
-  return { topLeft: radius, topRight: radius }
+  return normalizeOpeningRadii({ ...radii, bottomLeft: 0, bottomRight: 0 }, width, height)
 }
 
 function createRoundedTopShape(
@@ -535,28 +418,13 @@ function createRoundedTopShape(
   top: number,
   radii: TopCornerRadii,
 ) {
-  const shape = new THREE.Shape()
-  const { topLeft, topRight } = normalizeTopCornerRadii(radii, right - left, top - bottom)
-
-  shape.moveTo(left, bottom)
-  shape.lineTo(right, bottom)
-  shape.lineTo(right, top - topRight)
-  if (topRight > 1e-6) {
-    shape.absarc(right - topRight, top - topRight, topRight, 0, Math.PI / 2, false)
-  } else {
-    shape.lineTo(right, top)
-  }
-
-  shape.lineTo(left + topLeft, top)
-  if (topLeft > 1e-6) {
-    shape.absarc(left + topLeft, top - topLeft, topLeft, Math.PI / 2, Math.PI, false)
-  } else {
-    shape.lineTo(left, top)
-  }
-
-  shape.lineTo(left, bottom)
-  shape.closePath()
-  return shape
+  return createRoundedShape(
+    left,
+    right,
+    bottom,
+    top,
+    normalizeOpeningRadii({ ...radii, bottomLeft: 0, bottomRight: 0 }, right - left, top - bottom),
+  )
 }
 
 function createRoundedDoorFrameShape(
@@ -2287,15 +2155,6 @@ function addGarageTiltupDoor(
   )
 }
 
-function getEffectiveOpeningShape(node: DoorNode): DoorNode['openingShape'] {
-  return node.doorType === 'folding' ||
-    node.doorType === 'pocket' ||
-    node.doorType === 'barn' ||
-    node.doorType === 'sliding'
-    ? 'rectangle'
-    : (node.openingShape ?? 'rectangle')
-}
-
 function updateDoorMesh(rawNode: DoorNode, mesh: THREE.Mesh) {
   const node = normalizeDoorNodeForRender(rawNode)
   currentDoorSlot = undefined
@@ -2357,7 +2216,7 @@ function updateDoorMesh(rawNode: DoorNode, mesh: THREE.Mesh) {
   const clampedSwingAngle = Math.max(0, Math.min(Math.PI / 2, swingAngle))
 
   if (openingKind === 'opening') {
-    syncDoorCutout(node, mesh)
+    syncOpeningCutout(node, mesh)
     return
   }
 
@@ -2669,7 +2528,7 @@ function updateDoorMesh(rawNode: DoorNode, mesh: THREE.Mesh) {
     poseDoorMovingParts(node, mesh, operationState)
   }
 
-  syncDoorCutout(node, mesh)
+  syncOpeningCutout(node, mesh)
 
   // Guard: some degenerate door configs can leave a child mesh with an
   // empty (0-vertex) geometry — e.g. a zero-area extruded leaf frame.
@@ -2686,73 +2545,6 @@ function hideEmptyGeometryMeshes(root: THREE.Object3D) {
     const position = child.geometry.getAttribute('position')
     if (!position || position.count === 0) child.visible = false
   })
-}
-
-function syncDoorCutout(node: DoorNode, mesh: THREE.Mesh) {
-  // ── Cutout: invisible raycast hit target for the whole opening ──
-  let cutout = mesh.getObjectByName('cutout') as THREE.Mesh | undefined
-  if (!cutout) {
-    cutout = new THREE.Mesh()
-    cutout.name = 'cutout'
-    // The cutout (invisible) is proud of the wall on both faces, so it wins the
-    // scene raycast over the wall in front of the recessed door body — making it
-    // the selection AND paint hit target for the whole opening. The paint
-    // capability then re-raycasts the door's parts to find the slot. Its depth
-    // is snug to the wall (not 1m) so it no longer blankets the room floor in a
-    // top-down view; the wall CSG ignores this depth (see getOpeningCutoutProxyDepth).
-    mesh.add(cutout)
-  }
-  cutout.geometry.dispose()
-  const depth = resolveOpeningCutoutProxyDepth(node)
-  const openingShape = getEffectiveOpeningShape(node)
-  if (openingShape === 'arch') {
-    cutout.geometry = new THREE.ExtrudeGeometry(
-      createArchShape(
-        -node.width / 2,
-        node.width / 2,
-        -node.height / 2,
-        node.height / 2,
-        getClampedArchHeight(node.width, node.height, node.archHeight),
-      ),
-      {
-        depth,
-        bevelEnabled: false,
-        curveSegments: 24,
-      },
-    )
-    cutout.geometry.translate(0, 0, -depth / 2)
-  } else if (openingShape === 'rounded') {
-    cutout.geometry = new THREE.ExtrudeGeometry(
-      createRoundedTopShape(
-        -node.width / 2,
-        node.width / 2,
-        -node.height / 2,
-        node.height / 2,
-        getDoorTopRadii(node, node.width, node.height),
-      ),
-      {
-        depth,
-        bevelEnabled: false,
-        curveSegments: 24,
-      },
-    )
-    cutout.geometry.translate(0, 0, -depth / 2)
-  } else {
-    cutout.geometry = new THREE.BoxGeometry(node.width, node.height, depth)
-  }
-  cutout.visible = false
-}
-
-// Resolve the cutout proxy depth from the opening's parent wall thickness so
-// the proxy stays proud of both wall faces (front/back selection) without the
-// old 1m depth that blanketed the floor. Falls back to the default thickness
-// when the parent wall isn't a resolvable wall node.
-function resolveOpeningCutoutProxyDepth(node: DoorNode): number {
-  const parentId = node.parentId
-  const parent = parentId ? useScene.getState().nodes[parentId as AnyNodeId] : undefined
-  const wallThickness =
-    parent?.type === 'wall' ? getWallThickness(parent as WallNode) : DEFAULT_WALL_THICKNESS
-  return getOpeningCutoutProxyDepth(wallThickness)
 }
 
 /**

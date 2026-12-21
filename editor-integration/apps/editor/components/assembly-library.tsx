@@ -4,7 +4,6 @@ import { emitter, type GridEvent, sceneRegistry, useScene } from '@pascal-app/co
 import type { BuildingNode } from '@pascal-app/core/schema'
 import { useEditor, useViewer } from '@pascal-app/editor'
 import { buildingFor } from '@xiaohai/pascal-string-lights/groups'
-import { isStringLight } from '@xiaohai/pascal-string-lights/schema'
 import { useEffect, useMemo, useState } from 'react'
 import { Vector3 } from 'three'
 import {
@@ -21,6 +20,9 @@ import { oakAssembly, oakScenes } from '@/lib/backlot/oak-scenes'
 import { seasonAssembly, seasonSets } from '@/lib/backlot/season-sets'
 import oakViews from '../public/backlot/oak/parts/views.json'
 import { AssemblyProperties, AssetShelf } from './assembly-properties'
+import AtlasPicker, { AreaPicker } from './atlas-picker'
+import { fetchAtlasPart } from '@/lib/backlot/atlas'
+import { replaceArea } from '@/lib/backlot/atlas-area'
 import { modelRequest, useModelLibrary } from './model-library-provider'
 import { useVisit } from './room-visit'
 
@@ -38,6 +40,9 @@ function focusSet(b: BuildingNode) {
   const key = b.metadata.oakScene
   if (typeof key !== 'string') return
   const view =
+    (key.startsWith('atlas/')
+      ? { eye: key === 'atlas/L09' ? [-6, 5, 34] : [3.8, 4.45, 24], target: [-1.4, 3, -1.3] }
+      : undefined) ??
     seasonSets.find((s) => s.key === key) ??
     (Object.hasOwn(oakViews, key) ? oakViews[key as keyof typeof oakViews] : undefined)
   if (!view) return
@@ -80,8 +85,7 @@ function PlanPreview({ asset, angle }: { asset: Assembly; angle: number }) {
         </g>
         <circle cx="0" cy="0" r={size / 56} fill="#ff9f32" />
       </svg>
-      {asset.rootNodeIds.length} 栋 · {Object.keys(asset.nodes).length} 个节点 ·{' '}
-      {Object.values(asset.nodes).filter(isStringLight).length} 条灯串
+      {asset.rootNodeIds.length} 栋 · {Object.keys(asset.nodes).length} 个节点
     </div>
   )
 }
@@ -189,7 +193,7 @@ export default function AssemblyLibrary() {
         </p>
       )}
       {draft ? (
-        <fieldset disabled={busy || readOnly} className="space-y-3">
+        <fieldset disabled={busy || readOnly} className="min-w-0 space-y-3">
           {draft.save ? (
             <input
               className="w-full"
@@ -297,7 +301,23 @@ export default function AssemblyLibrary() {
             ) : null,
           )}
           {building && <AssemblyProperties buildingId={building.id} />}
-          <fieldset disabled={busy || readOnly} className="space-y-3">
+          <fieldset disabled={busy || readOnly} className="min-w-0 space-y-3">
+            {building && (
+              <AreaPicker
+                key={building.id}
+                building={building}
+                onChange={(area, from, to) =>
+                  run(async () => {
+                    const asset = to ? await fetchAtlasPart(to) : undefined
+                    replaceArea(building.id, area, from, to, asset)
+                    useViewer.getState().setSelection({ selectedIds: [] })
+                  })
+                }
+              />
+            )}
+            <AtlasPicker
+              onLoad={(request, title) => run(async () => start(await request(), title))}
+            />
             <h3 className="font-medium">保存到模型库</h3>
             <div className="flex flex-wrap gap-1">
               <button

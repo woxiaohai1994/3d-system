@@ -8,8 +8,8 @@ import {
   type BuildingNode,
   type ChimneyMaterialRole,
   DEFAULT_BRUSH_SETTINGS,
-  emitter,
   type DormerSurfaceMaterialRole,
+  emitter,
   type LevelNode,
   nodeRegistry,
   type RoofSurfaceMaterialRole,
@@ -488,6 +488,7 @@ type EditorState = {
   // First-person walkthrough mode (street view)
   isFirstPersonMode: boolean
   _viewModeBeforeFirstPerson: ViewMode | null
+  _toolsBeforeFirstPerson: { toolMode: ToolMode; catalogCategory: CatalogCategory | null } | null
   setFirstPersonMode: (enabled: boolean) => void
   // Which first-person controller runs while `isFirstPersonMode` is on. Reset to
   // `walk` whenever first person is left, so the grounded controller stays the
@@ -1008,6 +1009,8 @@ const useEditor = create<EditorState>()(
       setPhase: (phase) => {
         const currentPhase = get().phase
         if (currentPhase === phase) return
+        const active = get().tool
+        if (active && nodeRegistry.get(active)?.drafting?.beforeLeave?.() === false) return
         const wasBuilding = get().toolMode.mode === 'build'
         const structureLayer = phase === 'furnish' ? 'elements' : get().structureLayer
         set({
@@ -1037,6 +1040,14 @@ const useEditor = create<EditorState>()(
       },
       toolMode: DEFAULT_PERSISTED_EDITOR_UI_STATE.toolMode,
       armToolMode: (requested) => {
+        if (get().isFirstPersonMode) return
+        const active = get().tool
+        if (
+          active &&
+          (requested.mode !== 'build' || requested.tool !== active) &&
+          nodeRegistry.get(active)?.drafting?.beforeLeave?.() === false
+        )
+          return
         if (requested.mode === 'pan' && get().mode !== 'pan') {
           emitter.emit('tool:cancel')
           useInteractionScope.getState().end()
@@ -1483,25 +1494,50 @@ const useEditor = create<EditorState>()(
       setShow2dVoronoi: (enabled) => set({ show2dVoronoi: enabled }),
       isFirstPersonMode: false,
       _viewModeBeforeFirstPerson: null as ViewMode | null,
+      _toolsBeforeFirstPerson: null,
       setFirstPersonMode: (enabled) => {
+        if (get().isFirstPersonMode === enabled) return
         if (enabled) {
-          const currentViewMode = get().viewMode
+          const { viewMode, toolMode, catalogCategory } = get()
+          // Suspend the tool without committing its preview or changing the draft.
+          const scope = useInteractionScope.getState()
+          if (scope.scope.kind !== 'idle' && scope.scope.kind !== 'drafting') {
+            emitter.emit('tool:cancel')
+          }
+          scope.end()
+          syncBrushModeScope('select')
+          const viewer = useViewer.getState()
+          viewer.setHoveredId(null)
+          viewer.setPreviewSelectedIds([])
           set({
             isFirstPersonMode: true,
-            _viewModeBeforeFirstPerson: currentViewMode,
+            _viewModeBeforeFirstPerson: viewMode,
+            _toolsBeforeFirstPerson: { toolMode, catalogCategory },
+            toolMode: { mode: 'select' },
+            mode: 'select',
+            tool: null,
+            paintHover: null,
+            hoveredHole: null,
             viewMode: '3d',
             isFloorplanOpen: false,
             catalogCategory: null,
           })
-          get().armToolMode({ mode: 'select' })
         } else {
           const prevMode = get()._viewModeBeforeFirstPerson
+          const tools = get()._toolsBeforeFirstPerson
           set({
             isFirstPersonMode: false,
             firstPersonMovementMode: 'walk',
             _viewModeBeforeFirstPerson: null,
+            _toolsBeforeFirstPerson: null,
             ...(prevMode ? { viewMode: prevMode, isFloorplanOpen: prevMode !== '3d' } : {}),
+            ...(tools && {
+              ...tools,
+              mode: tools.toolMode.mode,
+              tool: tools.toolMode.mode === 'build' ? tools.toolMode.tool : null,
+            }),
           })
+          if (tools) syncBrushModeScope(tools.toolMode.mode)
         }
       },
       firstPersonMovementMode: 'walk' as FirstPersonMovementMode,

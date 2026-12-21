@@ -9,7 +9,7 @@ import {
   useRegistry,
   useScene,
 } from '@pascal-app/core'
-import { getRoofMaterialArray, NodeRenderer, useNodeEvents, useViewer } from '@pascal-app/viewer'
+import { getRoofMaterialArray, NodeRenderer, useNodeEvents, SCENE_MATERIAL_SHADING as shading, useViewer } from '@pascal-app/viewer'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type * as THREE from 'three'
 import { useShallow } from 'zustand/react/shallow'
@@ -31,7 +31,6 @@ export const RoofRenderer = ({ node: rawNode }: { node: RoofNode }) => {
 
   const handlers = useNodeEvents(node, 'roof')
   const debugColors = useViewer((s) => s.debugColors)
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -86,7 +85,7 @@ export const RoofRenderer = ({ node: rawNode }: { node: RoofNode }) => {
 
   const customMaterial = useMemo(
     () => getRoofMaterialArray(node, shading, textures, colorPreset, sceneTheme),
-    [node, shading, textures, colorPreset, sceneTheme],
+    [node, textures, colorPreset, sceneTheme],
   )
 
   const material = debugColors

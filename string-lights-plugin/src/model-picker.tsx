@@ -1,8 +1,9 @@
 'use client'
 
+import { sceneRegistry, useLiveNodeOverrides } from '@pascal-app/core'
 import { SegmentedControl, useEditor } from '@pascal-app/editor'
-import { useI18n } from '@pascal-app/editor/i18n'
 import { catalogDisplayName, catalogMatchesSearch } from '@pascal-app/editor/catalog-label'
+import { useI18n } from '@pascal-app/editor/i18n'
 import {
   Dialog,
   DialogContent,
@@ -11,17 +12,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@pascal-app/editor/ui/dialog'
-import { useState } from 'react'
-import { useLightAssets } from './assets'
+import { useEffect, useMemo, useState } from 'react'
+import { type BulbHead, acceptsHead } from './appearance'
+import { retryLampModel, useLightAssets } from './assets'
+import { checkLightChange } from './commands'
 import { appearancePatch, type ModelChoice } from './model-choice'
 import { ModelThumbnail } from './model-preview'
 import type { LightSettings } from './schema'
-import { bulbHead, type BulbHead } from './appearance'
 
 const buttonBase =
   'h-9 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40'
 const button = `${buttonBase} border-border/60 bg-secondary text-foreground hover:bg-accent`
-const heads = ['s14', 'c6', 'c9', 'mini', 'silver'] as const
+const heads = ['s14', 'c6', 'c9', 'mini'] as const
 type Entry = {
   key: string
   name: string
@@ -33,9 +35,11 @@ type Entry = {
 
 export function BulbModelPicker({
   value,
+  installedId,
   onChange,
 }: {
   value: LightSettings
+  installedId?: string
   onChange: (patch: Partial<LightSettings>) => void
 }) {
   const { locale } = useI18n()
@@ -46,41 +50,33 @@ export function BulbModelPicker({
   const [tab, setTab] = useState('dedicated')
   const [query, setQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [percent, setPercent] = useState(100)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const names = {
     s14: t('S14 灯泡', 'S14 bulb'),
     c6: t('C6 草莓壳', 'C6 strawberry bulb'),
     c9: t('C9 尖头灯泡', 'C9 pointed bulb'),
-    mini: t('迷你灯珠', 'Mini LED'),
-    silver: t('银线灯珠', 'Silver-wire LED'),
+    mini: t('裸灯头', 'Mini LED'),
   }
   const descriptions = {
-    s14: t(
-      '圆润灯壳；支持直接接线或支线悬挂。',
-      'Rounded bulb; direct socket or pendant mounting.',
-    ),
+    s14: t('户外黑线，灯泡自然朝下。', 'Outdoor cable, downward-facing glass bulb.'),
     c6: t(
       '小型草莓形棱面灯壳，排列方式可单独设置。',
       'Small faceted strawberry shell; arrange independently.',
     ),
-    c9: t(
-      '较修长的尖头灯壳，朝向与排列可单独设置。',
-      'Elongated pointed shell; independent orientation and arrangement.',
-    ),
-    mini: t('细小灯珠；可一左一右交替排列。', 'Small LEDs; supports alternating sides.'),
-    silver: t(
-      '微小灯珠，搭配细银线；通常沿线居中。',
-      'Tiny LEDs with thin silver wire; typically centered along the wire.',
-    ),
+    c9: t('尖头灯壳，可选夹装和地插。', 'Pointed lens with optional clips or stakes.'),
+    mini: t('与 C6 共用灯座和绞线。', 'Shares its socket and cable with C6.'),
   }
-  const builtin: Entry[] = heads.map((head) => ({
-    key: `builtin:${head}`,
-    name: names[head],
-    detail: descriptions[head],
-    head,
-    choice: { kind: 'builtin', head },
-  }))
+  const builtin: Entry[] = heads
+    .filter((head) => acceptsHead(head, value.fixture))
+    .map((head) => ({
+      key: `builtin:${head}`,
+      name: names[head],
+      detail: descriptions[head],
+      head,
+      choice: { kind: 'builtin', head },
+    }))
   const imported: Entry[] = assets.map((asset) => ({
     key: `asset:${asset.id}`,
     name: catalogDisplayName(locale, asset),
@@ -95,7 +91,7 @@ export function BulbModelPicker({
         detail: t('当前模型 · 库中暂不可用', 'Current model · unavailable in library'),
         choice: { kind: 'current' } as ModelChoice,
       })
-    : builtin.find((entry) => entry.head === bulbHead(value))!
+    : (builtin.find((entry) => entry.head === value.bulbHead) ?? builtin[0]!)
   const dedicated = imported.filter(
     (entry) => entry.choice.kind === 'asset' && entry.choice.asset.stringLight,
   )
@@ -115,9 +111,56 @@ export function BulbModelPicker({
   )
   const selected = list.find((entry) => entry.key === selectedKey)
   const needsCollection = selected?.choice.kind === 'asset' && !selected.choice.asset.stringLight
+  const asset = selected?.choice.kind === 'asset' ? selected.choice.asset : undefined
+  const head = selected?.head
+  const patch = useMemo(() => {
+    if (!open || (!asset && !head)) return
+    const next = appearancePatch(
+      value,
+      asset ? { kind: 'asset', asset } : { kind: 'builtin', head: head! },
+    )
+    if (next.asset) next.modelScale = percent / 100
+    return Object.keys(next).length ? next : undefined
+  }, [asset, head, open, value, percent])
+  const src = patch?.asset?.src
+  const mounted = useLightAssets((s) => (installedId && src ? s.mounted[installedId] : undefined))
+  const failed = useLightAssets((s) => !!src && s.errors[src])
+  const [check, setCheck] = useState<{ patch: Partial<LightSettings>; issue: string }>()
+  useEffect(() => {
+    if (!installedId || !patch) return
+    const live = useLiveNodeOverrides.getState()
+    live.set(installedId, patch)
+    return () => live.clearFields(installedId, Object.keys(patch))
+  }, [installedId, patch])
+  useEffect(() => {
+    if (!installedId || !patch) return
+    if (src && mounted?.src !== src) {
+      setCheck(undefined)
+      return
+    }
+    try {
+      checkLightChange(installedId, patch)
+      setCheck({ patch, issue: '' })
+    } catch (e) {
+      setCheck({ patch, issue: e instanceof Error ? e.message : String(e) })
+    }
+  }, [installedId, mounted, patch, src])
+  const issue =
+    installedId && src && !sceneRegistry.nodes.has(installedId)
+      ? t('请先在三维视图中显示这条灯串。', 'Show this light string in the 3D view first.')
+      : installedId && patch && failed && mounted?.src !== src
+        ? t(
+            '灯头加载失败，请检查模型或换一款。',
+            'Model unavailable. Check the file or try another bulb.',
+          )
+        : check?.patch === patch
+          ? check?.issue
+          : ''
+  const pending = !!installedId && !!patch && !issue && check?.patch !== patch
   const changeOpen = (next: boolean) => {
     if (busy) return
     if (next) {
+      setPercent(100)
       setTab('dedicated')
       setQuery('')
       setSelectedKey(current.key)
@@ -126,14 +169,13 @@ export function BulbModelPicker({
     setOpen(next)
   }
   const apply = async () => {
-    if (!selected) return
+    if (!selected || issue || pending) return
     setBusy(true)
     setError('')
     try {
       if (needsCollection && updateCollection && selected.choice.kind === 'asset')
         await updateCollection(selected.choice.asset.id, true)
-      const patch = appearancePatch(value, selected.choice)
-      if (Object.keys(patch).length) onChange(patch)
+      if (patch) onChange(patch)
       setOpen(false)
     } catch (e) {
       setError(
@@ -194,10 +236,7 @@ export function BulbModelPicker({
         <DialogHeader className="border-b border-border/50 px-5 py-5 pr-12">
           <DialogTitle>{t('选择灯串外观', 'Choose string-light appearance')}</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
-            {t(
-              '单颗灯泡或重复单元；线、数量和排列由灯串控制。',
-              'Choose a bulb or repeat unit. The string controls cable, count and arrangement.',
-            )}
+            {t('选择灯头或重复单元。', 'Choose a bulb or repeat unit.')}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
@@ -232,7 +271,11 @@ export function BulbModelPicker({
                     type="button"
                     disabled={busy}
                     aria-pressed={selectedKey === entry.key}
-                    onClick={() => setSelectedKey(entry.key)}
+                    onClick={() => {
+                      setError('')
+                      if (entry.key !== selectedKey) setPercent(100)
+                      setSelectedKey(entry.key)
+                    }}
                     className="group min-w-0 overflow-hidden rounded-xl border border-border/50 bg-secondary/30 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-ring aria-pressed:bg-accent disabled:opacity-50"
                   >
                     <div className="relative h-28 bg-background/30">
@@ -281,8 +324,8 @@ export function BulbModelPicker({
                   )}
             </p>
           </div>
-          <div className="flex shrink-0 flex-col gap-3 border-t border-border/50 bg-secondary/20 p-4 sm:w-60 sm:border-l sm:border-t-0">
-            <div className="hidden h-40 overflow-hidden rounded-xl bg-background/40 sm:block">
+          <div className="flex min-h-0 shrink flex-col gap-3 overflow-y-auto border-t border-border/50 bg-secondary/20 p-4 sm:w-60 sm:border-l sm:border-t-0">
+            <div className="hidden h-32 shrink-0 overflow-hidden rounded-xl bg-background/40 sm:block">
               {selected && (
                 <ModelThumbnail
                   src={selected.thumbnail}
@@ -301,9 +344,36 @@ export function BulbModelPicker({
             </div>
             {selected?.choice.kind === 'asset' && (
               <>
-                <p className="text-[11px] tabular-nums text-muted-foreground">
-                  {t('原始尺寸', 'Model size')} ·{' '}
-                  {selected.choice.asset.dimensions?.map((n) => Number(n.toFixed(3))).join(' × ')} m
+                {patch?.asset && (
+                  <label className="flex flex-col gap-2 text-xs">
+                    <span className="flex items-center justify-between">
+                      {t('整串灯头大小', 'Bulb scale')}
+                      <span className="tabular-nums">{percent}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label={t('整串灯头大小', 'Bulb scale')}
+                      aria-valuetext={percent + '%'}
+                      className="w-full cursor-pointer accent-foreground"
+                      min={1}
+                      max={200}
+                      disabled={busy}
+                      value={percent}
+                      onChange={(e) => {
+                        setError('')
+                        setPercent(e.target.valueAsNumber)
+                      }}
+                    />
+                  </label>
+                )}
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  {t('尺寸', 'Size')} ·{' '}
+                  {selected.choice.asset.dimensions
+                    ?.map((n) =>
+                      Number((n * (patch?.asset ? percent : 100 * value.modelScale)).toFixed(2)),
+                    )
+                    .join(' × ')}{' '}
+                  cm
                 </p>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {t(
@@ -323,18 +393,28 @@ export function BulbModelPicker({
                 )}
               </>
             )}
-            <div className="mt-auto hidden sm:block text-[11px] leading-relaxed text-muted-foreground">
-              {t(
-                '专用收藏与模型库共用同一份模型。移出收藏不会删除模型或已有灯串。',
-                'The collection shares library models. Removing a model here keeps the source and existing strings.',
-              )}
-            </div>
+            {installedId && patch && !issue && (
+              <p role="status" className="mt-auto text-xs text-muted-foreground">
+                {pending
+                  ? t('正在试装…', 'Checking fit…')
+                  : t('可安装到当前灯串', 'Fits this string')}
+              </p>
+            )}
           </div>
         </div>
-        <div className="border-t border-border/50 px-4 py-3">
-          {error && (
+        <div className="shrink-0 border-t border-border/50 px-4 py-3">
+          {(error || issue) && (
             <p role="alert" className="mb-3 text-xs text-destructive">
-              {error}
+              {error || issue}
+              {src && failed && (
+                <button
+                  type="button"
+                  className="ml-3 font-medium text-foreground underline underline-offset-4"
+                  onClick={() => retryLampModel(src)}
+                >
+                  {t('重新加载', 'Retry')}
+                </button>
+              )}
             </p>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -360,15 +440,23 @@ export function BulbModelPicker({
               </button>
               <button
                 type="button"
-                disabled={busy || !selected || (!!needsCollection && !updateCollection)}
+                disabled={
+                  busy ||
+                  pending ||
+                  !!issue ||
+                  !selected ||
+                  (!!needsCollection && !updateCollection)
+                }
                 className={`${buttonBase} border-transparent bg-foreground text-background hover:bg-foreground/90`}
                 onClick={apply}
               >
-                {busy
-                  ? t('保存中…', 'Saving…')
-                  : needsCollection
-                    ? t('加入专用并使用', 'Add & use')
-                    : t('使用此外观', 'Use appearance')}
+                {pending
+                  ? t('试装中…', 'Checking…')
+                  : busy
+                    ? t('保存中…', 'Saving…')
+                    : needsCollection
+                      ? t('加入专用并使用', 'Add & use')
+                      : t('使用此外观', 'Use appearance')}
               </button>
             </div>
           </div>

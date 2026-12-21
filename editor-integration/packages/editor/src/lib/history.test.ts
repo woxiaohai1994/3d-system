@@ -493,6 +493,23 @@ describe('standalone history source invalidation', () => {
 })
 
 describe('editor history controller', () => {
+  test('exclusive drafting protects both directions of scene history until the tool exits', () => {
+    runSourceHistoryTest(`
+      edit(level.id,{level:1})
+      edit(level.id,{level:2})
+      runUndo()
+      core.nodeRegistry._register({ kind:'exclusive-draft',schemaVersion:1,drafting:{exclusive:true}})
+      useInteractionScope.getState().begin({kind:'drafting',tool:'exclusive-draft'})
+      assert.equal(getHistoryCommandState().canUndo,false)
+      assert.equal(getHistoryCommandState().canRedo,false)
+      assert.deepEqual(runUndo(),{kind:'unavailable'})
+      assert.deepEqual(runRedo(),{kind:'unavailable'})
+      useInteractionScope.getState().end()
+      assert.equal(getHistoryCommandState().canUndo,true)
+      assert.equal(getHistoryCommandState().canRedo,true)
+    `)
+  })
+
   test('draft cancellation follows the registered kind', () => {
     runSourceHistoryTest(`
       let cancelled = 0

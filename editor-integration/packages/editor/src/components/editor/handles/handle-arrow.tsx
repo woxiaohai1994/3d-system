@@ -1,7 +1,7 @@
 'use client'
 
 import { type Cursor, emitter } from '@pascal-app/core'
-import type { ThreeEvent } from '@react-three/fiber'
+import { type ThreeEvent, useFrame } from '@react-three/fiber'
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import {
   BoxGeometry,
@@ -17,6 +17,7 @@ import {
   type Raycaster,
   Shape,
   TorusGeometry,
+  Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MeshBasicNodeMaterial } from 'three/webgpu'
@@ -59,6 +60,7 @@ const CHEVRON_THIN_DEPTH = 0.045
 const CHEVRON_THIN_BEVEL_THICKNESS = 0.018
 const CHEVRON_THIN_BEVEL_SIZE = 0.02
 const CHEVRON_THIN_BEVEL_SEGMENTS = 8
+const MOVE_CROSS_MAX_PX = 64
 const MOVE_CROSS_HALF_LENGTH = 0.36
 const MOVE_CROSS_SHAFT_HALF_WIDTH = 0.03
 const MOVE_CROSS_HEAD_HALF_WIDTH = 0.12
@@ -575,6 +577,25 @@ export function HandleArrow({
   const indicatorMaterial = useHandleArrowMaterial(visualShape, hover)
   const hitMaterial = useInvisibleHitAreaMaterial()
   const rootRef = useRef<Group>(null)
+  const viewAnchor = useMemo(() => new Vector3(), [])
+  // At inspection distance the ordinary world-size move cross can cover the
+  // entire viewport. Cap its projected width in CSS pixels. The hit mesh and
+  // indicator share the transform, so the old invisible grip cannot steal clicks.
+  useFrame(({ camera, size }) => {
+    const root = rootRef.current
+    if (!root) return
+    let factor = 1
+    if (visualShape === 'cross' && 'isPerspectiveCamera' in camera && size.height > 0) {
+      root.getWorldPosition(viewAnchor).applyMatrix4(camera.matrixWorldInverse)
+      const depth = Math.max(0.001, -viewAnchor.z)
+      const parentScale = root.parent?.matrixWorld.getMaxScaleOnAxis() ?? 1
+      const diameter =
+        (MOVE_CROSS_HALF_LENGTH + MOVE_CROSS_BEVEL_SIZE) * 2 * placement.baseScale * parentScale
+      const px = (diameter * size.height * camera.projectionMatrix.elements[5]!) / (2 * depth)
+      if (px > MOVE_CROSS_MAX_PX) factor = MOVE_CROSS_MAX_PX / px
+    }
+    if (root.scale.x !== factor) root.scale.setScalar(factor)
+  })
   const rotation: [number, number, number] = placement.rotation
     ? [placement.rotation[0], placement.rotation[1], placement.rotation[2]]
     : [0, 0, 0]
@@ -617,7 +638,12 @@ export function HandleArrow({
   }
 
   return (
-    <group position={placement.position} ref={rootRef} rotation={rotation}>
+    <group
+      position={placement.position}
+      ref={rootRef}
+      rotation={rotation}
+      userData={{ pascalExport: 'strip' }}
+    >
       {children}
       <group rotation={localRotation}>
         <InvisibleHandleHitArea

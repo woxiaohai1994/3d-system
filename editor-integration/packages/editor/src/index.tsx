@@ -27,7 +27,14 @@ export { default as Editor } from './components/editor'
 // preset-system spec.
 export { BakeExporter } from './components/editor/bake-exporter'
 export { BakeThumbnail } from './components/editor/bake-thumbnail'
-export { FirstPersonControls } from './components/editor/first-person-controls'
+export { type PadInput, sendPad, isPadInput } from './components/editor/first-person/pad'
+export { canUseFullscreen, enterFullscreen, standalone } from './components/editor/first-person/fullscreen'
+export { takeCommand, useWalkTake, type TakeStatus, type TakeCommand } from './components/editor/first-person/take'
+export { createTakeWriter, type TakeWriter, type TakeFormat } from './components/studio/video'
+export { TouchControls } from './components/editor/first-person/touch-controls'
+export { useWalker, cast as walkerCast } from './components/editor/first-person/walker-state'
+export { isWalkthroughPose, type WalkthroughPose, type WalkthroughView } from './components/editor/first-person/entry-view'
+export { FirstPersonControls, currentWalkthroughView, finishPhoneWalkthrough } from './components/editor/first-person-controls'
 export { FloatingActionMenu as FloatingMenu } from './components/editor/floating-action-menu'
 // Embed surface — the editor's real in-canvas affordances, so a host can mount
 // authentic selection handles, interactive build tools, and the mover on top
@@ -193,6 +200,7 @@ export {
   DEFAULT_STAIR_TYPE,
   DEFAULT_STAIR_WIDTH,
 } from './components/tools/stair/stair-defaults'
+export { useCatalogDrag } from './components/tools/catalog-drag'
 export { preloadRegistryToolModules, ToolManager } from './components/tools/tool-manager'
 export {
   chainEndJoinsExistingWall,
@@ -621,6 +629,7 @@ export {
   snapBuildingLocalToWorldGrid,
   snapWorldXZForActiveBuilding,
 } from './lib/world-grid-snap'
+export { beginCameraInspection } from './components/editor/floorplan-camera-sync'
 export { subscribeCameraPose } from './store/camera-pose-store'
 export { default as useAlignmentGuides } from './store/use-alignment-guides'
 export { default as useAudio } from './store/use-audio'
@@ -733,4 +742,4 @@ export {
   type WallSnapPoint,
 } from './store/use-wall-snap-indicator'
 
-export { MotionReferencesButton, SceneTimelineButton } from './components/scene-camera/timeline-button'
+export {StudioButton} from './components/studio/button'

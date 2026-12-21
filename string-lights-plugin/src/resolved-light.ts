@@ -11,6 +11,7 @@ import { blendPaths } from './blend-path'
 import { isStringLight, type LightSettings, type StringLightNode, type Vec3 } from './schema'
 import { resolveLightPoints } from './surface-anchors'
 import { liveAttachmentNodes } from './attachment'
+import { hasWrapAxis } from './scatter-attachment'
 import { planLightContext } from './plan-light'
 
 export type LightResolutionContext = {
@@ -67,12 +68,19 @@ export function liveLightContext(nodes = useScene.getState().nodes): LightResolu
   }
 }
 
+// Old wired foliage paths can still drive saved blends. Scattered bulbs have
+// no path order and must never be interpolated as a boundary.
+export function isBlendBoundary(light: LightSettings, replay = false) {
+  return light.mode === 'path' && !light.blend && (!light.foliage || (replay && !light.foliage.density))
+}
+
 export function resolveLightNode(
   node: StringLightNode,
   context: LightResolutionContext,
 ): { node: StringLightNode; warning?: string } {
   const effective = { ...node, ...context.override?.(node.id) }
-  if (effective.mode === 'scatter') return context.scatter?.(effective) ?? { node: effective }
+  if (effective.mode === 'scatter' || hasWrapAxis(effective))
+    return context.scatter?.(effective) ?? { node: effective }
   const ordinary = (light: StringLightNode): StringLightNode => {
     if (context.points) return { ...light, points: context.points(light) }
     const object = context.object?.(light.id)
@@ -93,10 +101,8 @@ export function resolveLightNode(
     a.id === b.id ||
     a.id === node.id ||
     b.id === node.id ||
-    a.blend ||
-    b.blend ||
-    a.mode !== 'path' ||
-    b.mode !== 'path' ||
+    !isBlendBoundary(a, true) ||
+    !isBlendBoundary(b, true) ||
     a.parentId !== b.parentId ||
     a.parentId !== node.parentId
   )
@@ -121,6 +127,8 @@ export function resolveLightNode(
       node: {
         ...effective,
         points: result.points,
+        tangents: result.tangents,
+        spanKinds: result.spanKinds,
         closed: result.closed,
         ...(!ownSag ? { sag: result.sag, spanSag: result.spanSag, curve: result.curve } : {}),
       },

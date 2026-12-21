@@ -1,7 +1,10 @@
 import { useThree } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
+import { advanceWithBuildBudget } from '../../lib/build-budget'
 import { timeSpan } from '../../lib/perf-tracks'
+import { retainViewportFrames, runViewportFrames } from '../../lib/viewport-activity'
 import useViewer from '../../store/use-viewer'
+import { useSceneAtmosphere } from './scene-atmosphere'
 
 type FrameLimiterProps = {
   fps?: number
@@ -30,9 +33,9 @@ export function createFrameClock(initialTime = 0): FrameClock {
       }
 
       const elapsedMs = wallTimeMs - previousWallTime
-      if (elapsedMs < intervalMs) return null
+      if (elapsedMs <= 0 || elapsedMs < intervalMs) return null
 
-      const remainderMs = elapsedMs % intervalMs
+      const remainderMs = intervalMs > 0 ? elapsedMs % intervalMs : 0
       frameTime += (elapsedMs - remainderMs) / 1000
       previousWallTime = wallTimeMs - remainderMs
       return frameTime
@@ -58,74 +61,78 @@ const DRAW_DISABLED =
       .map((s) => s.trim()),
   ).has('draw')
 
-const FrameLimiter: React.FC<FrameLimiterProps> = ({ fps = 50, paused = false }) => {
+const FrameLimiter: React.FC<FrameLimiterProps> = ({ fps, paused = false }) => {
   const { advance, set, frameloop: initFrameloop } = useThree()
   const nextFrameTimeRef = useRef(0)
   const renderer = useThree((state) => state.gl)
   const size = useThree((state) => state.size)
+  const atmosphere = useSceneAtmosphere()
+  const warmupFrames = useRef(0)
+  useLayoutEffect(() => {
+    // The new sky and its post-processing pipeline can arrive one frame apart.
+    warmupFrames.current = atmosphere ? 2 : 0
+  }, [atmosphere])
   const dpr = useThree((state) => state.viewport.dpr)
   // Fully covered canvas (e.g. studio gallery) → stop advancing frames
   const renderPaused = useViewer((s) => s.renderPaused)
+  const exporting = useViewer((s) => s.isExporting)
+  useLayoutEffect(() => {
+    if (exporting) return retainViewportFrames()
+  }, [exporting])
 
   useLayoutEffect(() => {
     if (renderPaused || paused) return
-    const clock = createFrameClock(nextFrameTimeRef.current)
-    let raf: number | null = null
+    let clock = createFrameClock(nextFrameTimeRef.current)
+    let stopFrames: (() => void) | undefined
     let timer: ReturnType<typeof setInterval> | null = null
     let sizeSynced = false
-    const effectiveFps = Number.isFinite(fps) && fps > 0 ? fps : 50
-    const interval = 1000 / effectiveFps
+    const interval = fps && Number.isFinite(fps) && fps > 0 ? 1000 / fps : 0
     function syncSize() {
       if (sizeSynced) return
       renderer.setPixelRatio(dpr)
       renderer.setSize(size.width, size.height, false)
       sizeSynced = true
     }
+    let waitingForGpu = false
+    function resume() {
+      waitingForGpu = false
+    }
     function tick(t: DOMHighResTimeStamp) {
-      raf = requestAnimationFrame(tick)
+      if (waitingForGpu) return
       syncSize()
       const frameTime = clock.sample(t, interval)
       if (frameTime === null) return
       nextFrameTimeRef.current = frameTime
-      timeSpan('frame-cpu', () => advance(frameTime))
-    }
-    function kick() {
-      syncSize()
-      const frameTime = clock.step(1 / 1000)
-      nextFrameTimeRef.current = frameTime
-      timeSpan('frame-cpu', () => advance(frameTime))
-    }
-    function onVisibilityChange() {
-      if (document.visibilityState === 'visible') kick()
+      timeSpan('frame-cpu', () => advanceWithBuildBudget(advance, frameTime))
+      // Submitting more frames during cold shader compilation can block the
+      // browser in writeBuffer. Only pace the first submissions, never normal playback.
+      if (warmupFrames.current > 0) {
+        warmupFrames.current--
+        const queue = (renderer as unknown as { backend?: { device?: GPUDevice } }).backend?.device
+          ?.queue
+        if (queue) {
+          waitingForGpu = true
+          queue.onSubmittedWorkDone().then(resume, resume)
+        }
+      }
     }
     // Set frameloop to never, it will shut down the default render loop
     set({ frameloop: 'never' })
     if (DRAW_DISABLED) {
+      const timerInterval = interval || 1000 / 50
       timer = setInterval(() => {
-        const frameTime = clock.step(interval / 1000)
+        const frameTime = clock.step(timerInterval / 1000)
         nextFrameTimeRef.current = frameTime
-        timeSpan('frame-cpu', () => advance(frameTime))
-      }, interval)
+        timeSpan('frame-cpu', () => advanceWithBuildBudget(advance, frameTime))
+      }, timerInterval)
     } else {
-      // Kick off custom render loop
-      raf = requestAnimationFrame(tick)
-      // rAF can stall while a tab is hidden, unfocused, or occluded. With the
-      // default loop disabled, force one current frame as soon as it resumes.
-      document.addEventListener('visibilitychange', onVisibilityChange)
-      window.addEventListener('focus', kick)
-      window.addEventListener('pageshow', kick)
+      stopFrames = runViewportFrames(tick, () => {
+        clock = createFrameClock(nextFrameTimeRef.current)
+      })
     }
-    // Restore initial setting
     return () => {
-      if (raf) {
-        cancelAnimationFrame(raf)
-      }
-      if (timer) {
-        clearInterval(timer)
-      }
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      window.removeEventListener('focus', kick)
-      window.removeEventListener('pageshow', kick)
+      stopFrames?.()
+      if (timer) clearInterval(timer)
       set({ frameloop: initFrameloop })
     }
   }, [

@@ -18,6 +18,7 @@ import {
   createSurfaceRoleMaterial,
   getRoofOuterSurfaceFrameAtPoint,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -673,7 +674,6 @@ const SkylightRenderer = ({ node: storeNode }: { node: SkylightNode }) => {
   const ref = useRef<THREE.Group>(null!)
   useRegistry(storeNode.id, 'skylight', ref)
   const handlers = useNodeEvents(storeNode, 'skylight')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -715,7 +715,7 @@ const SkylightRenderer = ({ node: storeNode }: { node: SkylightNode }) => {
     }
     if (node.material) return createMaterial(node.material, shading)
     return createMaterialFromPresetRef(node.materialPreset, shading) ?? defaultFrameMaterial
-  }, [textures, colorPreset, sceneTheme, shading, node.material, node.materialPreset])
+  }, [textures, colorPreset, sceneTheme, node.material, node.materialPreset])
 
   const activeType = node.skylightType ?? 'flat'
   const typePreset = SKYLIGHT_TYPE_PRESETS[activeType]
@@ -745,7 +745,6 @@ const SkylightRenderer = ({ node: storeNode }: { node: SkylightNode }) => {
     textures,
     colorPreset,
     sceneTheme,
-    shading,
     glassThickness,
     node.glassMaterial,
     node.glassMaterialPreset,

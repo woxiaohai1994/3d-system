@@ -278,9 +278,24 @@ export function syncEditorSelectionFromCurrentScene() {
   const sceneRootIds = useScene.getState().rootNodeIds
   const siteNode = sceneRootIds[0] ? sceneNodes[sceneRootIds[0]] : null
   const resolve = (child: any) => (typeof child === 'string' ? sceneNodes[child] : child)
-  const firstBuilding = siteNode?.children?.map(resolve).find((n: any) => n?.type === 'building')
-  const firstLevel = firstBuilding?.children?.map(resolve).find((n: any) => n?.type === 'level')
-  const restoredEditorUiState = normalizePersistedEditorUiState(useEditor.getState())
+  // A blank starter building can precede the imported home. Only open
+  // the wall tool when the site has no populated level at all.
+  const levels = (siteNode?.children ?? []).map(resolve)
+    .filter((n: any) => n?.type === 'building')
+    .flatMap((building: any) => (building.children ?? []).map(resolve)
+      .filter((n: any) => n?.type === 'level')
+      .map((level: any) => ({ building, level })))
+  const populated = levels.filter(({ level }: { level: any }) => level.children?.length)
+  const start = populated.find(({ building, level }: { building: any; level: any }) =>
+    building.visible !== false && level.visible !== false) ?? populated[0] ?? levels[0]
+  const firstBuilding = start?.building
+  const firstLevel = start?.level
+  const initialState = normalizePersistedEditorUiState(useEditor.getState())
+  // The temporary blank scene arms wall drawing before the actual project
+  // loads. Do not carry that gesture into an existing 3D scene.
+  const restoredEditorUiState = populated.length && initialState.viewMode !== '2d' && initialState.tool === 'wall'
+    ? { ...initialState, mode: 'select' as const, toolMode: { mode: 'select' as const }, tool: null }
+    : initialState
   const shouldRestoreEditorUiState = hasCustomPersistedEditorUiState(restoredEditorUiState)
   const restoredSelection = getRestoredSelectionForScene(sceneNodes)
   const selectionDrivenEditorUiState = restoredSelection

@@ -1,7 +1,15 @@
 'use client'
 
 import { getSceneTheme, useViewer } from '@pascal-app/viewer'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Activity,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import useEditor from '../../store/use-editor'
 import { MobileTabBar } from '../ui/sidebar/mobile-tab-bar'
 import type { SidebarTab } from '../ui/sidebar/tab-bar'
@@ -52,7 +60,7 @@ export function EditorLayoutMobile({
   viewerContent,
   overlays,
 }: EditorLayoutMobileProps) {
-  const isCaptureMode = useEditor((s) => s.isCaptureMode)
+  const immersive = useEditor((s) => s.isCaptureMode || s.isFirstPersonMode)
   const activePanel = useEditor((s) => s.activeSidebarPanel)
   const setActivePanel = useEditor((s) => s.setActiveSidebarPanel)
   const panelSheetHeight = useEditor((s) => s.mobilePanelSheetHeight)
@@ -189,7 +197,7 @@ export function EditorLayoutMobile({
   // Otherwise, the viewer extends SHEET_OVERLAP_PX behind the sheet's rounded
   // corners so the curve reveals viewer content underneath.
   const baseViewerHeight = Math.max(0, middleH - effectiveSheetH)
-  const viewerHeight = isCaptureMode
+  const viewerHeight = immersive
     ? middleH
     : baseViewerHeight === 0
       ? 0
@@ -223,8 +231,8 @@ export function EditorLayoutMobile({
         {/* Viewer column: sized by committed sheet height */}
         <div className="absolute inset-x-0 top-0 overflow-hidden" style={{ height: viewerHeight }}>
           <div className="relative h-full w-full">
-            {(viewerToolbarLeft || viewerToolbarRight) && !isCaptureMode && (
-              <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex items-center justify-between gap-2">
+            {(viewerToolbarLeft || viewerToolbarRight) && !immersive && (
+              <div className="pointer-events-auto absolute top-3 right-3 left-3 z-20 flex flex-col items-start gap-2 overflow-x-auto [scrollbar-width:none]">
                 <div className="pointer-events-auto flex items-center gap-2">
                   {viewerToolbarLeft}
                 </div>
@@ -246,22 +254,26 @@ export function EditorLayoutMobile({
         </div>
 
         {/* Bottom sheet: overlays the lower part of the middle area */}
-        {!isCaptureMode && sidebarTabs.length > 0 && (
-          <BottomSheet
-            initialHeightPx={SHEET_HANDLE_PX}
-            onCommit={setCommittedSheetH}
-            ref={sheetRef}
-            snapPointsPx={snapPointsPx}
-          >
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-              {renderTabContent(activePanel)}
-              {sidebarOverlay && <div className="absolute inset-0 z-50">{sidebarOverlay}</div>}
-            </div>
-          </BottomSheet>
+        {/* Preserve the open panel's state but detach its effects and shortcuts.
+            Remounting Build here would re-arm its first tool on every exit. */}
+        {sidebarTabs.length > 0 && (
+          <Activity mode={immersive ? 'hidden' : 'visible'}>
+            <BottomSheet
+              initialHeightPx={committedSheetH || SHEET_HANDLE_PX}
+              onCommit={setCommittedSheetH}
+              ref={sheetRef}
+              snapPointsPx={snapPointsPx}
+            >
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                {renderTabContent(activePanel)}
+                {sidebarOverlay && <div className="absolute inset-0 z-50">{sidebarOverlay}</div>}
+              </div>
+            </BottomSheet>
+          </Activity>
         )}
       </div>
 
-      {!isCaptureMode && sidebarTabs.length > 0 && (
+      {!immersive && sidebarTabs.length > 0 && (
         <MobileTabBar activeTab={activePanel} onTabPress={handleTabPress} tabs={sidebarTabs} />
       )}
     </div>

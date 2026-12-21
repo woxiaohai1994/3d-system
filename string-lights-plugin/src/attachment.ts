@@ -1,15 +1,30 @@
 import {
+  type AnyNode,
+  type AnyNodeId,
   capturePointAttachment,
   resolvePointAttachment,
   useLiveNodeOverrides,
   useScene,
-  type AnyNode,
-  type AnyNodeId,
 } from '@pascal-app/core'
-import type { LightSettings, StringLightNode } from './schema'
-import { bindLightScatter } from './scatter-attachment'
+import { nodeLevelFrame } from '@pascal-app/core/procedural-items'
+import { bindLightScatter, hasWrapAxis, resolveLightScatter } from './scatter-attachment'
+import type { LightSettings, StringLightNode, Vec3 } from './schema'
 
 export type LightAnchor = LightSettings['anchors'][number]
+export function guideAnchor(
+  nodes: Readonly<Record<string, AnyNode>>,
+  nodeId: string,
+  point: Vec3,
+  index: number,
+  normal?: Vec3,
+): LightAnchor {
+  const frame = nodeLevelFrame(nodeId, nodes)
+  const localPosition = frame.axes.map((axis) =>
+    axis.reduce((sum, v, i) => sum + v * (point[i]! - frame.position[i]!), 0),
+  ) as Vec3
+  return { index, nodeId, localPosition, referencePosition: point, normal }
+}
+
 export function captureLightAnchor(
   anchor: LightAnchor,
   nodes = useScene.getState().nodes,
@@ -23,14 +38,17 @@ export function captureLightAttachments(
   node: StringLightNode,
   nodes: ReturnType<typeof useScene.getState>['nodes'],
 ): StringLightNode {
-  if (node.mode === 'scatter' && !node.scatterAttachment)
-    return bindLightScatter(node, { ...nodes, [node.id]: node as unknown as AnyNode })
-  return {
+  const captured = {
     ...node,
     anchors: node.anchors.map((anchor) =>
       anchor.attachment ? anchor : captureLightAnchor(anchor, nodes),
     ),
   }
+  if (node.scatterAttachment || (node.mode !== 'scatter' && !hasWrapAxis(node))) return captured
+  const scene = { ...nodes, [node.id]: captured as unknown as AnyNode }
+  const current =
+    node.mode === 'wrap' && node.id in nodes ? resolveLightScatter(captured, scene).node : captured
+  return bindLightScatter(current, scene)
 }
 
 let cachedNodes: ReturnType<typeof useScene.getState>['nodes'] | undefined

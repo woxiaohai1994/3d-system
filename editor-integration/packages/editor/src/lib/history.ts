@@ -77,6 +77,7 @@ export function getHistoryCommandState(): HistoryCommandState {
     mode: 'standalone',
     status: 'ready',
   }
+  if (ownsDraftEdits()) return { ...state, canUndo: false, canRedo: false }
   return {
     ...state,
     canUndo: state.canUndo || !!previewHistory?.canUndo(),
@@ -87,9 +88,13 @@ export function getHistoryCommandState(): HistoryCommandState {
 export function subscribeHistoryCommandState(listener: () => void): () => void {
   historyCommandListeners.add(listener)
   const unsubscribeTemporal = useScene.temporal.subscribe(listener)
+  const unsubscribeScope = useInteractionScope.subscribe((current, previous) => {
+    if (current.scope !== previous.scope) listener()
+  })
   return () => {
     historyCommandListeners.delete(listener)
     unsubscribeTemporal()
+    unsubscribeScope()
   }
 }
 
@@ -149,12 +154,17 @@ function refreshSceneAfterHistoryJump(previewLayout: Record<string, AnyNode> | n
   }
 }
 
+export function ownsDraftEdits() {
+  return registeredDraftingConfig(useInteractionScope.getState().scope)?.exclusive === true
+}
+
 export function shouldCancelDraftOnHistoryJump(): boolean {
   const scope = useInteractionScope.getState().scope
   return registeredDraftingConfig(scope)?.cancelOnHistoryJump === true
 }
 
 export function runUndo(): HistoryCommandResult {
+  if (ownsDraftEdits()) return { kind: 'unavailable' }
   if (shouldCancelDraftOnHistoryJump()) emitter.emit('tool:cancel')
   if (previewHistory?.canUndo()) {
     previewHistory.undo()
@@ -178,6 +188,7 @@ export function runUndo(): HistoryCommandResult {
 }
 
 export function runRedo(): HistoryCommandResult {
+  if (ownsDraftEdits()) return { kind: 'unavailable' }
   if (shouldCancelDraftOnHistoryJump()) emitter.emit('tool:cancel')
   if (previewHistory?.canRedo()) {
     previewHistory.redo()

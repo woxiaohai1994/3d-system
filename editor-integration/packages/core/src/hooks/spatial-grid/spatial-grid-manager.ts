@@ -1,3 +1,6 @@
+import { blocksPlacement, type PlacementVolume } from '../../services/placement-obstacle'
+import { resolveCeilingHeight } from '../../services/level-height'
+import { getWallCurveFrameAt } from '../../systems/wall/wall-curve'
 import { itemOverlapsPolygon } from '../../lib/item-polygon-overlap'
 import { type PlanAabb, planFootprintAABB, planFootprintCorners } from '../../lib/plan-footprint'
 import { getRenderableSlabPolygon } from '../../lib/slab-polygon'
@@ -593,6 +596,10 @@ export class SpatialGridManager {
     const conflicts: string[] = []
     for (const node of Object.values(nodes)) {
       if (ignoreSet.has(node.id)) continue
+      if (blocksPlacement(node, nodes, levelId, ignoreSet, footprints)) {
+        conflicts.push(node.id)
+        continue
+      }
       const floorPlaced = nodeRegistry.get(node.type)?.capabilities?.floorPlaced
       if (!floorPlaced?.collides) continue
       if (floorPlaced.applies && !floorPlaced.applies(node)) continue
@@ -684,7 +691,27 @@ export class SpatialGridManager {
     }
 
     const conflicts: string[] = []
+    const wall = this.walls.get(wallId)!
+    const { point, normal, tangent } = getWallCurveFrameAt(wall, tCenter)
+    const offset =
+      attachType === 'wall-side'
+        ? (((wall.thickness ?? DEFAULT_WALL_THICKNESS) + dimensions[2]) / 2) *
+          (side === 'back' ? -1 : 1)
+        : 0
+    const volume: PlacementVolume = {
+      position: [
+        point.x + normal.x * offset,
+        getWallBaseElevationForNodes(wall, nodes) + baseResult.adjustedY,
+        point.y + normal.y * offset,
+      ],
+      dimensions,
+      rotation: [0, -Math.atan2(tangent.y, tangent.x), 0],
+    }
     for (const node of Object.values(nodes)) {
+      if (blocksPlacement(node, nodes, levelId, ignoreSet, [volume])) {
+        conflicts.push(node.id)
+        continue
+      }
       if (node.type !== 'item') continue
       const item = node as ItemNode
       if (!(item.asset.attachTo === 'wall' || item.asset.attachTo === 'wall-side')) continue
@@ -1123,7 +1150,20 @@ export class SpatialGridManager {
     }
 
     const conflicts: string[] = []
+    const volume: PlacementVolume = {
+      position: [
+        position[0],
+        resolveCeilingHeight(ceiling, nodes) - 0.01 - dimensions[1],
+        position[2],
+      ],
+      dimensions,
+      rotation,
+    }
     for (const node of Object.values(nodes)) {
+      if (ceiling.parentId && blocksPlacement(node, nodes, ceiling.parentId, ignoreSet, [volume])) {
+        conflicts.push(node.id)
+        continue
+      }
       if (node.type !== 'item') continue
       const item = node as ItemNode
       if (item.asset.attachTo !== 'ceiling') continue

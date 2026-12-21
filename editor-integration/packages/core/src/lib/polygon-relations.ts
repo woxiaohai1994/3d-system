@@ -68,6 +68,30 @@ export function segmentsIntersect(a: Point2D, b: Point2D, c: Point2D, d: Point2D
   )
 }
 
+/** Monotone chain in counterclockwise order, omitting the duplicate closing point. */
+export function convexHull2D<T extends readonly [number, number]>(points: readonly T[]): T[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const unique = sorted.filter(
+    (p, i) => !i || p[0] !== sorted[i - 1]![0] || p[1] !== sorted[i - 1]![1],
+  )
+  if (unique.length <= 2) return unique
+  function chain(input: T[]) {
+    const hull: T[] = []
+    for (const p of input) {
+      while (hull.length >= 2) {
+        const a = hull.at(-2)!,
+          b = hull.at(-1)!
+        if ((b[0] - a[0]) * (p[1] - a[1]) > (p[0] - a[0]) * (b[1] - a[1])) break
+        hull.pop()
+      }
+      hull.push(p)
+    }
+    hull.pop()
+    return hull
+  }
+  return [...chain(unique), ...chain(unique.reverse())]
+}
+
 export function polygonsIntersect(left: Point2D[], right: Point2D[]) {
   for (let leftIndex = 0; leftIndex < left.length; leftIndex++) {
     const leftStart = left[leftIndex]!

@@ -1,4 +1,6 @@
 'use client'
+import { ChoiceMenu, Choice } from '@pascal-app/editor/ui/dropdown-menu'
+import { LightSlider } from './light-slider'
 import { MAX_SUPPORTS } from './schema'
 import { useLiveNodeOverrides } from '@pascal-app/core'
 import {
@@ -65,24 +67,26 @@ export function SupportEditor({
   const current = currentSupportPath(node)
   const index = Math.min(selected, current.points.length - 1)
   const point = current.points[index]!
+  const ownSelection = node.foliage || node.winding || node.canopy
   const spans = current.points.length - (current.closed ? 0 : 1)
   const openBatch = (span?: number) => {
     setSpan(span)
     setError('')
     setOpen(true)
   }
-  const editCoordinate = (axis: number, value: number) => {
+  const coordinate = (axis: number, cm: number) => {
+    const value = cm / 100
     const snapshot = currentSupportPath(node)
-    onChange({
+    return {
       points: snapshot.points.map((p, i) =>
         i === index ? (p.map((v, a) => (a === axis ? value : v)) as Vec3) : p,
       ),
       anchors: snapshot.anchors.filter((a) => a.index !== index),
-    })
+    }
   }
   return (
     <>
-      <PanelSection title={t('悬挂点', 'Support points')}>
+      <PanelSection title={t('批量添加挂点', 'Add multiple supports')} defaultExpanded={false}>
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
             {t(
@@ -108,40 +112,35 @@ export function SupportEditor({
         expanded={detailsOpen}
         onExpandedChange={setDetailsOpen}
       >
-        <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          {t('选择挂点', 'Select support')}
-          <select
-            aria-label={t('选择挂点', 'Select support')}
-            value={index}
-            onChange={(e) => useSupportSelection.getState().select(node.id, Number(e.target.value))}
-            className="h-9 min-w-0 rounded-lg border border-border/50 bg-secondary px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            {Array.from(current.points.keys(), (i) => (
-              <option value={i} key={i}>
-                {t('挂点', 'Support')} {i + 1}
-              </option>
-            ))}
-          </select>
-        </label>
+        {ownSelection && (
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            {t('选择挂点', 'Select support')}
+            <ChoiceMenu
+              aria-label={t('选择挂点', 'Select support')}
+              value={index}
+              onPick={(picked) => useSupportSelection.getState().select(node.id, Number(picked))}
+              className="h-9 min-w-0 rounded-lg border border-border/50 bg-secondary px-2 text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {Array.from(current.points.keys(), (i) => (
+                <Choice value={i} key={i}>
+                  {t('挂点', 'Support')} {i + 1}
+                </Choice>
+              ))}
+            </ChoiceMenu>
+          </div>
+        )}
         {point.map((v, axis) => (
-          <SliderControl
+          <LightSlider
+            min={Math.min(-200, Math.floor(v * 100))}
+            max={Math.max(400, Math.ceil(v * 100))}
             key={['X', 'Y', 'Z'][axis]}
             label={`${t('挂点', 'Support')} ${index + 1} ${['X', 'Y', 'Z'][axis]}`}
-            value={v}
-            step={0.05}
-            precision={2}
-            unit="m"
-            restoreOnCommit={false}
-            onChange={(value) => {
-              const snapshot = currentSupportPath(node)
-              useLiveNodeOverrides.getState().set(node.id, {
-                points: snapshot.points.map((p, i) =>
-                  i === index ? (p.map((v, a) => (a === axis ? value : v)) as Vec3) : p,
-                ),
-                anchors: snapshot.anchors.filter((a) => a.index !== index),
-              })
-            }}
-            onCommit={(value) => editCoordinate(axis, value)}
+            value={v * 100}
+            step={0.1}
+            precision={1}
+            unit="cm"
+            onChange={(cm) => useLiveNodeOverrides.getState().set(node.id, coordinate(axis, cm))}
+            onCommit={(cm) => onChange(coordinate(axis, cm))}
           />
         ))}
         <p className="text-xs text-muted-foreground">
@@ -150,32 +149,6 @@ export function SupportEditor({
             'Entering coordinates detaches this support. Drag it onto a model in 3D to attach again.',
           )}
         </p>
-        {index < spans && current.curve === 'sag' && (
-          <SliderControl
-            label={t('此段下垂', 'Span sag')}
-            value={current.spanSag[index] ?? current.sag}
-            min={0}
-            max={20}
-            step={0.05}
-            precision={2}
-            unit="m"
-            restoreOnCommit={false}
-            onChange={(value) =>
-              useLiveNodeOverrides.getState().set(node.id, {
-                spanSag: Array.from({ length: spans }, (_, i) =>
-                  i === index ? value : (current.spanSag[i] ?? current.sag),
-                ),
-              })
-            }
-            onCommit={(value) =>
-              onChange({
-                spanSag: Array.from({ length: spans }, (_, i) =>
-                  i === index ? value : (current.spanSag[i] ?? current.sag),
-                ),
-              })
-            }
-          />
-        )}
         <ActionGroup>
           {index < spans && (
             <ActionButton
@@ -184,12 +157,14 @@ export function SupportEditor({
               onClick={() => openBatch(index)}
             />
           )}
-          <ActionButton
-            type="button"
-            label={t('删除此挂点', 'Remove support')}
-            disabled={current.points.length <= 2}
-            onClick={() => onChange(removeSupport(currentSupportPath(node), index))}
-          />
+          {ownSelection && (
+            <ActionButton
+              type="button"
+              label={t('删除此挂点', 'Remove support')}
+              disabled={current.points.length <= 2}
+              onClick={() => onChange(removeSupport(currentSupportPath(node), index))}
+            />
+          )}
         </ActionGroup>
       </PanelSection>
       <Dialog open={open} onOpenChange={setOpen}>

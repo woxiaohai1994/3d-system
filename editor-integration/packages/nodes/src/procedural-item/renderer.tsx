@@ -15,6 +15,7 @@ import {
   resolveSlotDefaultMaterial,
   useLibraryMaterialsVersion,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -34,8 +35,7 @@ export default function ProceduralRenderer({ node }: { node: ProceduralItemNode 
     host ? { [host.id]: { ...host, ...hostOverride } as AnyNode } : {},
   )
   const sceneMaterials = useScene((s) => s.materials)
-  const shading = useViewer((s) => s.shading),
-    textures = useViewer((s) => s.textures),
+  const textures = useViewer((s) => s.textures),
     colorPreset = useViewer((s) => s.colorPreset),
     sceneTheme = useViewer((s) => s.sceneTheme)
   const libraryVersion = useLibraryMaterialsVersion()
@@ -69,7 +69,7 @@ export default function ProceduralRenderer({ node }: { node: ProceduralItemNode 
         return [s.id, material] as const
       }),
     )
-  }, [materialKey, sceneMaterials, shading, textures, colorPreset, sceneTheme])
+  }, [materialKey, sceneMaterials, textures, colorPreset, sceneTheme])
   useLayoutEffect(
     () => () => {
       for (const material of materials.values())

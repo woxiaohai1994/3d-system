@@ -13,6 +13,8 @@ import {
 import { useViewer } from '@pascal-app/viewer'
 import { type ComponentType, lazy, Suspense, useMemo } from 'react'
 import { useRegisteredToolEnabled } from '../../hooks/use-registered-tool-enabled'
+import { editorHostPanelRegistry } from '../../lib/plugin-panels'
+import { preloadComponent, preloadedComponent } from '../../lib/preloaded-component'
 import { siteBoundaryHandlesEnabled } from '../../lib/site-boundary'
 import useEditor, { type Phase, type Tool } from '../../store/use-editor'
 import useInteractionScope, {
@@ -30,6 +32,7 @@ import { Alignment3DGuideLayer } from '../editor/alignment-3d-guide-layer'
 import { Elevation3DGuideLayer } from '../editor/elevation-3d-guide-layer'
 import { OpeningGuides3DLayer } from '../editor/opening-guides-3d-layer'
 import { WallSnapBeaconLayer } from '../editor/wall-snap-beacon-layer'
+import { CatalogToolReady } from './catalog-drag'
 import { ElevatorTool } from './elevator/elevator-tool'
 import { MoveTool } from './item/move-tool'
 import { RegistryToolProvider } from './registry-tool-context'
@@ -46,15 +49,25 @@ import { ZoneTool } from './zone/zone-tool'
 const lazyToolCache = new WeakMap<() => Promise<unknown>, ComponentType>()
 const registryToolPreloadCache = new WeakMap<AnyNodeDefinition, Promise<void>>()
 
-export function preloadRegistryToolModules(tool: string | null): Promise<void> {
+export function preloadRegistryToolModules(tool: string | null, panelId?: string): Promise<void> {
   if (!tool) return Promise.resolve()
   const def = nodeRegistry.get(tool)
   if (!def) return Promise.resolve()
+  if (panelId) {
+    const panel = editorHostPanelRegistry.getSnapshot().find((entry) => entry.id === panelId)
+    if (panel && !preloadedComponent(panel.component)) {
+      return Promise.allSettled([
+        preloadRegistryToolModules(tool),
+        preloadComponent(panel.component),
+      ]).then(() => undefined)
+    }
+  }
   const cached = registryToolPreloadCache.get(def)
   if (cached) return cached
 
   const loaders: Array<() => Promise<unknown>> = []
-  if (def.tool) loaders.push(def.tool)
+  const actions = def.drafting?.actions
+  if (actions) loaders.push(() => preloadComponent(actions))
   if (def.preview) loaders.push(def.preview)
   if (def.renderer?.kind === 'parametric') loaders.push(def.renderer.module)
   if (def.system) loaders.push(def.system.module)
@@ -63,7 +76,20 @@ export function preloadRegistryToolModules(tool: string | null): Promise<void> {
   const moveTool = def.affordanceTools?.move
   if (moveTool) loaders.push(moveTool)
 
-  const preload = Promise.allSettled(loaders.map((loader) => loader())).then(() => undefined)
+  const loadTool = def.tool
+  const preload = Promise.allSettled([
+    loadTool?.(),
+    ...loaders.map((loader) => loader()),
+  ] as const).then(([toolModule]) => {
+    if (
+      loadTool &&
+      !lazyToolCache.has(loadTool) &&
+      toolModule.status === 'fulfilled' &&
+      toolModule.value
+    ) {
+      lazyToolCache.set(loadTool, toolModule.value.default)
+    }
+  })
   registryToolPreloadCache.set(def, preload)
   return preload
 }
@@ -395,6 +421,7 @@ export const ToolManager: React.FC = () => {
         {(!movingNode || registryToolOwnsPlacement) && useRegistryTool && RegistryToolComponent && (
           <Suspense fallback={null}>
             <RegistryToolComponent />
+            <CatalogToolReady />
           </Suspense>
         )}
         {!movingNode && !useRegistryTool && showBuildTool && tool === 'elevator' && (

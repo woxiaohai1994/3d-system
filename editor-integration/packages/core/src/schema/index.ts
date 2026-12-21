@@ -1,6 +1,4 @@
-export * from '../lib/film-edit'
-export * from '../lib/film-resolver'
-export * from '../lib/film-sources'
+export { type DecorationGuide, MAX_GUIDE_POINTS, readDecorationGuide } from './decoration-guide'
 export { ProceduralItemNode } from '../procedural-items/node'
 export {
   SOLAR_PANEL_PRESET_LABELS,
@@ -8,18 +6,11 @@ export {
   type SolarPanelPresetDims,
   SolarPanelPresetKey,
 } from '../solar-panel-presets'
-export * from '../utils/film-migration'
 // Asset URL allowlist
 export { ALLOWED_ORIGINS_ENV, ALLOWED_SCHEMES, AssetUrl } from './asset-url'
 export { BaseNode, generateId, Material, nodeType, objectId } from './base'
 // Camera
 export { CameraSchema } from './camera'
-export {
-  CameraMotion,
-  CameraMotionPoint,
-  CameraMotionPose,
-  sceneMotionDuration,
-} from './camera-motion'
 // Collections
 export { type Collection, type CollectionId, generateCollectionId } from './collections'
 // Compiled per-kind parsers (opt-in)
@@ -28,7 +19,6 @@ export {
   enableCompiledNodeParsers,
   parseNode,
 } from './compiled-node-parsers'
-export * from './film'
 export type {
   MaterialMapProperties,
   MaterialMaps,
@@ -376,22 +366,11 @@ export {
   WindowType,
 } from './nodes/window'
 export { ZoneNode } from './nodes/zone'
-export {
-  cameraMotionFromScene,
-  cameraTracks,
-  objectTracks,
-  replaceAnimationTracks,
-  SceneAnimation,
-  SceneCameraTrack,
-  SceneTrack,
-  sceneAnimationDuration,
-  updateSceneCameraMotion,
-  upsertAnimationTrack,
-} from './scene-animation'
 export { generateSceneMaterialId, SceneMaterial, type SceneMaterialId } from './scene-material'
 export { MAX_TERRAIN_SIDE, TerrainData } from './terrain'
 export type { AnyNodeId, AnyNodeOption, AnyNodeType } from './types'
 // Union types
 export { AnyNode, nodeKindOf } from './types'
 
-export { CameraRig, BlenderRigState, BlenderRigRequest, BlenderRigBone } from './camera-rig'
+
+export {StudioDocument} from './studio'

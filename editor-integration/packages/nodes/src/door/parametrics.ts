@@ -27,4 +27,5 @@ export const doorParametrics: ParametricDescriptor<DoorNode> = {
     },
   ],
   customPanel: () => import('./panel'),
+  multiSection: async () => ({ default: (await import('./panel')).DoorMultiSection }),
 }

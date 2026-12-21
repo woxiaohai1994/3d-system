@@ -1,72 +1,53 @@
+import { wireRuns, cableMesh } from './lamps/cable'
+import { clips } from './lamps/clip'
+import { heads } from './appearance'
+import type { Detail } from './lamps/library'
+import {
+  createSurfaceProximityQuery,
+  registerInstanceSweep,
+  lampSlot,
+  type productProgram,
+} from '@pascal-app/viewer'
 import {
   Box3,
   BufferGeometry,
   Color,
-  Curve,
-  CylinderGeometry,
   Euler,
   Group,
-  IcosahedronGeometry,
   InstancedBufferAttribute,
   InstancedMesh,
-  LatheGeometry,
+  Line3,
   Material,
   Matrix4,
   Mesh,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
-  SphereGeometry,
-  TubeGeometry,
-  Vector2,
   Vector3,
 } from 'three'
-import { attribute } from 'three/tsl'
+import { attribute, normalView, positionViewDirection, vec3 } from 'three/tsl'
 import { MeshStandardNodeMaterial } from 'three/webgpu'
-import { bulbHead } from './appearance'
+import {
+  appearanceKey,
+  builtinBounds,
+  builtins,
+  type ModelShell,
+  measuredModelBounds,
+  type Part,
+  partsBounds,
+  rememberModelBounds,
+  type SocketSnap,
+} from './bulb-shape'
 import { effectStrength } from './effects'
-import { bulbColor, type Lamp, type LightLayout, makeLayout } from './layout'
+import { lampMatrix, lampSweep } from './lamp-envelope'
+import { bulbColor, type LightLayout, makeLayout } from './layout'
+
+export { lampMatrix } from './lamp-envelope'
+
 import { type LightSettings, parseLightSettings, type Vec3 } from './schema'
 
-class SampledCurve extends Curve<Vector3> {
-  constructor(readonly points: Vec3[]) {
-    super()
-  }
-  // The cable is already sampled. Arc-length resampling in TubeGeometry
-  // otherwise shortcuts corners and pulls the tube away from its anchors.
-  override getUtoTmapping(u: number) {
-    return u
-  }
-  getPoint(t: number, target = new Vector3()) {
-    const p = Math.max(0, Math.min(1, t)) * (this.points.length - 1),
-      i = Math.floor(p)
-    return target
-      .fromArray(this.points[i]!)
-      .lerp(new Vector3(...this.points[Math.min(i + 1, this.points.length - 1)]!), p - i)
-  }
-}
-type Part = { geometry: BufferGeometry; material: Material; emission: boolean }
 type Batch = { mesh: InstancedMesh; emission: InstancedBufferAttribute | null }
 const collisionBounds = new WeakMap<Object3D, { key: string; bounds: Box3 }>()
-const appearanceKey = (n: LightSettings) =>
-  JSON.stringify([
-    n.asset,
-    n.modelScale,
-    n.bulbHead,
-    n.style,
-    n.bulbSize,
-    n.mountsAtPoints,
-    n.cableVisible,
-  ])
-
-function partsBounds(parts: Part[]) {
-  const bounds = new Box3()
-  for (const part of parts) {
-    part.geometry.computeBoundingBox()
-    if (part.geometry.boundingBox) bounds.union(part.geometry.boundingBox)
-  }
-  return bounds
-}
 
 export function lampCollisionBounds(n: LightSettings, rendered?: Object3D): Box3 {
   const key = appearanceKey(n)
@@ -76,19 +57,21 @@ export function lampCollisionBounds(n: LightSettings, rendered?: Object3D): Box3
     if (cached?.key === key) bounds = cached.bounds
   })
   if (bounds && !bounds.isEmpty()) return bounds.clone()
+  const loaded = n.asset && !rendered ? measuredModelBounds(key) : undefined
+  if (loaded && !loaded.isEmpty()) return loaded.clone()
   if (n.asset) throw new Error('请等待灯头模型加载后再贴合或缠绕，以检查实际灯头大小。')
-  const parts = builtins(n)
-  const result = partsBounds(parts)
-  for (const part of parts) {
-    part.geometry.dispose()
-    part.material.dispose()
-  }
-  return result
+  return builtinBounds(n).clone()
 }
 export type LightGeometry = {
+  setDetail: (tier: Detail) => void
   group: Group
   layout: LightLayout
-  updateLighting: (settings: LightSettings, time: number, effectTime: number) => void
+  updateLighting: (
+    settings: LightSettings,
+    time: number,
+    effectTime: number,
+    instant?: boolean,
+  ) => void
   animate: (time: number, effectTime?: number, deterministic?: boolean, intensity?: number) => void
   colors: () => string[]
   transitionColors: (from: string[], time: number) => void
@@ -96,101 +79,9 @@ export type LightGeometry = {
   dispose: () => void
 }
 
-function builtins(n: LightSettings): Part[] {
-  const head = bulbHead(n)
-  const r = n.bulbSize / 2
-  let bulb: BufferGeometry
-  if (n.mountsAtPoints && head === 'mini') {
-    return [
-      {
-        geometry: new IcosahedronGeometry(r),
-        material: new MeshStandardNodeMaterial({ color: '#ffffff', roughness: 0.4 }),
-        emission: true,
-      },
-    ]
-  }
-  if (!n.bulbHead) {
-    bulb = new SphereGeometry(r, 10, 8)
-    if (n.style === 'c9') bulb.scale(0.8, 1.6, 0.8)
-    bulb.translate(0, r * (n.style === 'c9' ? 1.8 : 1.2), 0)
-  } else if (head === 'silver') {
-    bulb = new SphereGeometry(r, 8, 6).scale(1, 1.5, 0.7)
-  } else {
-    const profile =
-      head === 's14'
-        ? [
-            [0, 0.15],
-            [0.4, 0.15],
-            [0.5, 0.6],
-            [0.8, 1],
-            [1, 1.7],
-            [0.85, 2.4],
-            [0.4, 2.8],
-            [0, 2.9],
-          ]
-        : head === 'c6'
-          ? [
-              [0, 0.15],
-              [0.6, 0.15],
-              [1, 0.7],
-              [0.92, 1.3],
-              [0.65, 1.9],
-              [0.3, 2.4],
-              [0, 2.7],
-            ]
-          : head === 'c9'
-            ? [
-                [0, 0.15],
-                [0.6, 0.15],
-                [0.95, 0.8],
-                [0.85, 1.8],
-                [0.55, 2.8],
-                [0, 3.6],
-              ]
-            : [
-                [0, 0.1],
-                [0.8, 0.1],
-                [1, 0.4],
-                [1, 1.5],
-                [0.7, 2],
-                [0, 2.2],
-              ]
-    bulb = new LatheGeometry(
-      profile.map(([x, y]) => new Vector2(x! * r, y! * r)),
-      head === 'c6' ? 10 : 16,
-    )
-    if (head === 'c6') {
-      const faceted = bulb.toNonIndexed()
-      bulb.dispose()
-      bulb = faceted
-      bulb.computeVertexNormals()
-    }
-  }
-  const lamp = new MeshStandardNodeMaterial({
-    color: '#ffffff',
-    roughness: head === 'c6' ? 0.2 : 0.35,
-    flatShading: head === 'c6',
-  })
-  const base = new CylinderGeometry(r * 0.42, r * 0.42, r * 0.55, 8)
-  const result: Part[] = [
-    { geometry: bulb, material: lamp, emission: true },
-    {
-      geometry: base,
-      material: new MeshStandardNodeMaterial({ color: n.cableColor, roughness: 0.8 }),
-      emission: false,
-    },
-  ]
-  if (head === 'silver' && n.bulbHead) {
-    result[1]!.geometry.dispose()
-    result[1]!.material.dispose()
-    result.pop()
-  }
-  return result
-}
-
-function importedParts(n: LightSettings, root: Object3D): Part[] {
-  if (!n.asset) return builtins(n)
-  const asset = n.asset,
+function importedParts(n: LightSettings, root: Object3D) {
+  const shells: ModelShell[] = []
+  const asset = n.asset!,
     result: Part[] = []
   root.updateWorldMatrix(true, true)
   const correction = new Matrix4().compose(
@@ -200,9 +91,8 @@ function importedParts(n: LightSettings, root: Object3D): Part[] {
   )
   const connection = new Matrix4().makeTranslation(...(asset.connection.map((v) => -v) as Vec3))
   const scale = new Matrix4().makeScale(n.modelScale, n.modelScale, n.modelScale)
-  root.traverse((object) => {
-    const mesh = object as Mesh
-    if (!mesh.isMesh || !mesh.geometry || !mesh.visible) return
+  const base = scale.multiply(connection).multiply(correction)
+  function addMesh(mesh: Mesh, transform: Matrix4) {
     const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     for (let slot = 0; slot < sources.length; slot++) {
       const source = sources[slot]!,
@@ -221,9 +111,7 @@ function importedParts(n: LightSettings, root: Object3D): Part[] {
         geometry.setIndex(indices)
         geometry.clearGroups()
       }
-      geometry.applyMatrix4(
-        scale.clone().multiply(connection).multiply(correction).multiply(mesh.matrixWorld),
-      )
+      geometry.applyMatrix4(transform)
       const material = new MeshStandardNodeMaterial()
       const standard = source as MeshStandardMaterial
       material.color.copy(standard.color ?? new Color('white'))
@@ -233,6 +121,7 @@ function importedParts(n: LightSettings, root: Object3D): Part[] {
       material.metalness = standard.metalness ?? 0
       material.transparent = source.transparent
       material.opacity = source.opacity
+      material.depthWrite = source.depthWrite && !source.transparent
       material.side = source.side
       material.alphaTest = source.alphaTest
       const emission =
@@ -244,68 +133,112 @@ function importedParts(n: LightSettings, root: Object3D): Part[] {
       }
       result.push({ geometry, material, emission })
     }
+    shells.push({ geometry: mesh.geometry, transform })
+  }
+  root.traverseVisible((object) => {
+    const mesh = object as Mesh
+    if (!mesh.isMesh || !mesh.geometry) return
+    const transform = base.clone().multiply(mesh.matrixWorld)
+    if ((mesh as InstancedMesh).isInstancedMesh) {
+      const instances = mesh as InstancedMesh
+      const matrix = new Matrix4()
+      for (let i = 0; i < instances.count; i++) {
+        instances.getMatrixAt(i, matrix)
+        addMesh(mesh, transform.clone().multiply(matrix))
+      }
+    } else addMesh(mesh, transform)
   })
-  return result
+  const bounds = partsBounds(result)
+  if (!bounds.isEmpty()) {
+    // A hand-calibrated socket inside the body can be intentional. Only
+    // offer a repair for a visible external gap. Reuse the transformed parts
+    // and the viewer's nearest-surface query, not a point on the box.
+    let snap: SocketSnap | undefined
+    const pivot = new Vector3()
+    if (bounds.distanceToPoint(pivot) > 1e-6) {
+      const targets = result.map(({ geometry, material }) => ({
+        id: asset.id,
+        object: new Mesh(geometry, material),
+      }))
+      const hit = createSurfaceProximityQuery()(
+        new Line3(pivot, pivot),
+        bounds.getCenter(new Vector3()).length() + bounds.getSize(new Vector3()).length(),
+        targets,
+      )
+      if (hit)
+        snap = {
+          distance: hit.distance,
+          connection: new Vector3(...asset.connection)
+            .addScaledVector(new Vector3(...hit.point), 1 / n.modelScale)
+            .toArray(),
+        }
+    }
+    rememberModelBounds(appearanceKey(n), bounds, shells, snap)
+  }
+  return { parts: result, bounds }
 }
 
-export function lampMatrix(
+// A typed calibration can commit before its preview reaches a render frame.
+// Measure the mounted source with the same transforms as the GPU instances.
+export function calibratedLampBounds(
   n: LightSettings,
-  lamp: Lamp,
-  time: number,
-  target = new Matrix4(),
-): Matrix4 {
-  const orientation = new Quaternion(),
-    up = new Vector3(0, 1, 0)
-  if (n.orientation === 'down') orientation.setFromUnitVectors(up, new Vector3(0, -1, 0))
-  else if (n.orientation === 'tangent')
-    orientation.setFromUnitVectors(up, new Vector3(...lamp.tangent))
-  else if (n.orientation === 'branch') {
-    const branch = new Vector3(...lamp.branch)
-    if (branch.lengthSq() > 1e-8) orientation.setFromUnitVectors(up, branch)
-  } else if (n.orientation === 'outward') {
-    const direction = new Vector3(lamp.position[0], 0, lamp.position[2])
-    if (direction.lengthSq() > 1e-8) orientation.setFromUnitVectors(up, direction.normalize())
+  mounted: { src: string; root: Object3D } | undefined,
+  rendered?: Object3D,
+) {
+  if (!mounted || mounted.src !== n.asset?.src) return lampCollisionBounds(n, rendered)
+  const key = appearanceKey(n)
+  let box = measuredModelBounds(key)
+  if (!box) {
+    const imported = importedParts(n, mounted.root)
+    box = imported.bounds
+    for (const part of imported.parts) {
+      part.geometry.dispose()
+      part.material.dispose()
+    }
   }
-  const sway = n.sway * lamp.weight * Math.sin(time * n.swaySpeed + lamp.phase)
-  if (n.orientation !== 'branch')
-    orientation.premultiply(
-      new Quaternion().setFromAxisAngle(new Vector3(...lamp.tangent), lamp.wireRotation),
-    )
-  orientation.multiply(new Quaternion().setFromAxisAngle(up, lamp.axialRotation))
-  orientation.multiply(
-    new Quaternion().setFromEuler(
-      new Euler(lamp.tilt[0] + sway, lamp.tilt[1], lamp.tilt[2] + sway * 0.3),
-    ),
-  )
-  return target.compose(
-    new Vector3(...lamp.position),
-    orientation,
-    new Vector3().setScalar(lamp.scale),
-  )
+  if (box.isEmpty()) throw new Error('灯头模型没有可见网格，请选择其他模型。')
+  return box.clone()
 }
 
 // Light output changes do not move bulbs or rebuild meshes.
 // Geometry, model, cable and attachment edits still take the rebuild path.
+// The renderer and command path must agree on which edits can reuse a layout.
+const lightingFields = new Set<string>([
+  'savedPalette',
+  'savedBrightness',
+  'savedColor',
+  'colors',
+  'colorRule',
+  'blockSize',
+  'brightness',
+  'reachScale',
+  'effect',
+  'effectSpeed',
+  'playbackRate',
+  'blinkShare',
+  'followSun',
+] satisfies (keyof LightSettings)[])
+
+export function isLightingOnly(patch: Partial<LightSettings>) {
+  const keys = Object.keys(patch)
+  return keys.length > 0 && keys.every((key) => lightingFields.has(key))
+}
+
 export function geometryKey(n: LightSettings) {
-  const {
-    colors,
-    colorRule,
-    blockSize,
-    smart,
-    brightness,
-    reachScale,
-    effect,
-    effectSpeed,
-    playbackRate,
-    blinkShare,
-    followSun,
-    ...shape
-  } = n
+  const shape: Partial<LightSettings> = { ...n }
+  for (const key of lightingFields) delete shape[key as keyof LightSettings]
   return JSON.stringify(shape)
 }
 
-export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeometry {
-  n = parseLightSettings(n)
+export function buildLightGeometry(
+  n: LightSettings,
+  model?: Object3D,
+  program?: ReturnType<typeof productProgram>,
+  initialDetail: Detail = 2,
+): LightGeometry {
+  const id = 'id' in n ? String(n.id) : String(n.seed)
+  n = { ...n, ...parseLightSettings(n) }
+  const imported = model && n.asset ? importedParts(n, model) : undefined
   const layout = makeLayout(n),
     group = new Group(),
     batches: Batch[] = []
@@ -315,58 +248,96 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
     geometries.add(geometry)
     materials.add(material)
   }
-  if (n.mode !== 'scatter' && n.cableVisible && layout.cable.length > 1) {
-    const g = new TubeGeometry(
-      new SampledCurve(layout.cable),
-      Math.min(4000, layout.cable.length - 1),
-      n.cableRadius,
-      5,
-      false,
-    )
-    const m = new MeshStandardNodeMaterial({ color: n.cableColor, roughness: 0.8 })
+  let level = initialDetail
+  let cable: Mesh | undefined
+  const runs = wireRuns(layout)
+  if (n.mode !== 'scatter' && n.cableVisible && layout.runs.length) {
+    const clear = n.jacket === 'clear'
+    const m = new MeshStandardNodeMaterial({
+      color: n.cableColor,
+      roughness: clear ? 0.18 : 0.4,
+      transparent: clear,
+      opacity: clear ? 0.56 : 1,
+      depthWrite: !clear,
+    })
+    const rim = normalView.dot(positionViewDirection).abs().oneMinus().max(0)
+    m.emissiveNode = vec3(0.028, 0.031, 0.035).mul(rim.pow(3))
+    const g = cableMesh(n, runs, level === 2)
     own(g, m)
-    group.add(new Mesh(g, m))
-    const shortParts = layout.bulbs.filter(
-      (b) => new Vector3(...b.position).distanceTo(new Vector3(...b.mount)) > 0.001,
-    )
-    if (shortParts.length) {
-      const geometry = new CylinderGeometry(n.cableRadius * 0.65, n.cableRadius * 0.65, 1, 5)
-      const mesh = new InstancedMesh(geometry, m, shortParts.length),
-        matrix = new Matrix4()
-      own(geometry, m)
-      shortParts.forEach((bulb, i) => {
-        const a = new Vector3(...bulb.mount),
-          b = new Vector3(...bulb.position),
-          direction = b.clone().sub(a)
-        matrix.compose(
-          a.add(b).multiplyScalar(0.5),
-          new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.clone().normalize()),
-          new Vector3(1, direction.length(), 1),
-        )
-        mesh.setMatrixAt(i, matrix)
-      })
-      mesh.computeBoundingSphere()
+    cable = new Mesh(g, m)
+    cable.name = 'cable'
+    group.add(cable)
+  }
+  if (n.fixture === 'clip' && !n.asset)
+    for (const mesh of clips(layout, n.cableColor)) {
+      own(mesh.geometry, mesh.material)
       group.add(mesh)
     }
+  // An empty path or a curtain below floor clearance has no instance data.
+  // WebGPU cannot bind a zero-byte instance buffer.
+  const parts = imported?.parts ?? (layout.bulbs.length ? builtins(n, level) : [])
+  if (parts.length && (!n.asset || model)) {
+    const key = appearanceKey(n)
+    collisionBounds.set(group, { key, bounds: imported?.bounds ?? builtinBounds(n) })
   }
-  const parts = model && n.asset ? importedParts(n, model) : builtins(n)
-  if (!n.asset || model)
-    collisionBounds.set(group, { key: appearanceKey(n), bounds: partsBounds(parts) })
+  const slots = new InstancedBufferAttribute(
+    Float32Array.from(layout.bulbs, (bulb, i) => lampSlot(id, i, bulb.station)),
+    1,
+  )
+  const swing = lampSweep(n, layout.bulbs, 'independent')
+  const emissionBuffer = new InstancedBufferAttribute(new Float32Array(layout.bulbs.length * 3), 3)
+  let hasEmission = false
   for (const part of parts) {
+    own(part.geometry, part.material)
+    if (!layout.bulbs.length) continue
     const mesh = new InstancedMesh(part.geometry, part.material, layout.bulbs.length)
+    mesh.name = part.geometry.name
+    if (part.emission && !imported) mesh.userData.emitterOffset = heads[n.bulbHead].emitter
     let emission: InstancedBufferAttribute | null = null
     if (part.emission) {
-      emission = new InstancedBufferAttribute(new Float32Array(layout.bulbs.length * 3), 3)
-      part.geometry.setAttribute('lightEmission', emission)
-      ;(part.material as MeshStandardNodeMaterial).emissiveNode = attribute('lightEmission', 'vec3')
+      // All glowing parts of a product share one upload and one physical source.
+      if (!hasEmission) emission = emissionBuffer
+      hasEmission = true
+      part.geometry.setAttribute('lightEmission', emissionBuffer)
+      part.geometry.setAttribute('lampSlot', slots)
+      const emissionNode = attribute<'vec3'>('lightEmission', 'vec3')
+      const radiance = program ? emissionNode.mul(program.multiplier) : emissionNode
+      const material = part.material as MeshStandardNodeMaterial
+      if (!imported && (material.name === 'glass' || material.name === 'filament')) {
+        const rim = normalView.dot(positionViewDirection).abs().oneMinus()
+        if (material.transparent) {
+          const strip = normalView.x
+            .add(0.61)
+            .mul(22)
+            .abs()
+            .pow(2)
+            .negate()
+            .exp()
+            .mul(normalView.y.abs().oneMinus().max(0).pow(3))
+          material.opacityNode = rim
+            .pow(1.7)
+            .mul(0.48)
+            .add(0.1)
+            .add(strip.mul(0.42))
+            .clamp(0.08, 0.94)
+          material.emissiveNode = radiance.mul(rim.pow(5).mul(0.7).add(0.22)).add(strip.mul(0.8))
+        } else material.emissiveNode = radiance.mul(6.2)
+      } else if (imported) material.emissiveNode = radiance
+      else {
+        const rim = normalView.dot(positionViewDirection).abs().oneMinus().max(0)
+        const glint = normalView.x.add(0.42).mul(8).abs().pow(2).negate().exp()
+        const faceted = material.name === 'facet' || material.name === 'prism'
+        material.emissiveNode = faceted
+          ? radiance.mul(rim.pow(2).mul(1.34).add(glint.mul(0.88)).add(0.12)).add(glint.mul(0.19))
+          : radiance.mul(rim.mul(-0.45).add(material.name === 'frost' ? 0.76 : 1.35))
+      }
     }
     layout.bulbs.forEach((bulb, i) => {
       mesh.setMatrixAt(i, lampMatrix(n, bulb, 0))
       if (part.emission) mesh.setColorAt(i, new Color(bulb.color))
     })
-    mesh.computeBoundingSphere()
-    if (mesh.boundingSphere) mesh.boundingSphere.radius += n.bulbSize * 2 + n.sway
-    own(part.geometry, part.material)
+    if (swing) registerInstanceSweep(mesh, swing)
+    else mesh.computeBoundingSphere()
     group.add(mesh)
     batches.push({ mesh, emission })
   }
@@ -390,7 +361,8 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
         color.copy(targets[i]!)
       })
     if (colorStart && !deterministic) {
-      const progress = Math.max(0, Math.min(1, (time - colorStartTime) / colorDuration))
+      const progress =
+        colorDuration === 0 ? 1 : Math.max(0, Math.min(1, (time - colorStartTime) / colorDuration))
       const eased = progress * progress * (3 - 2 * progress)
       currentColors.forEach((c, i) => {
         c.copy(colorStart![i]!).lerp(targets[i]!, eased)
@@ -398,41 +370,90 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
       if (progress >= 1) colorStart = null
     }
     for (const batch of batches) {
-      if (!n.sway && !batch.emission) continue
+      if (!n.sway && !batch.emission && !(changingColor && batch.mesh.instanceColor)) continue
+      let emitted = false
       layout.bulbs.forEach((bulb, i) => {
         if (n.sway) batch.mesh.setMatrixAt(i, lampMatrix(n, bulb, time, matrix))
+        if (changingColor && batch.mesh.instanceColor) batch.mesh.setColorAt(i, currentColors[i]!)
         if (batch.emission) {
-          if (changingColor && batch.mesh.instanceColor) batch.mesh.setColorAt(i, currentColors[i]!)
           color
             .copy(currentColors[i]!)
             .multiplyScalar(
               intensity *
                 effectStrength(
                   effectTime === undefined ? n : timedEffect,
-                  i,
+                  bulb.station,
                   bulb.phase,
                   effectTime ?? time,
                 ),
             )
-          batch.emission.setXYZ(i, color.r, color.g, color.b)
+          const r = Math.fround(color.r),
+            g = Math.fround(color.g),
+            b = Math.fround(color.b)
+          if (
+            batch.emission.getX(i) !== r ||
+            batch.emission.getY(i) !== g ||
+            batch.emission.getZ(i) !== b
+          ) {
+            emitted = true
+            batch.emission.setXYZ(i, r, g, b)
+          }
         }
       })
       if (n.sway) batch.mesh.instanceMatrix.needsUpdate = true
-      if (batch.emission) batch.emission.needsUpdate = true
+      if (batch.emission && emitted) batch.emission.needsUpdate = true
       if (changingColor && batch.mesh.instanceColor) batch.mesh.instanceColor.needsUpdate = true
     }
   }
+  // WebGPU releases every bound attribute when disposing a geometry. All detail
+  // levels share the same live instance buffers, so retire them together.
+  const detailMeshes = new Map<Detail, Map<Mesh, BufferGeometry>>([
+    [level, new Map(batches.map(({ mesh }) => [mesh, mesh.geometry]))],
+  ])
+  const cables = new Map<boolean, BufferGeometry>()
+  if (cable) cables.set(level === 2, cable.geometry)
   animate(0)
   return {
     group,
+    setDetail(tier) {
+      if (tier === level || imported) return
+      if (cable) {
+        const full = tier === 2
+        if (!cables.has(full)) {
+          const g = cableMesh(n, runs, full)
+          geometries.add(g)
+          cables.set(full, g)
+        }
+        cable.geometry = cables.get(full)!
+      }
+      let meshes = detailMeshes.get(tier)
+      if (!meshes) {
+        meshes = new Map()
+        if (batches.length)
+          for (const { geometry, material } of builtins(n, tier)) {
+            const b = batches.find((b) => b.mesh.name === geometry.name)
+            if (b) {
+              if (b.mesh.geometry.hasAttribute('lightEmission')) {
+                geometry.setAttribute('lightEmission', emissionBuffer)
+                geometry.setAttribute('lampSlot', slots)
+              }
+              geometries.add(geometry)
+              meshes.set(b.mesh, geometry)
+            } else geometry.dispose()
+            material.dispose()
+          }
+        detailMeshes.set(tier, meshes)
+      }
+      for (const [mesh, geometry] of meshes) mesh.geometry = geometry
+      level = tier
+    },
     layout,
     animate,
-    updateLighting(settings, time, effectTime) {
+    updateLighting(settings, time, effectTime, instant = false) {
       const {
         colors,
         colorRule,
         blockSize,
-        smart,
         brightness,
         effect,
         effectSpeed,
@@ -440,16 +461,12 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
         blinkShare,
       } = settings
       const paletteChanged =
-        n.colors.join() !== colors.join() ||
-        n.colorRule !== colorRule ||
-        n.blockSize !== blockSize ||
-        n.smart !== smart
+        n.colors.join() !== colors.join() || n.colorRule !== colorRule || n.blockSize !== blockSize
       n = {
         ...n,
         colors,
         colorRule,
         blockSize,
-        smart,
         brightness,
         effect,
         effectSpeed,
@@ -460,10 +477,10 @@ export function buildLightGeometry(n: LightSettings, model?: Object3D): LightGeo
       timedEffect.blinkShare = blinkShare
       if (paletteChanged) {
         colorStart = currentColors.map((c) => c.clone())
-        colorDuration = 0.78
+        colorDuration = instant ? 0 : 0.78
         colorStartTime = time
         layout.bulbs.forEach((bulb, i) => {
-          bulb.color = bulbColor(n, i, layout.requested)
+          bulb.color = bulbColor(n, bulb.station, layout.requested)
           targets[i]!.set(bulb.color)
         })
       }

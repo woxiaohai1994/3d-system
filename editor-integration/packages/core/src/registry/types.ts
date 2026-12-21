@@ -965,14 +965,20 @@ export type InspectorExtension = {
   id: string
   /** The contributing plugin's id — used for the install gate. */
   pluginId: string
-  /** Node kinds whose inspector card grows this section. */
+  /** Node kinds whose inspector card grows this section. '*' includes future kinds. */
   kinds: string[]
+  /** Kinds to omit from both the inspector and the tree, even when '*' matches. */
+  excludeKinds?: string[]
   /** Header-button icon (16px box). */
   icon: IconRef
   /** Section title, e.g. `Engineering`. */
   title: string
   /** Lazy section body; receives `{ node }` (the selected node). */
   component: LazyComponent
+  /** Optional compact action next to the tree label. Receives `{ node }` and can return null. */
+  treeBadge?: LazyComponent
+  /** Optional indexed lookup to skip mounting an empty badge. Must not scan the scene per row. */
+  treeBadgeVisible?: (node: AnyNode, nodes: Readonly<Record<string, AnyNode>>) => boolean
 }
 
 export type Plugin = {
@@ -1059,6 +1065,12 @@ export type NodeDefinition<S extends ZodObject<any>> = {
     surfaceQuery?: boolean
     /** Cancel the in-flight draft before applying an undo or redo history jump. */
     cancelOnHistoryJump?: boolean
+    /** The drafting tool owns scene edits until it exits. Navigation remains available. */
+    exclusive?: boolean
+    /** Replace the editor action bar with commands for this draft. */
+    actions?: LazyComponent
+    /** Return false to keep editing, e.g. while the user confirms an unfinished draft. */
+    beforeLeave?: () => boolean
   }
   /**
    * When `distributionRole` is `'fitting'`, controls whether this fitting
@@ -1653,8 +1665,9 @@ export type Capabilities = {
    * with the editor's selection tint. Defaults to `true`. Set to `false` for
    * hidden interaction nodes whose rendered geometry must retain its authored
    * materials while the node remains selected (for example, paint layers).
+   * Use 'hover' when a persistent tint would obscure the color being edited.
    */
-  selectionHighlight?: boolean
+  selectionHighlight?: boolean | 'hover'
   interactive?: boolean
   floorPlaced?: FloorPlacedConfig
   /**
@@ -2445,6 +2458,13 @@ export type ParametricDescriptor<N> = {
     requestedDeleteIds: ReadonlySet<AnyNodeId>,
   ) => AnyNodeId[]
   customPanel?: () => Promise<{ default: ComponentType<{ node: N }> }>
+  /** Kind-specific controls above the shared fields in a homogeneous selection. */
+  multiSection?: () => Promise<{
+    default: ComponentType<{
+      nodes: N[]
+      onUpdate: (change: (node: N) => Partial<N>) => void
+    }>
+  }>
   /**
    * Extra buttons rendered in the inspector's Actions section
    * (below Move/Delete). Lets a kind declare "do this thing to the

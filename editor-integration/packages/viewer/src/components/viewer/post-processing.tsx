@@ -1,34 +1,33 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Color, Layers, Matrix4, type Object3D, Scene, UnsignedByteType } from 'three'
-import { ssgi } from 'three/addons/tsl/display/SSGINode.js'
-import { denoise } from 'three/examples/jsm/tsl/display/DenoiseNode.js'
+import { Color, Layers, Matrix4, type Object3D, Scene } from 'three'
 import {
   add,
-  diffuseColor,
+  Fn,
+  If,
+  ivec2,
   mix,
-  mrt,
-  normalView,
   normalWorldGeometry,
   oscSine,
-  output,
   pass,
   premultiplyAlpha,
   renderOutput,
-  sample,
-  saturation,
+  screenCoordinate,
+  screenSize,
   screenUV,
-  smoothstep,
+  textureSize,
   time,
   float as tslFloat,
   uniform,
-  vec3,
+  vec2,
   vec4,
 } from 'three/tsl'
 import { RenderPipeline, TimestampQuery, type WebGPURenderer } from 'three/webgpu'
+import { contactShading, createAtmosphereComposite } from '../../lib/atmosphere-composite'
 import { backdropGradient, deepSkyColor, horizonHazeColor } from '../../lib/backdrop'
+import { isNavigating } from '../../lib/camera-activity'
 import { DepthMapRenderer } from '../../lib/depth-map'
-import { edgeColorFor, edgeOpacityScaleFor } from '../../lib/edge-style'
+import { edgeStyleFor } from '../../lib/edge-style'
 import { PERF_OVERLAY_ENABLED } from '../../lib/gpu-perf'
 import { renderWithInFrontLayer } from '../../lib/in-front-layer'
 import { inkedEdges } from '../../lib/ink-edges'
@@ -41,47 +40,24 @@ import {
   SCENE_LAYER,
   ZONE_LAYER,
 } from '../../lib/layers'
+import { useLightingDemand } from '../../lib/lighting-demand'
 import { mergedOutline } from '../../lib/merged-outline-node'
 import { compositePremultiplied } from '../../lib/overlay-composite'
 import { recordPerfSample, timeSpan } from '../../lib/perf-tracks'
 import { PostProcessingResources } from '../../lib/post-processing-resources'
+import { pausedViewports, sameView, sceneOutputs } from '../../lib/scene-output'
 import { getSceneTheme } from '../../lib/scene-themes'
-import { packNormalToRGB, unpackRGBToNormal } from '../../lib/tsl-compat'
+import { hasForegroundFocus, renderWithViewFocus } from '../../lib/view-focus'
 import useViewer from '../../store/use-viewer'
 import { useSceneAtmosphere } from './scene-atmosphere'
 
-// Scene-referred grade applied before the output tone mapping (AgX). AgX rolls
-// highlights off gently but reads flat on its own; a mild mid-gray-pivot
-// contrast + saturation lift restores the punch. Rendered shading only.
-export const GRADE_PARAMS = {
-  contrast: 1.05,
-  saturation: 1.1,
-}
-
-// SSGI Parameters - adjust these to fine-tune global illumination and ambient occlusion
-export const SSGI_PARAMS = {
-  enabled: true,
-  sliceCount: 1,
-  stepCount: 4,
-  radius: 1,
-  expFactor: 1.5,
-  thickness: 0.5,
-  backfaceLighting: 0.5,
-  aoIntensity: 1.5,
-  giIntensity: 0,
-  useLinearThickness: false,
-  useScreenSpaceSampling: true,
-  useTemporalFiltering: false,
-}
-
 // Diagnostic toggles for thermal A/B testing. Add
-// `?disable=ao,denoise,outline,postFx`
+// `?disable=ao,outline,postFx`
 // to the URL (any subset) and reload to skip those passes. Each flag prevents
 // allocation + per-frame work for that stage, so device temperature deltas
 // across combos isolate which pass is the actual culprit. Picked up once at
 // pipeline build; reload after changing the URL.
-//   - ao:      skip SSGI entirely (and denoise, since denoise has nothing to denoise)
-//   - denoise: keep SSGI but feed its raw noisy AO straight to the composite
+//   - ao:      skip depth-based contact shading
 //   - outline: skip the merged-outline node and its 14 internal RTs
 //   - postFx:  bypass the whole RenderPipeline and use renderer.render(scene, camera)
 //              directly — isolates raw scene-render cost from any post-FX overhead
@@ -94,7 +70,6 @@ function readPerfDisableFlags() {
   if (typeof window === 'undefined') {
     return {
       ao: false,
-      denoise: false,
       outline: false,
       postFx: false,
     }
@@ -108,7 +83,6 @@ function readPerfDisableFlags() {
   )
   return {
     ao: set.has('ao'),
-    denoise: set.has('denoise'),
     outline: set.has('outline'),
     postFx: set.has('postFx'),
   }
@@ -204,18 +178,22 @@ function recordFrameGpuTiming(renderer: any, submittedAt: number): void {
 }
 
 const PostProcessingPasses = ({
+  deferDraw,
   hoverStyles = DEFAULT_HOVER_STYLES,
   disablePostFx = false,
 }: {
+  deferDraw: React.RefObject<boolean>
   hoverStyles?: HoverStyles
   /** Host-controlled equivalent of `?disable=postFx` — see the Viewer prop. */
   disablePostFx?: boolean
 }) => {
   const { gl: renderer, invalidate, scene, camera, size } = useThree()
+  const lighting = useMemo(createAtmosphereComposite, [])
   const resourcesRef = useRef<PostProcessingResources | null>(null)
   const depthRenderer = useMemo(() => new DepthMapRenderer(), [])
   useEffect(() => () => depthRenderer.dispose(), [depthRenderer])
   const atmosphere = useSceneAtmosphere()
+  const needsLightingFrame = useLightingDemand(scene, camera, atmosphere)
   const directSkyNode = useMemo(
     () => (atmosphere ? atmosphere.skyRadiance(normalWorldGeometry) : null),
     [atmosphere],
@@ -223,7 +201,8 @@ const PostProcessingPasses = ({
   const hasPipelineErrorRef = useRef(false)
   const retryCountRef = useRef(0)
   const rebuildTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const skippedZeroSizeRef = useRef(false)
+  // Three PassNode follows the drawing buffer each frame. A sidebar resize must not recompile every material.
+  const hasViewport = size.width >= 1 && size.height >= 1
 
   // Background color uniform — updated every frame via lerp, read by the TSL pipeline.
   // Initialised from the current scene theme so there's no flash on first render.
@@ -254,11 +233,9 @@ const PostProcessingPasses = ({
   const camProjInvUniform = useRef(uniform(new Matrix4()))
   const camWorldUniform = useRef(uniform(new Matrix4()))
 
-  // Ink-line colour follows the scene-theme background luminance (dark lines on
-  // light scenes, light on dark), refreshed each frame like the background.
-  // Dark scenes also scale the ink opacity down (see edge-style.ts).
-  const inkColorUniform = useRef(uniform(new Color(edgeColorFor(initBg))))
-  const inkOpacityScaleUniform = useRef(uniform(edgeOpacityScaleFor(initBg)))
+  const initialInk = edgeStyleFor(initBg, atmosphere?.sunDirection.y)
+  const inkColorUniform = useRef(uniform(new Color(initialInk.color)))
+  const inkOpacityScaleUniform = useRef(uniform(initialInk.opacityScale))
 
   const zoneLayers = useMemo(() => {
     const l = new Layers()
@@ -298,7 +275,7 @@ const PostProcessingPasses = ({
 
   // Subscribe to projectId so the pipeline rebuilds on project switch
   const projectId = useViewer((s) => s.projectId)
-  const shading = useViewer((s) => s.shading)
+  const contactAmount = useRef(uniform(0))
   const depthMode = useViewer((s) => s.depthMode && !s.isExporting)
   const edges = useViewer((s) => s.edges)
   const inkOpacityOverride = useViewer((s) => s.inkOpacity)
@@ -318,9 +295,11 @@ const PostProcessingPasses = ({
   }, [])
 
   const disposePipeline = useCallback(() => {
+    sceneOutputs.get(scene)?.dispose()
+    sceneOutputs.delete(scene)
     resourcesRef.current?.dispose()
     resourcesRef.current = null
-  }, [])
+  }, [scene])
 
   // Reset retry state when project changes
   useEffect(() => {
@@ -361,9 +340,6 @@ const PostProcessingPasses = ({
 
   // Build / rebuild the post-processing pipeline
   useEffect(() => {
-    const width = Math.floor(size.width)
-    const height = Math.floor(size.height)
-
     if (!(renderer && scene && camera)) {
       console.warn('[viewer/post-processing] Skipping pipeline build — missing dependency.', {
         hasRenderer: !!renderer,
@@ -373,15 +349,10 @@ const PostProcessingPasses = ({
       return
     }
 
-    if (width < 1 || height < 1) {
-      skippedZeroSizeRef.current = true
+    if (!hasViewport) {
       hasPipelineErrorRef.current = false
       disposePipeline()
       return
-    }
-
-    if (skippedZeroSizeRef.current) {
-      skippedZeroSizeRef.current = false
     }
 
     const perfDisable = readPerfDisableFlags()
@@ -390,40 +361,26 @@ const PostProcessingPasses = ({
     // useFrame's null-pipeline branch direct-renders. Before this check the
     // URL flag only skipped the pipeline at render time; the build still
     // allocated every pass.
-    if (depthMode || disablePostFx || perfDisable.postFx) {
+    if (disablePostFx || perfDisable.postFx) {
       hasPipelineErrorRef.current = false
       disposePipeline()
       return
     }
-    const ssgiEnabled = shading === 'rendered' && SSGI_PARAMS.enabled && !perfDisable.ao
-    const denoiseEnabled = ssgiEnabled && !perfDisable.denoise
     const outlineEnabled = !perfDisable.outline
-    const inkEnabled = edges !== 'off'
-    const needsNormalMRT = ssgiEnabled || inkEnabled
-    // Soft = thin (1px sample radius) + faint (50% opacity); strong = thick
-    // (2px, ~2× wider detected band) + solid (100%). The edge masks saturate,
-    // so radius+opacity are what actually separate the two modes.
-    const inkRadius = 1
-    const inkOpacity = inkOpacityOverride ?? (edges === 'strong' ? 1 : 0.5)
-
     console.log('[viewer/post-processing] Building pipeline', {
       version: pipelineVersion,
-      ssgi: ssgiEnabled,
-      denoise: denoiseEnabled,
       outline: outlineEnabled,
       perfDisable,
       projectId,
-      shading,
       transparentBackground,
       rendererCtor: (renderer as any).constructor?.name,
-      width,
-      height,
+      width: renderer.domElement.width,
+      height: renderer.domElement.height,
     })
 
     hasPipelineErrorRef.current = false
 
-    // WebGPU availability check: SSGI, denoise, and RenderPipeline are all
-    // WebGPU-only APIs. When the browser falls back to WebGL2 (no
+    // When the browser falls back to WebGL2 (no
     // `navigator.gpu`, or the device couldn't be created), building the
     // pipeline either throws silently or produces a broken output where
     // the scene renders for a few frames and then goes black as the retry
@@ -448,7 +405,12 @@ const PostProcessingPasses = ({
     const resources = new PostProcessingResources()
     resourcesRef.current = resources
     try {
-      const layerIndex = new LayerPassIndex(scene, [ZONE_LAYER, OVERLAY_LAYER, IN_FRONT_LAYER])
+      const layerIndex = new LayerPassIndex(scene, [
+        ZONE_LAYER,
+        OVERLAY_LAYER,
+        IN_FRONT_LAYER,
+        GRID_LAYER,
+      ])
       resources.layerIndex = layerIndex
       const scenePass = pass(scene, camera)
       resources.passes.push(scenePass)
@@ -457,7 +419,7 @@ const PostProcessingPasses = ({
       resources.passes.push(zonePass)
       zonePass.setLayers(zoneLayers)
       // Editor overlays (gizmos, move handles, tool previews, grid) on their own
-      // layer, kept out of the depth/normal MRT above so the ink + SSGI ignore
+      // layer, kept out of the depth/normal MRT above so the ink + contact shading ignore
       // them, then composited on top of the final image below.
       const overlayPass = new LayerPassNode(layerIndex, camera, OVERLAY_LAYER, scenePass)
       resources.passes.push(overlayPass)
@@ -468,222 +430,209 @@ const PostProcessingPasses = ({
       inFrontPass.setLayers(inFrontLayers)
       const overlays = compositePremultiplied(inFrontPass.getTextureNode('output'), overlayColor)
 
-      const scenePassColor = scenePass.getTextureNode('output')
-
-      // Background detection via alpha: renderer clears with alpha=0 (setClearAlpha(0) in useFrame),
-      // so background pixels have scenePassColor.a=0 while geometry pixels have output.a=1.
-      // WebGPU only applies clearColorValue to MRT attachment 0 (output), so scenePassColor.a
-      // is the reliable geometry mask — no normals, no flicker.
-      const hasGeometry = scenePassColor.a
-      const contentAlpha = hasGeometry.max(zonePass.a)
-
-      // Composite the zone-pass tint into the base scene so rooms show whether or
-      // not SSGI is enabled. When SSGI is on, the branch below overwrites this
-      // with its own zone-inclusive composite (no double-add).
-      let sceneColor = vec4(
-        add(scenePassColor.rgb, zonePass.rgb),
-        contentAlpha,
-      ) as unknown as ReturnType<typeof vec4>
-
-      // Scene depth is shared by SSGI, ink, and outlines.
-      // The normal MRT is only built when SSGI or ink needs it.
-      const scenePassDepth = scenePass.getTextureNode('depth')
-      let scenePassNormal: any = null
-      if (needsNormalMRT) {
-        scenePass.setMRT(
-          mrt({
-            output,
-            diffuseColor,
-            normal: packNormalToRGB(normalView),
-          }),
-        )
-        scenePassNormal = scenePass.getTextureNode('normal')
-      }
-      if (scenePassNormal) {
-        const normalTexture = scenePass.getTexture('normal')
-        normalTexture.type = UnsignedByteType
-      }
-      // Extract normal from color-encoded texture (SSGI consumes the node form).
-      const normalNode = scenePassNormal
-      const sceneNormal = normalNode
-        ? sample((uv) => unpackRGBToNormal(normalNode.sample(uv).rgb))
+      // Edited and clean views use one scene transform. Only the edited view
+      // includes zone fills, selection outlines and interaction layers.
+      const attachments = lighting.attach(scenePass)
+      resources.glow = attachments.glow
+      const outlineNode = outlineEnabled
+        ? mergedOutline(scene, camera, {
+            sceneDepthNode: scenePass.getTextureNode('depth'),
+            primaryObjects: outliner.selectedObjects,
+            secondaryObjects: outliner.hoveredObjects,
+            primaryEdgeThickness: uniform(1),
+            secondaryEdgeThickness: uniform(1.5),
+          })
         : null
+      resources.outline = outlineNode
+      const buildComposite = (
+        source: typeof scenePass,
+        { glow, normal: scenePassNormal }: typeof attachments,
+        projection: typeof camProjInvUniform.current,
+        world: typeof camWorldUniform.current,
+        interactive: boolean,
+        color = source,
+      ) => {
+        const scenePassColor = color.getTextureNode('output')
+        const scenePassDepth = source.getTextureNode('depth')
+        // Background detection via alpha: renderer clears with alpha=0 (setClearAlpha(0) in useFrame),
+        // so background pixels have scenePassColor.a=0 while geometry pixels have output.a=1.
+        // WebGPU only applies clearColorValue to MRT attachment 0 (output), so scenePassColor.a
+        // is the reliable geometry mask — no normals, no flicker.
+        const hasGeometry = scenePassColor.a
+        const contentAlpha = interactive ? hasGeometry.max(zonePass.a) : hasGeometry
 
-      if (ssgiEnabled && scenePassDepth && sceneNormal) {
-        const scenePassDiffuse = scenePass.getTextureNode('diffuseColor')
-        const diffuseTexture = scenePass.getTexture('diffuseColor')
-        diffuseTexture.type = UnsignedByteType
-
-        const giPass = ssgi(scenePassColor, scenePassDepth, sceneNormal, camera as any)
-        giPass.sliceCount.value = SSGI_PARAMS.sliceCount
-        giPass.stepCount.value = SSGI_PARAMS.stepCount
-        giPass.radius.value = SSGI_PARAMS.radius
-        giPass.expFactor.value = SSGI_PARAMS.expFactor
-        giPass.thickness.value = SSGI_PARAMS.thickness
-        giPass.backfaceLighting.value = SSGI_PARAMS.backfaceLighting
-        giPass.aoIntensity.value = SSGI_PARAMS.aoIntensity
-        giPass.giIntensity.value = SSGI_PARAMS.giIntensity
-        giPass.useLinearThickness.value = SSGI_PARAMS.useLinearThickness
-        giPass.useScreenSpaceSampling.value = SSGI_PARAMS.useScreenSpaceSampling
-        giPass.useTemporalFiltering = SSGI_PARAMS.useTemporalFiltering
-
-        // r185: SSGI renders AO and GI into two separate textures (R8 + RG11B10)
-        // exposed via getAONode()/getGINode() instead of one rgba texture.
-        const aoTexture = (giPass as any).getAONode()
-
-        const gi = (giPass as any).getGINode().rgb
-        let ao: any
-        if (denoiseEnabled) {
-          // DenoiseNode only denoises RGB — alpha is passed through unchanged.
-          // SSGI's AO is a single red channel, so we remap it into RGB before denoising.
-          const aoAsRgb = vec4(aoTexture.r, aoTexture.r, aoTexture.r, tslFloat(1))
-          const denoisePass = denoise(aoAsRgb, scenePassDepth, sceneNormal, camera)
-          denoisePass.index.value = 0
-          denoisePass.radius.value = 4
-          ao = (denoisePass as any).r
-        } else {
-          // Diagnostic path: feed raw noisy SSGI AO straight through. Will
-          // look grainy — that's the point, it isolates denoise cost.
-          ao = aoTexture.r
-        }
-
-        // AO is a near/mid-field cue like the ink: fade it out with raw depth
-        // (same ≈150→350 m window as ink-edges' distanceFade) so the horizon
-        // disc and the geometry↔sky depth cliff never grow an AO band — that
-        // band read as a visible line along the horizon.
-        const aoFarFade = smoothstep(
-          tslFloat(0.9994),
-          tslFloat(0.9998),
-          scenePassDepth.sample(screenUV).r,
-        )
-        ao = mix(ao, tslFloat(1), aoFarFade)
-
-        // Composite: scene * AO + diffuse * GI
-        sceneColor = vec4(
-          add(scenePassColor.rgb.mul(ao), add(zonePass.rgb, scenePassDiffuse.rgb.mul(gi))),
+        const surface = perfDisable.ao
+          ? scenePassColor.rgb
+          : mix(
+              scenePassColor.rgb,
+              contactShading(scenePassDepth, scenePassColor.rgb),
+              contactAmount.current,
+            )
+        let sceneColor = vec4(
+          interactive ? add(surface, zonePass.rgb) : surface,
           contentAlpha,
-        )
-      }
+        ) as unknown as ReturnType<typeof vec4>
 
-      // Screen-space ink outline (SketchUp look) — depth/normal edge detection
-      // over the composited scene. Topology-agnostic, so it handles CSG-cut
-      // walls cleanly. Applied before the selection outline + background mix.
-      if (inkEnabled && scenePassDepth && scenePassNormal) {
+        // Screen-space ink outline (SketchUp look) — depth/normal edge detection
+        // over the composited scene. Topology-agnostic, so it handles CSG-cut
+        // walls cleanly. Applied before the selection outline + background mix.
+
         sceneColor = vec4(
           inkedEdges({
             sceneRgb: sceneColor.rgb,
             depthTex: scenePassDepth,
             normalTex: scenePassNormal,
             inkColor: inkColorUniform.current,
-            radius: inkRadius,
-            opacity: tslFloat(inkOpacity).mul(inkOpacityScaleUniform.current),
+            radius: 1,
+            opacity: inkOpacityScaleUniform.current,
           }),
           sceneColor.a,
         )
-      }
 
-      // Scene-referred grade (contrast around mid-gray + saturation) before the
-      // pipeline's output tone mapping. Kept out of solid/schematic shading so
-      // the flat presets stay exact. The same transform is applied to the
-      // backdrop below so geometry that fades to the background colour (the
-      // horizon disc) matches it exactly.
-      const gradeRgb = (rgb: any) =>
-        saturation(
-          rgb.max(0).div(0.18).pow(vec3(GRADE_PARAMS.contrast)).mul(0.18),
-          GRADE_PARAMS.saturation,
+        sceneColor = vec4(lighting.surface(sceneColor.rgb), sceneColor.a)
+
+        let compositeWithOutlines = sceneColor
+        let visualAlpha = contentAlpha
+        if (interactive && outlineNode) {
+          // Selected: white visible, yellow hidden
+          const selectedVisibleColor = uniform(new Color(0xff_ff_ff))
+          const selectedHiddenColor = uniform(new Color(0xf3_ff_47))
+          const selectedStrength = uniform(3)
+          const selectedOutline = outlineNode.primaryVisibleEdge
+            .mul(selectedVisibleColor)
+            .add(outlineNode.primaryHiddenEdge.mul(selectedHiddenColor))
+            .mul(selectedStrength)
+
+          // Hovered: blue visible, yellow hidden, pulsing
+          const pulsePeriod = uniform(3)
+          const oscillating = oscSine(time.div(pulsePeriod).mul(2)).mul(0.5).add(0.5)
+          const osc = mix(oscillating, tslFloat(1), hoverPulseMix)
+          const hoverOutline = outlineNode.secondaryVisibleEdge
+            .mul(hoverVisibleColor)
+            .add(outlineNode.secondaryHiddenEdge.mul(hoverHiddenColor))
+            .mul(hoverStrength)
+            .mul(osc)
+
+          const outlineAlpha = outlineNode.primaryVisibleEdge
+            .max(outlineNode.primaryHiddenEdge)
+            .max(outlineNode.secondaryVisibleEdge)
+            .max(outlineNode.secondaryHiddenEdge)
+          visualAlpha = visualAlpha.max(outlineAlpha)
+          compositeWithOutlines = vec4(
+            add(sceneColor.rgb, selectedOutline.add(hoverOutline)),
+            sceneColor.a,
+          )
+        }
+
+        // Backdrop: world-space view ray per pixel → background / horizon haze /
+        // sky gradient (shared formula in lib/backdrop.ts). The horizon disc
+        // dissolves into the same formula, so backdrop and ground meet
+        // seamlessly exactly where the disc vanishes.
+        const ndc = vec4(
+          screenUV.x.mul(2).sub(1),
+          tslFloat(1).sub(screenUV.y).mul(2).sub(1),
+          1,
+          1,
+        ) as any
+        const viewRay = (projection as any).mul(ndc)
+        const worldDir = (world as any).mul(vec4(viewRay.xyz, 0)).xyz.normalize()
+        let bgGradient = atmosphere
+          ? atmosphere.skyRadiance(worldDir)
+          : backdropGradient({
+              dirY: worldDir.y,
+              background: bgUniform.current,
+              haze: bgHazeUniform.current,
+              sky: bgSkyUniform.current,
+              skyDeep: bgSkyDeepUniform.current,
+            })
+        bgGradient = lighting.sky(bgGradient, worldDir)
+        const foreground = compositeWithOutlines.rgb
+        const background = bgGradient
+        const gpu = (renderer as unknown as WebGPURenderer).backend as { isWebGPUBackend?: boolean }
+        const composite = () => mix(background, foreground, contentAlpha)
+        // Sky noise and the solar disc use implicit derivatives. All lanes of a
+        // 2x2 derivative quad must evaluate them together, including at edges.
+        let composited =
+          !interactive && color === source && gpu.isWebGPUBackend && atmosphere
+            ? Fn(() => {
+                const result = foreground.toVar()
+                const base = ivec2(screenCoordinate.div(2).floor().mul(2))
+                const size = vec2(textureSize(scenePassColor) as unknown as typeof screenSize)
+                const sky = (x: number, y: number) =>
+                  scenePassColor.load(base.add(ivec2(x, y))).a.notEqual(1)
+                const needsSky = size.x
+                  .notEqual(screenSize.x)
+                  .or(size.y.notEqual(screenSize.y))
+                  .or(sky(0, 0))
+                  .or(sky(0, 1))
+                  .or(sky(1, 0))
+                  .or(sky(1, 1))
+                If(needsSky, () => {
+                  result.assign(composite())
+                })
+                return result
+              })()
+            : composite()
+        const halo = lighting.halo(glow)
+        composited = composited.add(halo)
+        compositeWithOutlines = vec4(compositeWithOutlines.rgb.add(halo), sceneColor.a)
+        const image = transparentBackground
+          ? vec4(compositeWithOutlines.rgb.mul(visualAlpha), visualAlpha)
+          : vec4(composited, tslFloat(1))
+        const composed = interactive ? compositePremultiplied(overlays, image) : image
+        const pipeline = new RenderPipeline(renderer as unknown as WebGPURenderer)
+        pipeline.outputColorTransform = !transparentBackground
+        pipeline.outputNode = transparentBackground
+          ? premultiplyAlpha(
+              renderOutput(vec4(composed.rgb.div(composed.a.max(0.00001)), composed.a)),
+            )
+          : composed
+        return pipeline
+      }
+      const viewportComposite = (interactive: boolean) =>
+        buildComposite(
+          scenePass,
+          attachments,
+          camProjInvUniform.current,
+          camWorldUniform.current,
+          interactive,
         )
-      if (shading === 'rendered') {
-        sceneColor = vec4(gradeRgb(sceneColor.rgb), sceneColor.a)
-      }
-
-      // Reused scene depth lets outlined groups occlude each other; materials
-      // with depthWrite=false (including glazing) no longer occlude outlines.
-      const outliner = useViewer.getState().outliner
-      let compositeWithOutlines = sceneColor
-      let visualAlpha = contentAlpha
-      if (outlineEnabled) {
-        const outlineNode = mergedOutline(scene, camera, {
-          sceneDepthNode: scenePassDepth,
-          primaryObjects: outliner.selectedObjects,
-          secondaryObjects: outliner.hoveredObjects,
-          primaryEdgeThickness: uniform(1),
-          secondaryEdgeThickness: uniform(1.5),
-        })
-
-        resources.outline = outlineNode
-
-        // Selected: white visible, yellow hidden
-        const selectedVisibleColor = uniform(new Color(0xff_ff_ff))
-        const selectedHiddenColor = uniform(new Color(0xf3_ff_47))
-        const selectedStrength = uniform(3)
-        const selectedOutline = outlineNode.primaryVisibleEdge
-          .mul(selectedVisibleColor)
-          .add(outlineNode.primaryHiddenEdge.mul(selectedHiddenColor))
-          .mul(selectedStrength)
-
-        // Hovered: blue visible, yellow hidden, pulsing
-        const pulsePeriod = uniform(3)
-        const oscillating = oscSine(time.div(pulsePeriod).mul(2)).mul(0.5).add(0.5)
-        const osc = mix(oscillating, tslFloat(1), hoverPulseMix)
-        const hoverOutline = outlineNode.secondaryVisibleEdge
-          .mul(hoverVisibleColor)
-          .add(outlineNode.secondaryHiddenEdge.mul(hoverHiddenColor))
-          .mul(hoverStrength)
-          .mul(osc)
-
-        const outlineAlpha = outlineNode.primaryVisibleEdge
-          .max(outlineNode.primaryHiddenEdge)
-          .max(outlineNode.secondaryVisibleEdge)
-          .max(outlineNode.secondaryHiddenEdge)
-        visualAlpha = visualAlpha.max(outlineAlpha)
-        compositeWithOutlines = vec4(
-          add(sceneColor.rgb, selectedOutline.add(hoverOutline)),
-          sceneColor.a,
-        )
-      }
-
-      // Backdrop: world-space view ray per pixel → background / horizon haze /
-      // sky gradient (shared formula in lib/backdrop.ts). The horizon disc
-      // dissolves into the same formula, so backdrop and ground meet
-      // seamlessly exactly where the disc vanishes.
-      const ndc = vec4(
-        screenUV.x.mul(2).sub(1),
-        tslFloat(1).sub(screenUV.y).mul(2).sub(1),
-        1,
-        1,
-      ) as any
-      const viewRay = (camProjInvUniform.current as any).mul(ndc)
-      const worldDir = (camWorldUniform.current as any).mul(vec4(viewRay.xyz, 0)).xyz.normalize()
-      let bgGradient = atmosphere
-        ? atmosphere.skyRadiance(worldDir)
-        : backdropGradient({
-            dirY: worldDir.y,
-            background: bgUniform.current,
-            haze: bgHazeUniform.current,
-            sky: bgSkyUniform.current,
-            skyDeep: bgSkyDeepUniform.current,
-          })
-      if (shading === 'rendered') {
-        bgGradient = gradeRgb(bgGradient)
-      }
-      const composited = mix(bgGradient, compositeWithOutlines.rgb, contentAlpha)
-      // Transparent-black overlay targets already contain premultiplied RGB.
-      let finalOutput: ReturnType<typeof premultiplyAlpha> | ReturnType<typeof vec4> =
-        compositePremultiplied(overlays, vec4(composited, tslFloat(1)))
-      if (transparentBackground) {
-        const composed = compositePremultiplied(
-          overlays,
-          vec4(compositeWithOutlines.rgb.mul(visualAlpha), visualAlpha),
-        )
-        const alpha = composed.a
-        const straightRgb = composed.rgb.div(alpha.max(tslFloat(0.00001)))
-        finalOutput = premultiplyAlpha(renderOutput(vec4(straightRgb, alpha)))
-      }
-
-      const renderPipeline = new RenderPipeline(renderer as unknown as WebGPURenderer)
-      resources.pipeline = renderPipeline
-      renderPipeline.outputColorTransform = !transparentBackground
-      renderPipeline.outputNode = finalOutput
+      resources.pipeline = viewportComposite(true)
+      let clean: RenderPipeline | undefined
+      const grid: Object3D[] = []
+      sceneOutputs.set(scene, {
+        frame: -1,
+        shared(other) {
+          if (
+            !sameView(camera, other) ||
+            hasForegroundFocus(scene, camera) ||
+            layerIndex.prepare(GRID_LAYER, grid).drawable
+          )
+            return null
+          // PassNode and both glow nodes update once per Three frame. Reading them
+          // again here only draws the clean composite, without editor layers.
+          clean ??= viewportComposite(false)
+          return clean
+        },
+        create(source, aperture) {
+          const inputs = lighting.attach(source)
+          const projection = uniform(new Matrix4())
+          const world = uniform(new Matrix4())
+          const pipeline = buildComposite(source, inputs, projection, world, false, aperture)
+          return {
+            render() {
+              projection.value.copy(source.camera.projectionMatrixInverse)
+              world.value.copy(source.camera.matrixWorld)
+              pipeline.render()
+            },
+            dispose() {
+              pipeline.dispose()
+              inputs.glow.dispose()
+            },
+          }
+        },
+        dispose: () => clean?.dispose(),
+      })
       retryCountRef.current = 0
     } catch (error) {
       hasPipelineErrorRef.current = true
@@ -691,7 +640,6 @@ const PostProcessingPasses = ({
         '[viewer/post-processing] Failed to set up post-processing pipeline. Rendering without post FX.',
         {
           version: pipelineVersion,
-          ssgi: SSGI_PARAMS.enabled,
           rendererCtor: (renderer as any).constructor?.name,
         },
         error,
@@ -707,23 +655,19 @@ const PostProcessingPasses = ({
     // never trigger a rebuild either.
     atmosphere,
     camera,
-    depthMode,
     disablePostFx,
     disposePipeline,
+    lighting,
     hoverHiddenColor,
     hoverPulseMix,
     hoverStrength,
     hoverVisibleColor,
-    edges,
-    inkOpacityOverride,
     pipelineVersion,
     projectId,
     renderer,
     scene,
-    shading,
     transparentBackground,
-    size.height,
-    size.width,
+    hasViewport,
     zoneLayers,
     sceneOnlyLayers,
     overlayLayers,
@@ -732,7 +676,7 @@ const PostProcessingPasses = ({
 
   // Draw after scene systems (2–6) and injected camera/presentation updates (7–10),
   // otherwise animated objects are rendered against the previous camera pose.
-  useFrame((_, delta) => {
+  useFrame(({ controls }, delta) => {
     if (size.width < 1 || size.height < 1) {
       return
     }
@@ -754,6 +698,7 @@ const PostProcessingPasses = ({
       return
     }
 
+    if (deferDraw.current) return
     if (depthMode) {
       const restoreIsolation = refreshIsolation(scene)
       try {
@@ -768,6 +713,8 @@ const PostProcessingPasses = ({
       }
       return
     }
+
+    if (!needsLightingFrame()) return
 
     // Animate background colour toward the current scene theme target (same lerp as AnimatedBackground)
     const bgTheme = getSceneTheme(
@@ -795,22 +742,25 @@ const PostProcessingPasses = ({
     camera.updateMatrixWorld()
     camProjInvUniform.current.value.copy(camera.projectionMatrixInverse)
     camWorldUniform.current.value.copy(camera.matrixWorld)
-    // Ink colour follows the (lerping) background luminance — snaps dark↔light.
-    const bgHex = `#${bgCurrent.current.getHexString()}`
-    inkColorUniform.current.value.set(edgeColorFor(bgHex))
-    inkOpacityScaleUniform.current.value = edgeOpacityScaleFor(bgHex)
+    const ink = edgeStyleFor(`#${bgCurrent.current.getHexString()}`, atmosphere?.sunDirection.y)
+    inkColorUniform.current.value.set(ink.color)
+    const opacity = edges === 'off' ? 0 : (inkOpacityOverride ?? (edges === 'strong' ? 1 : 0.5))
+    inkOpacityScaleUniform.current.value = ink.opacityScale * opacity
 
     const outliner = useViewer.getState().outliner
     const restoreAtmosphere = refreshIsolation(scene)
     sanitizeOutlineObjects(outliner.selectedObjects)
     sanitizeOutlineObjects(outliner.hoveredObjects)
 
-    if (
-      disablePostFx ||
-      PERF_POST_FX_DISABLED ||
-      hasPipelineErrorRef.current ||
-      !resourcesRef.current?.pipeline
-    ) {
+    const resources = resourcesRef.current
+    lighting.update(atmosphere, useViewer.getState().sceneTheme)
+    contactAmount.current.value = useViewer.getState().shading === 'rendered' ? 1 : 0
+    if (pausedViewports.has(scene)) {
+      restoreAtmosphere()
+      return
+    }
+    const pipeline = resources?.pipeline
+    if (disablePostFx || PERF_POST_FX_DISABLED || hasPipelineErrorRef.current || !pipeline) {
       const previousBackgroundNode = scene.backgroundNode
       if (directSkyNode && !transparentBackground) scene.backgroundNode = directSkyNode
       try {
@@ -822,7 +772,12 @@ const PostProcessingPasses = ({
         }
         const submittedAt = PERF_OVERLAY_ENABLED ? performance.now() : 0
         timeSpan('render-encode', () => {
-          renderWithInFrontLayer(renderer as unknown as WebGPURenderer, scene, camera)
+          renderWithViewFocus(
+            scene,
+            camera,
+            () => renderWithInFrontLayer(renderer as unknown as WebGPURenderer, scene, camera),
+            invalidate,
+          )
         })
         if (PERF_OVERLAY_ENABLED) recordFrameGpuTiming(renderer, submittedAt)
       } catch (fallbackError) {
@@ -834,14 +789,32 @@ const PostProcessingPasses = ({
       return
     }
 
-    const pipeline = resourcesRef.current.pipeline
     try {
-      // Clear alpha=0 so background pixels in the output MRT attachment (index 0) get a=0,
-      // making scenePassColor.a a reliable geometry mask (geometry pixels write a=1 via output node).
+      // Only lower the internal scene passes while orbiting. Leave the canvas,
+      // UI and export resolution intact and restore detail as soon as input ends.
+      const viewer = useViewer.getState()
+      const orbit =
+        !viewer.isExporting &&
+        viewer.renderContext === 'editor' &&
+        isNavigating(viewer.cameraDragging, controls) &&
+        hasForegroundFocus(scene, camera)
+      const scale = orbit
+        ? Math.min(
+            1,
+            Math.max(0.8, Math.sqrt(1_000_000 / (size.width * size.height))) /
+              renderer.getPixelRatio(),
+          )
+        : 1
+      for (const layer of resources.passes)
+        layer.setResolutionScale(scale)
+        // Clear alpha=0 so background pixels in the output MRT attachment (index 0) get a=0,
+        // making scenePassColor.a a reliable geometry mask (geometry pixels write a=1 via output node).
       ;(renderer as any).setClearAlpha(0)
       const submittedAt = PERF_OVERLAY_ENABLED ? performance.now() : 0
       timeSpan('render-encode', () => {
-        pipeline.render()
+        renderWithViewFocus(scene, camera, () => pipeline.render(), invalidate)
+        const output = sceneOutputs.get(scene)
+        if (output) output.frame = (renderer as unknown as WebGPURenderer).info.frame
       })
       if (PERF_OVERLAY_ENABLED) recordFrameGpuTiming(renderer, submittedAt)
     } catch (error) {

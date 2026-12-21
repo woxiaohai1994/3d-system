@@ -7,7 +7,7 @@ import {
   useRegistry,
   useScene,
 } from '@pascal-app/core'
-import { getStraightStairSegmentBodyMaterials, useNodeEvents, useViewer } from '@pascal-app/viewer'
+import { getStraightStairSegmentBodyMaterials, useNodeEvents, SCENE_MATERIAL_SHADING as shading, useViewer } from '@pascal-app/viewer'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type * as THREE from 'three'
 import { createPlaceholderGeometry } from '../shared/placeholder-geometry'
@@ -23,7 +23,6 @@ export const StairSegmentRenderer = ({ node }: { node: StairSegmentNode }) => {
   }, [node.id])
 
   const handlers = useNodeEvents(node, 'stair-segment')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset)
   const parentNode = node.parentId
@@ -33,7 +32,6 @@ export const StairSegmentRenderer = ({ node }: { node: StairSegmentNode }) => {
   const material = useMemo(() => {
     return getStraightStairSegmentBodyMaterials(node, parentNode, shading, textures, colorPreset)
   }, [
-    shading,
     textures,
     colorPreset,
     node.materialPreset,

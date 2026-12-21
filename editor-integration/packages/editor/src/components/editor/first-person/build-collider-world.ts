@@ -4,16 +4,19 @@ import {
   type DoorNode,
   getGarageVisibleOpeningRatio,
   getLevelElevations,
+  getScaledDimensions,
   isOperationDoorType,
   nodeRegistry,
   sceneRegistry,
+  subscribeSceneCommits,
   terrainFieldOf,
   useInteractive,
   useScene,
 } from '@pascal-app/core'
+import { computeGeometryBoundsTree } from '@pascal-app/viewer'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
+import { acceleratedRaycast } from 'three-mesh-bvh'
 import { computeSceneBoundsXZ } from '../../../lib/scene-bounds'
 import { createTerrainColliderGeometry } from './terrain-collider'
 
@@ -23,8 +26,6 @@ const DEDICATED_COLLIDER_NODE_TYPES = new Set<AnyNode['type']>(['elevator'])
 const COLLIDER_MATERIAL = new THREE.MeshBasicMaterial()
 const DOWN = new THREE.Vector3(0, -1, 0)
 const UP = new THREE.Vector3(0, 1, 0)
-const SPAWN_EYE_HEIGHT = 1.65
-const RAYCAST_CLEARANCE = 25
 const DOOR_LEAF_COLLIDER_DEPTH = 0.06
 const OPERATION_DOOR_COLLIDER_OPEN_THRESHOLD = 0.85
 const LEVEL_FALLBACK_FLOOR_THICKNESS = 0.08
@@ -32,17 +33,10 @@ const LEVEL_FALLBACK_FLOOR_PADDING = 2
 const LEVEL_FALLBACK_FLOOR_MIN_SIZE = 30
 const SITE_GROUND_COLLIDER_MIN_SIZE = 2000
 
-export const FIRST_PERSON_SPAWN_EYE_HEIGHT = SPAWN_EYE_HEIGHT
-
 export type FirstPersonColliderWorld = {
-  mesh: THREE.Mesh
+  meshes: THREE.Mesh[]
   bounds: THREE.Box3 | null
   dispose: () => void
-}
-
-export type FirstPersonSpawn = {
-  position: [number, number, number]
-  yaw: number
 }
 
 type LevelNode = Extract<AnyNode, { type: 'level' }>
@@ -85,12 +79,7 @@ function isGenericColliderNode(node: AnyNode) {
 }
 
 function createBoxColliderGeometry(width: number, height: number, depth: number) {
-  const sourceGeometry = new THREE.BoxGeometry(width, height, depth).toNonIndexed()
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', sourceGeometry.getAttribute('position').clone())
-  geometry.setAttribute('normal', sourceGeometry.getAttribute('normal').clone())
-  sourceGeometry.dispose()
-  return geometry
+  return new THREE.BoxGeometry(width, height, depth)
 }
 
 function getVisibleLevelChildren(level: LevelNode, nodes: SceneNodes) {
@@ -128,22 +117,6 @@ function createLevelFallbackFloorGeometry(level: LevelNode, nodes: SceneNodes) {
   )
   geometry.applyMatrix4(levelObject.matrixWorld)
   return geometry
-}
-
-function collectLevelFallbackFloorGeometries(nodes: SceneNodes) {
-  const geometries: THREE.BufferGeometry[] = []
-  const levelElevations = getLevelElevations(nodes)
-
-  for (const levelId of sceneRegistry.byType.level!) {
-    const node = nodes[levelId as AnyNodeId]
-    if (node?.type !== 'level') continue
-    if (levelElevations.get(node.id)?.baseY !== 0) continue
-
-    const geometry = createLevelFallbackFloorGeometry(node, nodes)
-    if (geometry) geometries.push(geometry)
-  }
-
-  return geometries
 }
 
 // The visible ground is the site node's ground mesh, but `site` is a `site`
@@ -198,69 +171,20 @@ function createSiteGroundColliderGeometry(site: SiteNode, nodes: SceneNodes) {
   return geometry
 }
 
-function collectSiteGroundColliderGeometries(nodes: SceneNodes) {
-  const geometries: THREE.BufferGeometry[] = []
-
-  for (const siteId of sceneRegistry.byType.site ?? []) {
-    const node = nodes[siteId as AnyNodeId]
-    if (node?.type !== 'site') continue
-
-    const geometry = createSiteGroundColliderGeometry(node, nodes)
-    if (geometry) geometries.push(geometry)
-  }
-
-  return geometries
-}
-
-// Decode any attribute (interleaved, quantized/normalized integer, Float64…) into a
-// plain, non-normalized Float32Array BufferAttribute. mergeGeometries() requires every
-// merged geometry to share the same typed-array constructor for matching attributes, so
-// imported item GLBs using KHR_mesh_quantization or interleaved buffers must be coerced
-// to Float32 to match wall/slab geometry.
-function toFloat32Attribute(source: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) {
-  const itemSize = source.itemSize
-  const array = new Float32Array(source.count * itemSize)
-  for (let i = 0; i < source.count; i++) {
-    const offset = i * itemSize
-    array[offset] = source.getX(i)
-    if (itemSize > 1) array[offset + 1] = source.getY(i)
-    if (itemSize > 2) array[offset + 2] = source.getZ(i)
-    if (itemSize > 3) array[offset + 3] = source.getW(i)
-  }
-  return new THREE.BufferAttribute(array, itemSize)
-}
-
+// Collision uses only world positions. Do not expand UVs, tangents, skinning or
+// normals from the display model. Attribute access also decodes quantized GLBs.
 function cloneWorldGeometry(mesh: THREE.Mesh) {
-  const sourceGeometry = mesh.geometry
-  const position = sourceGeometry.getAttribute('position')
-  if (!position || position.count < 3) return null
-
-  const workingGeometry = sourceGeometry.index
-    ? sourceGeometry.toNonIndexed()
-    : sourceGeometry.clone()
-  const cleanGeometry = new THREE.BufferGeometry()
-  cleanGeometry.setAttribute(
-    'position',
-    toFloat32Attribute(workingGeometry.getAttribute('position')),
-  )
-
-  const normal = workingGeometry.getAttribute('normal')
-  if (normal) {
-    cleanGeometry.setAttribute('normal', toFloat32Attribute(normal))
-  } else {
-    cleanGeometry.computeVertexNormals()
+  const { index } = mesh.geometry
+  const position = mesh.geometry.getAttribute('position')
+  const count = index?.count ?? position.count
+  if (count < 3) return null
+  const xyz = new Float32Array(count * 3)
+  const vertex = new THREE.Vector3()
+  for (let i = 0; i < count; i++) {
+    vertex.fromBufferAttribute(position, index ? index.getX(i) : i)
+    vertex.applyMatrix4(mesh.matrixWorld).toArray(xyz, i * 3)
   }
-
-  cleanGeometry.applyMatrix4(mesh.matrixWorld)
-  workingGeometry.dispose()
-
-  const worldPosition = cleanGeometry.getAttribute('position')
-  if (!worldPosition || worldPosition.count < 3) {
-    cleanGeometry.dispose()
-    return null
-  }
-
-  return cleanGeometry
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(xyz, 3))
 }
 
 function shouldSkipColliderNode(node: AnyNode) {
@@ -342,125 +266,34 @@ function buildRegisteredColliderNodeIds(nodes: SceneNodes) {
   return nodeIds
 }
 
-function collectColliderGeometriesFromNode(
-  root: THREE.Object3D,
-  rootNodeId: string,
-  visitedMeshes: WeakSet<THREE.Object3D>,
-  registeredObjectIds: Map<THREE.Object3D, string>,
-  registeredColliderNodeIds: Set<string>,
-): THREE.BufferGeometry[] {
-  const geometries: THREE.BufferGeometry[] = []
-
-  const visit = (object: THREE.Object3D) => {
-    if (visitedMeshes.has(object)) return
-    visitedMeshes.add(object)
-
-    // Prune hidden subtrees — children of an invisible group never render,
-    // so they must not collide either (see isEffectivelyVisible).
-    if (!object.visible) return
-
-    if (
-      isMesh(object) &&
-      isColliderMaterialVisible(object.material) &&
-      !SKIPPED_MESH_NAMES.has(object.name)
-    ) {
-      const geometry = cloneWorldGeometry(object)
-      if (geometry) {
-        geometries.push(geometry)
-      }
-    }
-
-    for (const child of object.children) {
-      const childNodeId = registeredObjectIds.get(child)
-      if (childNodeId && childNodeId !== rootNodeId && registeredColliderNodeIds.has(childNodeId)) {
-        continue
-      }
-
-      visit(child)
-    }
-  }
-
-  visit(root)
-
-  return geometries
+type Part = {
+  geometry: THREE.BufferGeometry
+  position: THREE.BufferAttribute | THREE.InterleavedBufferAttribute
+  revision: number
+  index: THREE.BufferAttribute | null
+  indexRevision?: number
+  matrix: THREE.Matrix4
 }
 
-export function buildFirstPersonColliderWorldFromRegistry(): FirstPersonColliderWorld | null {
-  const nodes = useScene.getState().nodes
-  const geometries: THREE.BufferGeometry[] = []
-  const visitedMeshes = new WeakSet<THREE.Object3D>()
-  const registeredColliderNodeIds = buildRegisteredColliderNodeIds(nodes)
-  const registeredObjectIds = new Map<THREE.Object3D, string>()
-
-  for (const [nodeId, object] of sceneRegistry.nodes) {
-    registeredObjectIds.set(object, nodeId)
+// The physics controller consumes world-space triangles. Renderer geometry is shared
+// between instances, so never transform it or replace its picking BVH in place.
+const prepared = new WeakMap<
+  THREE.Object3D,
+  {
+    parts: Part[]
+    collider: THREE.Mesh | null
+    node: AnyNode
+    doorAngle?: number
+    doorOperation?: number
+    matrix: THREE.Matrix4
   }
+>()
 
-  for (const nodeId of registeredColliderNodeIds) {
-    const node = nodes[nodeId as AnyNodeId]
-    if (!node) continue
-
-    const root = sceneRegistry.nodes.get(nodeId)
-    if (!root) continue
-
-    // Registered objects can sit inside a hidden wrapper (roof segments
-    // under `segments-wrapper`) — the per-node traversal starts AT the
-    // object, so the ancestor chain must be checked here.
-    if (!isEffectivelyVisible(root)) continue
-
-    if (node.type === 'door') {
-      const doorGeometry = createDoorLeafColliderGeometry(root, node)
-      if (doorGeometry) {
-        geometries.push(doorGeometry)
-      }
-      continue
-    }
-
-    root.updateMatrixWorld(true)
-    geometries.push(
-      ...collectColliderGeometriesFromNode(
-        root,
-        nodeId,
-        visitedMeshes,
-        registeredObjectIds,
-        registeredColliderNodeIds,
-      ),
-    )
-  }
-
-  geometries.push(...collectLevelFallbackFloorGeometries(nodes))
-  geometries.push(...collectSiteGroundColliderGeometries(nodes))
-
-  if (geometries.length === 0) {
-    return null
-  }
-
-  const mergedGeometry = mergeGeometries(geometries, false)
-  for (const geometry of geometries) {
-    geometry.dispose()
-  }
-
-  if (!mergedGeometry || mergedGeometry.getAttribute('position') == null) {
-    mergedGeometry?.dispose()
-    return null
-  }
-
-  const bvhGeometry = mergedGeometry as THREE.BufferGeometry & {
-    computeBoundsTree?: typeof computeBoundsTree
-    disposeBoundsTree?: typeof disposeBoundsTree
-  }
-
-  ;(bvhGeometry as any).computeBoundsTree = computeBoundsTree
-  ;(bvhGeometry as any).disposeBoundsTree = disposeBoundsTree
-  bvhGeometry.computeBoundsTree?.({
-    maxLeafSize: 12,
-    strategy: 0,
-  } as never)
-  bvhGeometry.computeBoundingBox()
-
-  const mesh = new THREE.Mesh(bvhGeometry, COLLIDER_MATERIAL)
+function makeCollider(geometry: THREE.BufferGeometry) {
+  computeGeometryBoundsTree(geometry)
+  geometry.computeBoundingBox()
+  const mesh = new THREE.Mesh(geometry, COLLIDER_MATERIAL)
   mesh.raycast = acceleratedRaycast
-  mesh.visible = true
   mesh.userData = {
     type: 'STATIC',
     friction: 0.8,
@@ -468,61 +301,232 @@ export function buildFirstPersonColliderWorldFromRegistry(): FirstPersonCollider
     excludeFloatHit: false,
     excludeCollisionCheck: false,
   }
-  mesh.updateMatrixWorld(true)
+  return mesh
+}
 
+function samePart(previous: Part | undefined, mesh: THREE.Mesh) {
+  const geometry = mesh.geometry
+  const position = geometry.getAttribute('position')
+  return (
+    previous?.geometry === geometry &&
+    previous.position === position &&
+    previous.revision === ('version' in position ? position.version : position.data.version) &&
+    previous.index === geometry.index &&
+    previous.indexRevision === geometry.index?.version &&
+    previous.matrix.equals(mesh.matrixWorld)
+  )
+}
+
+function partOf(mesh: THREE.Mesh): Part {
+  const geometry = mesh.geometry
+  const position = geometry.getAttribute('position')
   return {
-    mesh,
-    bounds: bvhGeometry.boundingBox?.clone() ?? null,
+    geometry,
+    position,
+    revision: 'version' in position ? position.version : position.data.version,
+    index: geometry.index,
+    indexRevision: geometry.index?.version,
+    matrix: mesh.matrixWorld.clone(),
+  }
+}
+
+function colliderFor(node: AnyNode, root: THREE.Object3D, sources: THREE.Mesh[]) {
+  const previous = prepared.get(root)
+  const door = node.type === 'door' ? useInteractive.getState().doors[node.id] : undefined
+  if (
+    previous?.node === node &&
+    previous.doorAngle === door?.swingAngle &&
+    previous.doorOperation === door?.operationState &&
+    previous.matrix.equals(root.matrixWorld) &&
+    previous.parts.length === sources.length &&
+    sources.every((mesh, i) => samePart(previous.parts[i], mesh))
+  ) {
+    return previous.collider
+  }
+  let geometry: THREE.BufferGeometry | null
+  if (node.type === 'door') {
+    geometry = createDoorLeafColliderGeometry(root, node)
+  } else if (
+    node.type === 'item' &&
+    ['oak-plants', 'oak-flowers', 'plants'].includes(node.asset.category) &&
+    !node.asset.interactive &&
+    !node.children.length &&
+    sources.length &&
+    Math.max(...getScaledDimensions(node).map(Math.abs)) <= 1.5 &&
+    sources.some(
+      (mesh) => (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) > 3000,
+    )
+  ) {
+    // Detailed leaves need precise editor picking, but only a footprint for walking.
+    const box = new THREE.Box3()
+    for (const mesh of sources) box.expandByObject(mesh)
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    geometry = createBoxColliderGeometry(size.x, size.y, size.z).translate(
+      center.x,
+      center.y,
+      center.z,
+    )
+  } else {
+    const parts = sources.map(cloneWorldGeometry).filter((part) => part !== null)
+    geometry = parts.length > 1 ? mergeGeometries(parts, false) : (parts[0] ?? null)
+    if (parts.length > 1) for (const part of parts) part.dispose()
+  }
+  const collider = geometry ? makeCollider(geometry) : null
+  prepared.set(root, {
+    node,
+    parts: sources.map(partOf),
+    matrix: root.matrixWorld.clone(),
+    collider,
+    doorAngle: door?.swingAngle,
+    doorOperation: door?.operationState,
+  })
+  return collider
+}
+
+// Site and fallback floor extents depend on other nodes in the scene.
+const floors = new WeakMap<
+  THREE.Object3D,
+  { nodes: SceneNodes; matrix: THREE.Matrix4; collider: THREE.Mesh | null }
+>()
+
+function floorCollider(node: SiteNode | LevelNode, nodes: SceneNodes) {
+  const root = sceneRegistry.nodes.get(node.id)
+  if (!root?.visible || !node.visible) return null
+  root.updateWorldMatrix(true, false)
+  const cached = floors.get(root)
+  if (cached?.nodes === nodes && cached.matrix.equals(root.matrixWorld)) return cached.collider
+  const geometry =
+    node.type === 'site'
+      ? createSiteGroundColliderGeometry(node, nodes)
+      : createLevelFallbackFloorGeometry(node, nodes)
+  const collider = geometry ? makeCollider(geometry) : null
+  floors.set(root, { nodes, matrix: root.matrixWorld.clone(), collider })
+  return collider
+}
+
+function* registeredColliders(nodes: SceneNodes, heldId?: string) {
+  const ids = buildRegisteredColliderNodeIds(nodes)
+  const roots = new Set<THREE.Object3D>()
+  for (const id of ids) {
+    const root = sceneRegistry.nodes.get(id)
+    if (root) roots.add(root)
+  }
+  for (const id of ids) {
+    if (id === heldId) continue
+    const node = nodes[id as AnyNodeId]
+    const root = sceneRegistry.nodes.get(id)
+    if (!node || !root || !isEffectivelyVisible(root)) continue
+    root.updateWorldMatrix(true, true)
+    const sources: THREE.Mesh[] = []
+    function visit(object: THREE.Object3D) {
+      if (!object.visible || (object !== root && roots.has(object))) return
+      if (
+        isMesh(object) &&
+        isColliderMaterialVisible(object.material) &&
+        !SKIPPED_MESH_NAMES.has(object.name) &&
+        object.geometry.getAttribute('position')?.count >= 3
+      )
+        sources.push(object)
+      for (const child of object.children) visit(child)
+    }
+    if (node.type !== 'door') visit(root)
+    yield colliderFor(node, root, sources)
+  }
+  const elevations = getLevelElevations(nodes)
+  for (const id of sceneRegistry.byType.level!) {
+    const level = nodes[id as AnyNodeId]
+    if (level?.type === 'level' && elevations.get(level.id)?.baseY === 0)
+      yield floorCollider(level, nodes)
+  }
+  for (const id of sceneRegistry.byType.site ?? []) {
+    const site = nodes[id as AnyNodeId]
+    if (site?.type === 'site') yield floorCollider(site, nodes)
+  }
+}
+
+export function prepareWalkthrough() {
+  let pending = registeredColliders(useScene.getState().nodes)
+  let id: number
+  const idle = typeof window.requestIdleCallback === 'function'
+  function schedule() {
+    id = idle ? window.requestIdleCallback(step) : window.setTimeout(step, 32)
+  }
+  function step(deadline?: IdleDeadline) {
+    const start = performance.now()
+    do {
+      if (pending.next().done) return
+    } while (performance.now() - start < 4 && (!deadline || deadline.timeRemaining() > 2))
+    schedule()
+  }
+  function cancel() {
+    if (idle) window.cancelIdleCallback(id)
+    else window.clearTimeout(id)
+  }
+  schedule()
+  const stop = subscribeSceneCommits(() => {
+    cancel()
+    pending = registeredColliders(useScene.getState().nodes)
+    schedule()
+  })
+  return () => {
+    stop()
+    cancel()
+  }
+}
+
+export function buildFirstPersonColliderWorldFromRegistry(
+  heldId?: string,
+): FirstPersonColliderWorld | null {
+  const nodes = useScene.getState().nodes
+  const meshes: THREE.Mesh[] = []
+  for (const mesh of registeredColliders(nodes, heldId)) if (mesh) meshes.push(mesh)
+  if (!meshes.length) return null
+  const bounds = new THREE.Box3()
+  for (const mesh of meshes) bounds.union(mesh.geometry.boundingBox!)
+  return {
+    meshes,
+    bounds,
     dispose: () => {
-      bvhGeometry.disposeBoundsTree?.()
-      bvhGeometry.dispose()
+      // This session only owns the list. The CPU-only trees live as long as their scene roots.
+      meshes.length = 0
     },
   }
 }
 
-export function deriveFirstPersonSpawn(
+export function floorBelow(ray: THREE.Raycaster, point: THREE.Vector3, meshes: THREE.Mesh[]) {
+  ray.set(point, DOWN)
+  return ray.intersectObjects(meshes, false).find(({ face }) => !face || face.normal.dot(UP) > 0.2)
+    ?.point.y
+}
+
+// Start the floor search at the lens, never above the roof or on a higher storey.
+export function walkStart(
   camera: THREE.Camera,
   world: FirstPersonColliderWorld,
-): FirstPersonSpawn {
-  const direction = new THREE.Vector3()
-  camera.getWorldDirection(direction)
-  direction.y = 0
-  if (direction.lengthSq() < 1e-6) {
-    direction.set(0, 0, -1)
-  } else {
-    direction.normalize()
-  }
-
-  const yaw = Math.atan2(-direction.x, -direction.z)
-  const raycaster = new THREE.Raycaster()
-  const candidates: Array<[number, number]> = [[camera.position.x, camera.position.z]]
-
-  const boundsCenter = world.bounds?.getCenter(new THREE.Vector3())
-  if (boundsCenter) {
-    candidates.push([boundsCenter.x, boundsCenter.z])
-  }
-
-  for (const [x, z] of candidates) {
-    const topY =
-      Math.max(world.bounds?.max.y ?? camera.position.y, camera.position.y) + RAYCAST_CLEARANCE
-    raycaster.set(new THREE.Vector3(x, topY, z), DOWN)
-    const intersections = raycaster.intersectObject(world.mesh, false)
-    const hit = intersections.find((intersection) => {
-      if (!intersection.face) return true
-      const normal = intersection.face.normal.clone().transformDirection(world.mesh.matrixWorld)
-      return normal.dot(UP) > 0.2
-    })
-
-    if (hit) {
-      return {
-        position: [hit.point.x, hit.point.y + SPAWN_EYE_HEIGHT, hit.point.z],
-        yaw,
-      }
+  centerHeight: number,
+  eyeOffset: number,
+  shoulder: THREE.Vector3 | null,
+) {
+  const position = camera.position.clone()
+  const ray = new THREE.Raycaster()
+  if (shoulder) {
+    // Place the character in front of the shot. Stop short of a wall between
+    // the lens and the intended shoulder, even if a floor exists beyond it.
+    const direction = shoulder.clone().normalize().negate()
+    let distance = shoulder.length()
+    const floor = floorBelow(ray, position, world.meshes)
+    if (floor !== undefined && direction.y < -0.1) {
+      const toStandingEye = (position.y - floor - centerHeight - eyeOffset) / -direction.y
+      distance = Math.max(distance, toStandingEye)
     }
+    ray.set(position, direction)
+    const obstacle = ray.intersectObjects(world.meshes, false)[0]
+    if (obstacle) distance = Math.min(distance, Math.max(0, obstacle.distance - 0.35))
+    position.addScaledVector(direction, distance)
+    position.y = Math.min(camera.position.y, position.y)
   }
-
-  return {
-    position: [camera.position.x, Math.max(camera.position.y, SPAWN_EYE_HEIGHT), camera.position.z],
-    yaw,
-  }
+  const ground = floorBelow(ray, position, world.meshes)
+  position.y = ground === undefined ? position.y - eyeOffset : ground + centerHeight
+  return position
 }

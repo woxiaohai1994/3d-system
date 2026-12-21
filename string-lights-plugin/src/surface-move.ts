@@ -1,12 +1,14 @@
 import { sceneRegistry } from '@pascal-app/core'
 import type { ModelSurfaceHit } from '@pascal-app/viewer'
 import { Line3, Matrix4, Object3D, Vector3 } from 'three'
+import { isGlassHit } from './placement'
 import type { StringLightNode, Vec3 } from './schema'
 import { defaultSurfaceLayout, prepareSurfaceLayout } from './surface-layout'
 import type { SurfaceDirection } from './surface-path'
 
 export function prepareLightSurfaceMove(node: StringLightNode, hit: ModelSurfaceHit) {
   if (!node.parentId || node.mode !== 'path') throw new Error('请先选择一条路径灯串。')
+  if (isGlassHit(hit)) throw new Error('这里是玻璃，请点门窗边框或选择自动沿边。')
   const parent = sceneRegistry.nodes.get(node.parentId)
   if (!parent) throw new Error('请等待楼层加载。')
   parent.updateWorldMatrix(true, false)
@@ -48,7 +50,5 @@ export function prepareLightSurfaceMove(node: StringLightNode, hit: ModelSurface
     },
     true,
   )
-  if (result.missed || result.crossings || result.collisions)
-    throw new Error('这处表面无法容纳整条路径，请换一个位置，或用箭头和挂点微调。')
   return { ...result.patch, position, surfaceTargets }
 }

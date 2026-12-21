@@ -18,6 +18,7 @@ import { Move, Trash2 } from 'lucide-react'
 import { type ComponentType, lazy, Suspense, useCallback } from 'react'
 import { useI18n } from '../../../i18n'
 import { applyInspectorPatch } from '../../../lib/component-preview'
+import { selectionLocked } from '../../../lib/selection-grouping'
 import { resolveMoveActionNode } from '../../../lib/direct-manipulation'
 import { sfxEmitter } from '../../../lib/sfx-bus'
 import { collectZoneContentIds } from '../../../lib/zone-content'
@@ -64,6 +65,7 @@ export function ParametricInspector({
   // when slider values change. Without this, every updateNode tick during
   // a drag re-renders the entire panel + every field + every SliderControl.
   // Per-field subscriptions live on FieldRenderer below.
+  const locked = useScene((s) => selectionLocked(selectedId ? s.nodes[selectedId] : undefined))
   const nodeType = useScene((s) => (selectedId ? (s.nodes[selectedId]?.type ?? null) : null))
 
   const def = nodeType ? nodeRegistry.get(nodeType) : undefined
@@ -138,7 +140,7 @@ export function ParametricInspector({
   const title = presentation?.label ?? nodeType ?? ''
   const iconNode = renderIcon(presentation?.icon)
   const canMove = !!def.capabilities.movable
-  const canDelete = def.capabilities.deletable !== false
+  const canDelete = !locked && def.capabilities.deletable !== false
   const isZone = nodeType === 'zone'
 
   const TrailingSection = parametrics.trailingSection

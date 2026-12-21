@@ -15,6 +15,7 @@ import {
   createSurfaceRoleMaterial,
   getRoofOuterSurfaceFrameAtPoint,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useEffect, useMemo, useRef } from 'react'
@@ -67,7 +68,6 @@ const SolarPanelRenderer = ({ node: storeNode }: { node: SolarPanelNode }) => {
   const ref = useRef<THREE.Group>(null!)
   useRegistry(storeNode.id, 'solar-panel', ref)
   const handlers = useNodeEvents(storeNode, 'solar-panel')
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset: ColorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -126,14 +126,14 @@ const SolarPanelRenderer = ({ node: storeNode }: { node: SolarPanelNode }) => {
     }
     if (node.material) return createMaterial(node.material, shading)
     return createMaterialFromPresetRef(node.materialPreset, shading) ?? defaultFrameMaterial
-  }, [textures, colorPreset, sceneTheme, shading, node.material, node.materialPreset])
+  }, [textures, colorPreset, sceneTheme, node.material, node.materialPreset])
 
   const panelMaterial = useMemo(() => {
     if (node.panelMaterial) return createMaterial(node.panelMaterial, shading)
     return (
       createMaterialFromPresetRef(node.panelMaterialPreset, shading) ?? getDefaultPanelMaterial()
     )
-  }, [shading, node.panelMaterial, node.panelMaterialPreset])
+  }, [node.panelMaterial, node.panelMaterialPreset])
 
   // Finished-surface frame (deck + shingle top) at the panel's local
   // X/Z, recomputed from the live segment each render — both the Y and

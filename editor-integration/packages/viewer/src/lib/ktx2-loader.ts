@@ -119,8 +119,9 @@ class AlignmentSafeKTX2Loader extends KTX2Loader {
  * from the viewer root the moment the renderer is ready (even when no GLB is in
  * the scene, so catalog `.ktx2` finishes still load).
  */
+// r186 resolves both transcoder assets from the installed Three package.
+// Overriding that path breaks offline materials and bypasses build-time versioning.
 export const ktx2Loader = new AlignmentSafeKTX2Loader()
-ktx2Loader.setTranscoderPath('https://cdn.jsdelivr.net/gh/pmndrs/drei-assets@master/basis/')
 
 const configuredRenderers = new WeakSet<object>()
 const warnedRenderers = new WeakSet<object>()

@@ -18,6 +18,7 @@ import {
 import { projectSceneSurfacePoint } from '@pascal-app/editor/surfaces'
 import type { ModelSurfaceHit } from '@pascal-app/viewer'
 import { Matrix4, Vector2, Vector3 } from 'three'
+import { isGlassHit } from './placement'
 import type { Vec3 } from './schema'
 
 export const clearLightSnapFeedback = () => useAlignmentGuides.getState().clear()
@@ -112,7 +113,12 @@ export function snapLightWorldPoint(
     excludeIds: options.excludeId ? [options.excludeId] : [],
   })
   // Alignment must never pull an attached point off its host or across a sharp edge.
-  if (!projected || new Vector3(...projected.normal).dot(new Vector3(...surface.normal)) < 0.9) {
+  if (
+    !projected ||
+    projected.targetId !== surface.targetId ||
+    isGlassHit(projected) ||
+    new Vector3(...projected.normal).dot(new Vector3(...surface.normal)) < 0.9
+  ) {
     clearLightSnapFeedback()
     return { point: world.clone(), surface }
   }

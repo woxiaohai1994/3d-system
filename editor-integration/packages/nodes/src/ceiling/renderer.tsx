@@ -9,14 +9,9 @@ import {
   useRegistry,
   useScene,
 } from '@pascal-app/core'
-import {
-  createSurfaceRoleMaterial,
-  NodeRenderer,
-  resolveSurfaceColor,
-  useViewer,
-} from '@pascal-app/viewer'
+import { NodeRenderer } from '@pascal-app/viewer'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { BackSide, type Mesh } from 'three/webgpu'
+import type { Mesh } from 'three/webgpu'
 import { createPlaceholderGeometry } from '../shared/placeholder-geometry'
 import { ceilingColorFromRef, getCeilingMaterials } from './materials'
 import { CEILING_SLOT_DEFAULT_COLOR } from './slots'
@@ -40,9 +35,6 @@ export const CeilingRenderer = ({ node }: { node: CeilingNode }) => {
   useLayoutEffect(() => {
     useScene.getState().markDirty(node.id)
   }, [node.id])
-  const textures = useViewer((s) => s.textures)
-  const colorPreset = useViewer((s) => s.colorPreset)
-  const sceneTheme = useViewer((s) => s.sceneTheme)
   // Subscribe to the scene-material library so editing a `scene:` material the
   // ceiling slot references re-tints it live.
   const sceneMaterials = useScene((s) => s.materials)
@@ -67,22 +59,6 @@ export const CeilingRenderer = ({ node }: { node: CeilingNode }) => {
   )
 
   const materials = useMemo(() => {
-    // Textures-off mode takes the themed 'ceiling' role colour — the guaranteed
-    // escape hatch, independent of any slot override. The bottom (seen from
-    // inside the room, looking up) stays opaque so the ceiling reads as a solid
-    // surface; the top keeps the transparent grid material so a top-down camera
-    // can see through the ceiling whenever the `ceiling-grid` overlay is
-    // revealed (placing a ceiling-hosted item, or selecting one of its
-    // children). Without that the top mesh would ship an opaque surface-role
-    // material and a top-down camera would lose everything under the ceiling.
-    if (!textures) {
-      const ceilingColor = resolveSurfaceColor('ceiling', colorPreset, sceneTheme)
-      return {
-        topMaterial: getCeilingMaterials(ceilingColor).topMaterial,
-        bottomMaterial: createSurfaceRoleMaterial('ceiling', colorPreset, BackSide, sceneTheme),
-      }
-    }
-
     // Unified slot override — shared scene material or catalog `library:` finish
     // (resolved to its base colour; a ceiling renders flat-tinted, not mapped).
     const slotColor = ceilingColorFromRef(node.slots?.surface, sceneMaterials)
@@ -98,9 +74,6 @@ export const CeilingRenderer = ({ node }: { node: CeilingNode }) => {
     // Declared slot default.
     return getCeilingMaterials(CEILING_SLOT_DEFAULT_COLOR)
   }, [
-    textures,
-    colorPreset,
-    sceneTheme,
     sceneMaterials,
     node.slots,
     node.materialPreset,

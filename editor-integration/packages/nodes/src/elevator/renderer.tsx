@@ -31,6 +31,7 @@ import {
   resolveMaterialRef,
   resolveSlotDefaultMaterial,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { useFrame } from '@react-three/fiber'
@@ -1209,7 +1210,6 @@ export const ElevatorRenderer = ({ node }: { node: ElevatorNode }) => {
   const ref = useRef<Group>(null!)
   const cabRef = useRef<Group>(null)
   const handlers = useNodeEvents(node, 'elevator')
-  const shading = useViewer((state) => state.shading)
   const textures = useViewer((state) => state.textures)
   const colorPreset = useViewer((state) => state.colorPreset)
   const sceneMaterials = useScene((state) => state.materials)
@@ -1224,7 +1224,7 @@ export const ElevatorRenderer = ({ node }: { node: ElevatorNode }) => {
   )
   const materials = useMemo(
     () => getResolvedElevatorMaterials(renderNode, shading, textures, colorPreset, sceneMaterials),
-    [colorPreset, renderNode, sceneMaterials, shading, textures],
+    [colorPreset, renderNode, sceneMaterials, textures],
   )
   const {
     CAB_MATERIAL,

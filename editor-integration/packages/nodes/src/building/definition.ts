@@ -1,4 +1,8 @@
-import { BuildingNode as BuildingNodeSchema, type NodeDefinition } from '@pascal-app/core'
+import {
+  BuildingNode as BuildingNodeSchema,
+  NODE_REFERENCE_PATHS_EXTENSION,
+  type NodeDefinition,
+} from '@pascal-app/core'
 import { buildingParametrics } from './parametrics'
 import { BuildingNode } from './schema'
 
@@ -14,6 +18,8 @@ export const buildingDefinition: NodeDefinition<typeof BuildingNode> = {
   kind: 'building',
   schemaVersion: 3,
   schema: BuildingNode,
+  // A whole assembly copy owns its new members. An individually copied object does not.
+  extensions: { [NODE_REFERENCE_PATHS_EXTENSION]: [['metadata', 'atlasMembers', '*']] },
   category: 'site',
 
   defaults: () => {

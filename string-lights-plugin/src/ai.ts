@@ -1,18 +1,18 @@
 import type { AnyNode, AnyNodeId } from '@pascal-app/core'
 import type { AIPlugin } from '@pascal-app/editor/ai/plugins'
+import { acceptsHead, cableSpec, naturalnessPatch } from './appearance'
 import { useLightAssets } from './assets'
-import { appearancePatch } from './model-choice'
+import { captureLightAttachments } from './attachment'
 import { createBlendNodes } from './blend-commands'
+import { changeLightNode, createLightNode, parseLightPatch } from './commands'
+import { appearancePatch } from './model-choice'
+import { planLightContext } from './plan-light'
+import { currentPresets } from './preset-store'
 import {
+  type LightResolutionContext,
   resolveLightNode,
   validateBlendRelations,
-  type LightResolutionContext,
 } from './resolved-light'
-import { planLightContext } from './plan-light'
-import { captureLightAttachments } from './attachment'
-import { naturalnessPatch } from './appearance'
-import { currentPresets } from './preset-store'
-import { changeLightNode, createLightNode, parseLightPatch } from './commands'
 import { isStringLight, LightSettings, PLUGIN_ID } from './schema'
 
 export const stringLightsAI: AIPlugin = {
@@ -29,16 +29,7 @@ export const stringLightsAI: AIPlugin = {
     const defaults = LightSettings.parse({})
     const fields = Object.entries(defaults)
       .filter(
-        ([k]) =>
-          ![
-            'asset',
-            'anchors',
-            'spanSag',
-            'sizeJitter',
-            'irregularity',
-            'scatterFrame',
-            'scatterAttachment',
-          ].includes(k),
+        ([k]) => !['asset', 'anchors', 'spanSag', 'scatterFrame', 'scatterAttachment'].includes(k),
       )
       .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
       .join(', ')
@@ -50,9 +41,10 @@ export const stringLightsAI: AIPlugin = {
     return `Plugin ${PLUGIN_ID}: string lights / 灯串. Use plugin_action. Actions:
 create/update input is FLAT {mode,points,colors,count,...,levelId?,nodeId? (required for update),name?,assetId?}; never nest settings. blend input={fromId,toId,count,reverse?}, count=1..30; two independent path strings in the same parent. Intermediate strings follow boundary supports and sag. Editing their points detaches; editing sag disables sag following only.
 One node contains all bulbs. Meters, rotation radians. position is parent-local; points are light-local before rotation. path:2..512 supports,curve=sag|straight|smooth,sag=depth,spanSag=per-span depths. Setting global sag replaces per-span overrides. wrap:radius,topRadius,height,turns. scatter:region=[width,height,depth],regionShape=ellipsoid|box,depth=shell depth,NO CABLE.
-PRODUCT FACTS: size and along-cable pitch never randomize (sizeJitter=irregularity=0). Random colors only with smart=true and explicit user intent. naturalness affects environmental rotation/sway only, never size,pitch,count,colors,colorRule,smart. Preserve seed on edits.
-bulbHead=s14|c6|c9|mini|silver is appearance. arrangement=pendant|direct|alternating|inline|paired is mounting. S14 supports pendant/direct; C6 strawberry shell; mini small LED; silver tiny silver-wire LED. Alternating is one bulb per station, paired is two. sidePattern=alternate|random,sideRandomness=0..1,leftProbability=0..1 (probability,not count). branchAngle=mount plane; mountJitter=around cable; axialJitter=bulb spin; angleJitter=tilt; symmetric seeded angle ranges. Bulbs stay connected. orientation=down|up|tangent|branch|outward|original. Side branches prefer branch orientation. distribution=count|spacing(path/wrap),count|density(scatter),max2000.
-colorRule=uniform|sequence|blocks|gradient|random. effect=steady|pulse|twinkle|chase|waves|sequential|slow-fade|combination. Controller modes are visual approximations. playbackRate=0.1..4 overall looping speed; effectSpeed=mode speed. Named presets apply only patch fields, never enable smart implicitly or change geometry.
+Foliage lights are attached to the plant. Edit their appearance, colors and effects only. Use the foliage coverage tool for layout. Never use foliage as a blend boundary.
+PRODUCT FACTS: preserve the seed and product dimensions. Random colors require explicit intent.
+bulbHead=s14|c6|c9|mini. mini and c6 share a three-core wire. jacket=green|black|clear. S14 hangs down from its black cable. C9 lens=facet|frost|clear. Use clipAngle for a C9 clip. Use spacing on paths and density on scatter regions.
+colorRule=uniform|sequence|blocks|gradient|random. effect=steady|pulse|twinkle|chase|waves|sequential|slow-fade|combination. Controller modes are visual approximations. playbackRate=0.1..4 overall looping speed; effectSpeed=mode speed. Named presets apply only patch fields and preserve geometry.
 Published bulb assets (use assetId, never invent URLs; imported clips/stakes stay intact): ${JSON.stringify(assets)}.
 Selected IDs=${JSON.stringify(selectedIds)}. Current lights=${JSON.stringify(
       lights.slice(0, 20).map((n: unknown) => {
@@ -61,10 +53,10 @@ Selected IDs=${JSON.stringify(selectedIds)}. Current lights=${JSON.stringify(
           id: n.id,
           name: n.name,
           mode: n.mode,
+          foliage: n.foliage ? (n.foliage.density ? 'scattered' : 'wired') : undefined,
           parentId: n.parentId,
           blend: n.blend,
           seed: n.seed,
-          smart: n.smart,
           assetId: n.asset?.id,
         }
       }),
@@ -103,16 +95,6 @@ Defaults=${fields}.`
       )
     let settings = parseLightPatch(parameters)
     const existing = typeof nodeId === 'string' ? (nodes[nodeId] as unknown) : undefined
-    const smart = settings.smart ?? (isStringLight(existing) ? existing.smart : false)
-    if (settings.colorRule === 'random' && !smart)
-      throw new Error('普通款不能随机改变颜色规律；请先明确启用智能款。')
-    if (
-      settings.smart === false &&
-      isStringLight(existing) &&
-      existing.colorRule === 'random' &&
-      settings.colorRule === undefined
-    )
-      settings.colorRule = 'sequence'
     if (settings.naturalness !== undefined)
       settings = { ...naturalnessPatch(settings.naturalness), ...settings }
 
@@ -126,6 +108,28 @@ Defaults=${fields}.`
       settings = { ...appearance, ...settings, asset: appearance.asset ?? base.asset }
     } else if (settings.asset) {
       throw new Error('请通过 assetId 引用已发布模型，不支持 AI 自行指定模型 URL。')
+    }
+    if (assetId === undefined && (settings.fixture || settings.bulbHead || settings.jacket)) {
+      const current = isStringLight(existing) ? existing : undefined
+      const fixture = settings.fixture ?? current?.fixture ?? 'strand'
+      if (settings.bulbHead || !current?.asset) {
+        const prior = current?.bulbHead ?? 's14'
+        const head =
+          settings.bulbHead ??
+          (acceptsHead(prior, fixture)
+            ? prior
+            : fixture === 'clip' || fixture === 'stake'
+              ? 'c9'
+              : 'mini')
+        if (!acceptsHead(head, fixture))
+          throw new Error('灯头与安装方式不匹配，夹装或地插请选择 C9，窗帘可用裸灯头、C6 或 C9。')
+        Object.assign(
+          settings,
+          { bulbHead: head },
+          cableSpec(head, settings.jacket ?? (prior !== 's14' ? current?.jacket : undefined)),
+        )
+        if (settings.bulbHead) settings.asset = null
+      }
     }
     if (action === 'create') {
       const parentId = typeof requestedLevel === 'string' ? requestedLevel : levelId
@@ -144,7 +148,11 @@ Defaults=${fields}.`
     const current: unknown = typeof nodeId === 'string' ? nodes[nodeId] : undefined
     if (!isStringLight(current)) throw new Error('nodeId 不是有效的灯串。')
     const changed = captureLightAttachments(
-      changeLightNode(current.blend ? resolveLightNode(current, context).node : current, settings),
+      changeLightNode(
+        current.blend ? resolveLightNode(current, context).node : current,
+        settings,
+        nodes,
+      ),
       nodes,
     )
     validateBlendRelations(changed, nodes)

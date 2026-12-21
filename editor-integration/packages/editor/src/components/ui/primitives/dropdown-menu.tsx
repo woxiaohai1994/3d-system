@@ -1,8 +1,9 @@
 'use client'
 
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { CheckIcon, ChevronRightIcon, CircleIcon } from 'lucide-react'
+import { CheckIcon, ChevronDown, ChevronRightIcon, CircleIcon } from 'lucide-react'
 import type * as React from 'react'
+import { Children,isValidElement,type ReactNode,useRef } from 'react'
 
 import { cn } from '../../../lib/utils'
 
@@ -229,4 +230,39 @@ export {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
+}
+
+
+type Option={value:string|number,section?:string,disabled?:boolean,children:ReactNode}
+export function Choice({children}:Option){return <>{children}</>}
+type Props={
+  children:ReactNode
+  value?:string|number
+  className?:string
+  disabled?:boolean
+  onFocus?:React.FocusEventHandler<HTMLButtonElement>
+  'aria-label'?:string
+  title?:string
+  onPick:(value:string,button:HTMLButtonElement)=>void
+}
+export function ChoiceMenu({children,value,className='',onPick,...props}:Props){
+  const ref=useRef<HTMLButtonElement>(null)
+  const entries=Children.toArray(children).filter(isValidElement<Option>).map(el=>el.props)
+  const selected=entries.find(o=>String(o.value)===String(value))
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild>
+      <button ref={ref} type="button" {...props} className={'group flex h-8 min-w-0 items-center justify-between gap-1.5 rounded-lg bg-secondary px-2.5 text-xs text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-50 data-[state=open]:ring-1 data-[state=open]:ring-violet-400 '+className}>
+        <span className="min-w-0 truncate">{selected?.children??entries[0]?.children}</span>
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"/>
+      </button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent data-choice-menu="" align="end" sideOffset={6} collisionPadding={10} className="z-[200] min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))] max-w-xs max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-xl p-1 shadow-xl">
+      {entries.map((o,index)=>{
+        const active=o===selected
+        return <DropdownMenuGroup key={o.value}>{o.section&&entries[index-1]?.section!==o.section&&<DropdownMenuLabel>{o.section}</DropdownMenuLabel>}<DropdownMenuItem disabled={o.disabled} onSelect={()=>{if(ref.current)onPick(String(o.value),ref.current)}} className={'flex min-h-8 cursor-pointer items-center justify-between gap-4 rounded-lg px-2.5 text-xs focus:bg-violet-500/15 '+(active?'bg-violet-500/10 text-violet-700 dark:text-violet-300':'')}>
+          {o.children}{active&&<CheckIcon size={14}/>}
+        </DropdownMenuItem></DropdownMenuGroup>
+      })}
+    </DropdownMenuContent>
+  </DropdownMenu>
 }

@@ -15,6 +15,7 @@ import {
   NodeRenderer,
   useLibraryMaterialsVersion,
   useNodeEvents,
+  SCENE_MATERIAL_SHADING as shading,
   useViewer,
 } from '@pascal-app/viewer'
 import { type ComponentProps, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
@@ -133,7 +134,6 @@ const WallRenderer = ({ node }: { node: WallNode }) => {
     }
     return gated
   }, [classifyRayHit, rawHandlers])
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -169,7 +169,7 @@ const WallRenderer = ({ node }: { node: WallNode }) => {
   // biome-ignore lint/correctness/useExhaustiveDependencies: libraryMaterialsVersion invalidates the ref resolution inside createWallExtraSlotMaterials
   const extraMaterials = useMemo(
     () => createWallExtraSlotMaterials(node, shading, sceneMaterials),
-    [node, sceneMaterials, shading, libraryMaterialsVersion],
+    [node, sceneMaterials, libraryMaterialsVersion],
   )
   useEffect(
     () => () => {

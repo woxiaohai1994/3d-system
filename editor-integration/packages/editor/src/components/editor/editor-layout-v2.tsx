@@ -1,10 +1,11 @@
 'use client'
 
-import { type ReactNode, useCallback, useEffect, useRef } from 'react'
+import { getNodePluginId } from '@pascal-app/core'
+import { Activity, type ReactNode, useCallback, useEffect, useRef } from 'react'
 import { useIsMobile } from '../../hooks/use-mobile'
+import { editorHostPanelRegistry } from '../../lib/plugin-panels'
 import useEditor from '../../store/use-editor'
 
-import { TimelineWorkspace } from '../scene-camera/timeline-workspace'
 import { useSidebarStore } from '../ui/primitives/sidebar'
 import { IconRail, type SidebarTab } from '../ui/sidebar/tab-bar'
 import { EditorLayoutMobile } from './editor-layout-mobile'
@@ -44,10 +45,16 @@ function LeftColumn({
     }
   }, [tabs, activePanel, setActivePanel])
 
-  // Leaving the items tab while furnishing should drop back to select mode
+  // An inspector can open a plugin panel and arm its registered tool in the
+  // same interaction. Disarm only when leaving the tool's own workspace.
   useEffect(() => {
     if (activePanel === 'items') return
-    const { phase, mode, setMode } = useEditor.getState()
+    const { phase, mode, tool, setMode } = useEditor.getState()
+    const owner = tool && getNodePluginId(tool)
+    if (
+      owner &&
+      editorHostPanelRegistry.getSnapshot().some((p) => p.id === activePanel && p.pluginId === owner)
+    ) return
     if (phase === 'furnish' && mode === 'build') {
       setMode('select')
     }
@@ -174,7 +181,6 @@ function RightColumn({
   stageOverlay?: ReactNode
 }) {
   return (
-    <TimelineWorkspace>
       <div
         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         style={{
@@ -185,9 +191,9 @@ function RightColumn({
       >
         {/* Viewer toolbar */}
         {(toolbarLeft || toolbarRight) && (
-          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex items-center justify-between gap-2">
+          <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 @container/toolbar flex flex-wrap items-center justify-between gap-2 whitespace-nowrap">
             <div className="pointer-events-auto flex items-center gap-2">{toolbarLeft}</div>
-            <div className="pointer-events-auto flex items-center gap-2">{toolbarRight}</div>
+            <div className="pointer-events-auto ml-auto flex items-center gap-2">{toolbarRight}</div>
           </div>
         )}
         {/* Canvas area. `isolate` matters: drei's `<Html>` computes a z-index
@@ -215,7 +221,6 @@ function RightColumn({
           </div>
         )}
       </div>
-    </TimelineWorkspace>
   )
 }
 
@@ -244,7 +249,7 @@ export function EditorLayoutV2({
   overlays,
   stageOverlay,
 }: EditorLayoutV2Props) {
-  const isCaptureMode = useEditor((s) => s.isCaptureMode)
+  const immersive = useEditor((s) => s.isCaptureMode || s.isFirstPersonMode)
   const isMobile = useIsMobile()
 
   if (isMobile) {
@@ -269,18 +274,22 @@ export function EditorLayoutV2({
 
       {/* Main content: left column + right column */}
       <div className="flex min-h-0 flex-1">
-        {!isCaptureMode && sidebarTabs.length > 0 && (
-          <LeftColumn
-            renderTabContent={renderTabContent}
-            sidebarOverlay={sidebarOverlay}
-            tabs={sidebarTabs}
-          />
+        {/* Preserve the open panel's state but detach its effects and shortcuts.
+            Remounting Build here would re-arm its first tool on every exit. */}
+        {sidebarTabs.length > 0 && (
+          <Activity mode={immersive ? 'hidden' : 'visible'}>
+            <LeftColumn
+              renderTabContent={renderTabContent}
+              sidebarOverlay={sidebarOverlay}
+              tabs={sidebarTabs}
+            />
+          </Activity>
         )}
         <RightColumn
           overlays={overlays}
           stageOverlay={stageOverlay}
-          toolbarLeft={isCaptureMode ? undefined : viewerToolbarLeft}
-          toolbarRight={isCaptureMode ? undefined : viewerToolbarRight}
+          toolbarLeft={immersive ? undefined : viewerToolbarLeft}
+          toolbarRight={immersive ? undefined : viewerToolbarRight}
         >
           {viewerContent}
         </RightColumn>

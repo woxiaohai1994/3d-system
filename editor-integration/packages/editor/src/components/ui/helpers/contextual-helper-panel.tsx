@@ -409,7 +409,7 @@ export function ContextualHelperPanel({
     return null
 
   return (
-    <div className={CONTAINER_CLASS}>
+    <div className={CONTAINER_CLASS} data-contextual-hints="">
       {snapContext ? <SnappingChips context={snapContext} /> : null}
       {continuationContext === 'fence' ? <FenceContinuationChips /> : null}
       {continuationContext && continuationContext !== 'fence' ? (

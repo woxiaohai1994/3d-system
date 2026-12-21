@@ -78,6 +78,7 @@ export function floorplanNavigationPoseToCameraPose(
 }
 
 export type FloorplanCameraSyncBridge = {
+  beginInspection: () => () => void
   receiveCameraPose: (pose: CameraPose) => void
   receiveNavigationPose: (pose: NavigationSyncPose | null) => void
   setActive: (active: boolean) => void
@@ -123,6 +124,7 @@ export function createFloorplanCameraSyncBridge({
   publishNavigationPose: (pose: NavigationSyncPoseInput) => void
 }): FloorplanCameraSyncBridge {
   let active = initialActive
+  let inspecting = false
   let latestCameraPose: CameraPose | null = null
   let pendingNavigationPose: NavigationSyncPose | null = null
   let lastAppliedNavigationRevision = 0
@@ -163,7 +165,18 @@ export function createFloorplanCameraSyncBridge({
   }
 
   return {
+    // A temporary 3D close-up must not replace the user's plan viewport.
+    // The latest target can come from 2D while the 3D render loop is paused.
+    beginInspection: () => {
+      inspecting = true
+      return () => {
+        if (!inspecting) return
+        inspecting = false
+        if (latestCameraPose) applyCameraPose(latestCameraPose)
+      }
+    },
     receiveCameraPose: (pose) => {
+      if (inspecting) return
       latestCameraPose = pose
       if (active && applyPendingNavigationPose()) return
 
@@ -194,6 +207,12 @@ export function createFloorplanCameraSyncBridge({
   }
 }
 
+let liveBridge: FloorplanCameraSyncBridge | undefined
+
+export function beginCameraInspection() {
+  return liveBridge?.beginInspection()
+}
+
 export function useFloorplanCameraSyncBridge() {
   // The compass is portalled into the always-visible viewer area, so its
   // orientation-only 2D pose must still reach the camera while the floorplan
@@ -207,7 +226,14 @@ export function useFloorplanCameraSyncBridge() {
   }
   const bridge = bridgeRef.current
 
-  useEffect(() => subscribeCameraPose(bridge.receiveCameraPose), [bridge])
+  useEffect(() => {
+    liveBridge = bridge
+    const off = subscribeCameraPose(bridge.receiveCameraPose)
+    return () => {
+      off()
+      if (liveBridge === bridge) liveBridge = undefined
+    }
+  }, [bridge])
 
   useEffect(() => subscribeNavigationSyncPose(bridge.receiveNavigationPose), [bridge])
 }

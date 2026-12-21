@@ -16,7 +16,7 @@ import type { AnyNode, AnyNodeId } from '../schema'
 import type { BuildingNode } from '../schema/nodes/building'
 import type { SiteNode } from '../schema/nodes/site'
 import { getLevelElevations } from '../services/storey'
-import { heightAt } from './terrain-field'
+import { heightAt, normalAt } from './terrain-field'
 import { terrainFieldOf } from './terrain-source'
 
 /**
@@ -37,6 +37,15 @@ export const SITE_DATUM_Y = 0
  * that a ground slab (5 cm) still reads as a built surface rather than as terrain.
  */
 export const SITE_DATUM_EPSILON = 1e-4
+
+// A lawn can be drawn by the same slab renderer as a concrete walk.
+// Ground contact is purposeful only for soil explicitly tagged at grade.
+// Do not infer this from a tinted material or a display name.
+export function isSoilCover(node: AnyNode | null | undefined) {
+  if (node?.type !== 'slab' || node.recessed || node.elevation < 0 || node.elevation > node.thickness) return false
+  const part = node.metadata?.assemblyPart ?? node.metadata?.maple
+  return !!part && typeof part === 'object' && 'role' in part && part.role === 'lawn'
+}
 
 /** True when a world-space height is the site datum — i.e. the terrain's plane. */
 export function isSiteDatum(worldY: number): boolean {
@@ -186,6 +195,24 @@ export function terrainSupportLift(
   // The lift is measured from the storey's own base, so a building sited on a
   // datum other than 0 does not double-count it.
   return heightAt(field, worldX, worldZ) - datum.baseWorldY
+}
+
+/** Local orientation for tools that stand on the same surface as levelBaseElevationAt. */
+export function levelBaseNormalAt(
+  nodes: Record<string, AnyNode>,
+  levelId: string,
+  x: number,
+  z: number,
+): [number, number, number] {
+  const site = siteOf(nodes)
+  const field = site && terrainFieldOf(site)
+  const datum = field && levelDatum(nodes, levelId)
+  if (!field || !datum) return [0, 1, 0]
+  const [nx, ny, nz] = normalAt(field, ...levelLocalToWorldXZ(datum.building, x, z))
+  const yaw = datum.building?.rotation?.[1] ?? 0
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw)
+  return [cos * nx - sin * nz, ny, sin * nx + cos * nz]
 }
 
 /**

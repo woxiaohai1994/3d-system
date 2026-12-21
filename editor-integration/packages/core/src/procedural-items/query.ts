@@ -1,4 +1,6 @@
+import { getFloorStackedPosition } from '../hooks/spatial-grid/floor-placed-support'
 import { getFloorPlacedFootprints } from '../hooks/spatial-grid/floor-placed-footprints'
+import { createSnapshotSlabQueries } from '../hooks/spatial-grid/snapshot-slab-queries'
 import { itemOverlapsPolygon } from '../lib/item-polygon-overlap'
 import {
   pointInPolygon as containsPoint,
@@ -167,6 +169,26 @@ function nodeParentFrame(node: AnyNode | ProceduralItemNode, nodes: QueryNodes, 
   }
   return parentFrame
 }
+const slabSnapshots = new WeakMap<QueryNodes, ReturnType<typeof createSnapshotSlabQueries>>()
+
+// Stored positions on floor-placed nodes are relative to their support.
+// Resolve the same visual transform as the renderer, also for detached scenes.
+function supportPosition(node: AnyNode, position: Vec3, nodes: QueryNodes) {
+  if (
+    !node.parentId ||
+    nodes[node.parentId]?.type !== 'level' ||
+    !nodeRegistry.get(node.type)?.capabilities.floorPlaced
+  )
+    return position
+  const scene = nodes as Record<string, AnyNode>
+  let slabQueries = slabSnapshots.get(nodes)
+  if (!slabQueries) {
+    slabQueries = createSnapshotSlabQueries(scene)
+    slabSnapshots.set(nodes, slabQueries)
+  }
+  return getFloorStackedPosition({ node, nodes: scene, position, slabQueries })
+}
+
 export function nodeLevelFrame(id: string, nodes: QueryNodes, seen = new Set<string>()): Frame {
   if (seen.has(id) || seen.size > 32) throw new Error('Cyclic or excessively deep hosting graph')
   const node = nodes[id]
@@ -218,7 +240,10 @@ export function nodeLevelFrame(id: string, nodes: QueryNodes, seen = new Set<str
     const local =
       node.type === 'slab'
         ? IDENTITY_FRAME
-        : frame(transform.position ?? [0, 0, 0], rotation ?? [0, 0, 0])
+        : frame(
+            transform.position ? supportPosition(node, transform.position, nodes) : [0, 0, 0],
+            rotation ?? [0, 0, 0],
+          )
     return node.parentId ? composeFrames(nodeParentFrame(node, nodes, seen), local) : local
   }
   const pose = isProceduralItem(node)

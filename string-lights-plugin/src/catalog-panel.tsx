@@ -1,266 +1,336 @@
 'use client'
-import { type AnyNodeId, NON_PHYSICAL_HOST_KINDS, useScene } from '@pascal-app/core'
+import { InstallScopeControls } from './install-scope'
+import { emitter, type NodeEvent, type AnyNodeId, useScene } from '@pascal-app/core'
 import {
-  ToggleControl,
-  ActionButton,
-  ActionGroup,
-  SliderControl,
+  preloadRegistryToolModules,
   useEditor,
+  useInteractionScope,
+  useSidebarStore,
 } from '@pascal-app/editor'
 import { useViewer } from '@pascal-app/viewer'
+import { Moon, Plus, Sun } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { commitLight } from './commands'
 import { LightControls, useText } from './controls'
-import { beginLightDrawing } from './drawing-session'
+import { chooseFace, isReviewing } from './install-plan'
+import { startSelection } from './host-install'
+import { mountKind } from './quick-layout'
+import LayerList from './layer-list'
+import { StrandTabs, useStrandTab } from './strand-tabs'
+import { PlacedLights } from './placed-lights'
+import { Destination } from './layer-actions'
+import { installationGroup, useLayerView } from './light-layers'
+import { InstalledLights } from './installed-lights'
+import { installedLights } from './installed'
 import { GroupControls } from './group-controls'
-import { STRING_LIGHT_ICON } from './icon'
-import { QuickLighting } from './quick-panel'
+import { LightCameraViews } from './light-camera-views'
+import { BulbModelPicker } from './model-picker'
+import { LightColors, ProductGrid } from './products'
+import { changeDraftProduct } from './quick-install'
+import { chip, InstallParameters, QuickLighting } from './quick-panel'
 import { prepareScatterOnModel } from './scatter-selection'
-import { isStringLight, LIGHT_KIND } from './schema'
+import { isStringLight, LIGHT_KIND, PLUGIN_ID, type LightSettings } from './schema'
+import { ZoneButtons } from './zone-controls'
 import { setDraft, useLightDraft } from './store'
+import { useSupportSelection } from './support-selection'
 import { SurfaceControls } from './surface-controls'
 
 export default function LightCatalogPanel() {
-  const draft = useLightDraft(),
-    selection = useViewer((s) => s.selection),
-    tool = useEditor((s) => s.tool),
-    inPlan = useEditor((s) => s.viewMode === '2d')
+  const t = useText(),
+    draft = useLightDraft(),
+    selection = useViewer((s) => s.selection)
+  const scroll = useRef<HTMLDivElement>(null)
+  const plan = useEditor((s) => s.viewMode === '2d')
+  const tool = useEditor((s) => s.tool),
+    drawing = tool === LIGHT_KIND
+  const id = selection.selectedIds.length === 1 ? selection.selectedIds[0] : null
+  const selected: unknown = useScene((s) => (id ? s.nodes[id as AnyNodeId] : null))
+  const zoneHost = useScene((s) =>
+    draft.settings.lightZone && draft.automatic ? s.nodes[draft.automatic as AnyNodeId] : null,
+  )
   const readOnly = useScene((s) => s.readOnly),
-    t = useText()
-  const rendered = useViewer((v) => v.shading === 'rendered' && v.textures && !v.depthMode)
-  const nodes = useScene((s) => s.nodes)
-  const selectedModels = selection.selectedIds.filter((id) => {
-    const node = nodes[id as AnyNodeId]
-    return node && !isStringLight(node) && !NON_PHYSICAL_HOST_KINDS.includes(node.type)
-  })
-  const selected =
-    selection.selectedIds.length === 1 ? nodes[selection.selectedIds[0] as AnyNodeId] : null
-  const editing = isStringLight(selected) && tool !== LIGHT_KIND
-  const drawing = tool === LIGHT_KIND
-  const path = draft.settings.mode === 'path'
-  const report = (action: () => void) => {
+    rendered = useViewer((s) => s.shading === 'rendered' && s.textures && !s.depthMode)
+  const editing = !drawing && isStringLight(selected) ? selected : null
+  const tab = useStrandTab()
+  const review = useLayerView((s) => s.review)
+  const layersOpen = useLayerView((s) => s.open)
+  const multi = useScene(
+    (s) =>
+      selection.selectedIds.length > 1 &&
+      selection.selectedIds.every((k) => isStringLight(s.nodes[k as AnyNodeId])),
+  )
+  const list = !drawing && (layersOpen || !!editing || multi)
+  const setList = (open: boolean) => {
+    if (open === list) return
+    useLayerView.setState({ open, group: '', multi: false, solo: null })
+    if (!open && (editing || multi)) useViewer.getState().setSelection({ selectedIds: [] })
+  }
+  const [groups, setGroups] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
+  const installed = useScene((s) => (drawing ? null : installedLights(s.nodes)))
+  const disconnected = !editing
+    ? (installed?.all.filter(
+        (n) => n.parentId === selection.levelId && n.missingSupports?.length,
+      ) ?? [])
+    : []
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each selection, tool and tab starts at the top of its own settings.
+  useEffect(() => {
+    if (!list) scroll.current?.scrollTo({ top: 0 })
+  }, [id, drawing, list, tab, review])
+  useEffect(() => {
+    if (drawing || list || readOnly || plan) return
+    void preloadRegistryToolModules(LIGHT_KIND)
+    let active = true
+    function preview(host: NodeEvent['node']) {
+      if (host.type !== 'item' && !mountKind(host)) return
+      // Let both selection routing and the native contact listener finish
+      // before switching tools. The initiating release must not draw a point.
+      queueMicrotask(() => {
+        const editor = useEditor.getState()
+        const ids = useViewer.getState().selection.selectedIds
+        if (
+          !active ||
+          ids.length !== 1 ||
+          ids[0] !== host.id ||
+          editor.mode !== 'select' ||
+          editor.activeSidebarPanel !== PLUGIN_ID + ':panel' ||
+          useSidebarStore.getState().isCollapsed ||
+          useInteractionScope.getState().scope.kind !== 'idle'
+        )
+          return
+        try {
+          startSelection(ids)
+        } catch (error) {
+          useLightDraft.setState({ error: error instanceof Error ? error.message : String(error) })
+        }
+      })
+    }
+    function pick(event: NodeEvent) {
+      const pointer = event.nativeEvent
+      if (pointer?.shiftKey || pointer?.ctrlKey || pointer?.metaKey || pointer?.altKey) return
+      preview(event.node)
+    }
+    const initial = useViewer.getState().selection.selectedIds
+    if (initial.length === 1) {
+      const host = useScene.getState().nodes[initial[0] as AnyNodeId]
+      if (host) preview(host)
+    }
+    emitter.on('node:click', pick)
+    return () => {
+      active = false
+      emitter.off('node:click', pick)
+    }
+  }, [drawing, list, readOnly, plan])
+  const value = draft.settings
+  const report = (fn: () => void) => {
     try {
-      action()
+      fn()
       useLightDraft.setState({ error: '' })
     } catch (e) {
       useLightDraft.setState({ error: e instanceof Error ? e.message : String(e) })
     }
   }
-  const select = (node: { id: string }) => {
-    useEditor.getState().setTool(null)
-    useViewer.getState().setSelection({ selectedIds: [node.id as AnyNodeId] })
-  }
-  const start = () => report(() => beginLightDrawing())
+  const apply = (patch: Partial<LightSettings>) =>
+    report(() => {
+      if (
+        drawing &&
+        (patch.fixture ||
+          patch.asset !== undefined ||
+          (patch.spacing && draft.automatic && value.quickMount === 'path'))
+      ) {
+        if (draft.automatic && (patch.fixture || patch.asset !== undefined))
+          scroll.current?.scrollTo({ top: 0 })
+        changeDraftProduct(patch)
+        if (
+          draft.automatic &&
+          draft.points.length &&
+          draft.install?.face &&
+          !draft.install.editingLine &&
+          !draft.install.manual
+        )
+          chooseFace(draft.install.face, draft.settings.closed)
+      } else setDraft(patch)
+    })
   return (
     <div
-      className="subtle-scrollbar h-full overflow-y-auto text-foreground"
+      className="subtle-scrollbar h-full scroll-pb-14 overflow-y-auto text-foreground"
+      ref={scroll}
       data-string-light-creator
     >
-      <div className="space-y-3 border-b border-border/50 p-3">
-        <div className="flex items-center gap-2">
-          <img src={STRING_LIGHT_ICON} alt="" className="h-8 w-8 object-contain" />
-          <h2 className="text-sm font-medium">{t('灯串', 'String lights')}</h2>
-        </div>
-        {!rendered && !inPlan && (
-          <div className="rounded-md border border-border px-2 py-2 text-xs text-muted-foreground">
-            <p>
-              {t(
-                '渲染视图可预览受光和洗墙灯。',
-                'Rendered view shows light from bulbs and wall washers.',
-              )}
-            </p>
+      <fieldset
+        disabled={readOnly}
+        inert={readOnly || undefined}
+        className="min-w-0 space-y-4 border-0 p-3"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">{t('灯串', 'String lights')}</h2>
+          {list ? (
             <button
               type="button"
-              className="mt-1 rounded bg-secondary px-2 py-1 font-medium text-foreground hover:bg-accent"
+              className="flex items-center gap-1 text-xs"
               onClick={() => {
-                const viewer = useViewer.getState()
-                viewer.setModelAppearance('materials')
-                viewer.setShading('rendered')
+                setList(false)
               }}
             >
-              {t('切换到渲染视图', 'Switch to rendered view')}
+              <Plus size={14} />
+              {t('新建', 'New')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-lg bg-secondary px-2 py-1.5 text-xs"
+            onClick={() => {
+              const viewer = useViewer.getState()
+              viewer.setModelAppearance('materials')
+              viewer.setShading(rendered ? 'solid' : 'rendered')
+            }}
+          >
+            {rendered ? <Sun size={14} /> : <Moon size={14} />}
+            {rendered ? t('建模', 'Model') : t('看灯效', 'Render')}
+          </button>
+        </div>
+        {!drawing && !plan && (
+          <LightCameraViews onView={() => useLayerView.setState({ open: false })} />
+        )}
+        {(draft.error || draft.issue) && (
+          <p
+            role="alert"
+            className="rounded-lg bg-red-400/10 p-2 text-xs leading-relaxed text-red-500 dark:text-red-300"
+          >
+            {draft.error || draft.issue}
+          </p>
+        )}
+        {draft.frameOffer && plan && (
+          <button type="button" className={chip + ' w-full'} onClick={draft.frameOffer.accept}>
+            {draft.frameOffer.door
+              ? t('改挂门框', 'Use door frame')
+              : t('改挂窗框', 'Use window frame')}
+          </button>
+        )}
+        {!drawing && (
+          <div className="flex rounded-lg bg-secondary p-1 text-xs">
+            <button
+              type="button"
+              aria-pressed={!list}
+              className="flex-1 rounded-md py-1.5 aria-pressed:bg-background aria-pressed:shadow-sm"
+              onClick={() => setList(false)}
+            >
+              {t('布置', 'Place')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={list}
+              className="flex-1 rounded-md py-1.5 aria-pressed:bg-background aria-pressed:shadow-sm"
+              onClick={() => setList(true)}
+            >
+              {t('已安装', 'Installed')}
             </button>
           </div>
         )}
-        {draft.error && (
-          <p role="alert" className="text-xs text-destructive">
-            {draft.error}
+        {drawing && draft.install ? <PlacedLights /> : !list && <StrandTabs />}
+        {drawing && isReviewing(draft.install, review) ? null : draft.sampling ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('正在计算枝叶灯位…', 'Placing lights on foliage…')}
           </p>
-        )}
-        <fieldset
-          disabled={readOnly}
-          inert={readOnly || undefined}
-          className="min-w-0 space-y-3 border-0 p-0 disabled:opacity-50 [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-40"
-        >
-          <QuickLighting />
-          {!drawing && <GroupControls report={report} />}
-          {!draft.quick && (
-            <details open={drawing || undefined}>
-              <summary className="cursor-pointer py-2 text-xs">
-                {t('多点绘制与挂点设置', 'Draw multiple points and set supports')}
-              </summary>
-              {drawing ? (
-                <>
-                  <p role="status" className="text-sm font-medium" data-testid="light-drawing-step">
-                    {draft.points.length === 0
-                      ? t('点击第一个挂点', 'Click the first support')
-                      : draft.points.length === 1
-                        ? t('点击下一个挂点', 'Click the next support')
-                        : t(
-                            `已连接 ${draft.points.length} 个挂点，可继续点击或完成`,
-                            `${draft.points.length} supports connected. Add more or finish.`,
-                          )}
-                  </p>
-                  <ActionGroup>
-                    <ActionButton
-                      type="button"
-                      label={t('完成并调整', 'Finish & adjust')}
-                      disabled={path && draft.points.length < 2}
-                      onClick={() => draft.finish?.()}
-                      className="bg-primary text-primary-foreground hover:bg-primary/90"
-                    />
-                    <ActionButton
-                      type="button"
-                      label={t('退出绘制', 'Exit drawing')}
-                      onClick={() => draft.finish?.()}
-                    />
-                  </ActionGroup>
-                </>
-              ) : (
-                <ActionButton
-                  type="button"
-                  label={
-                    editing
-                      ? t('画另一条灯串', 'Draw another string')
-                      : path
-                        ? t('画灯串', 'Draw string lights')
-                        : t('在场景中放置', 'Place in scene')
-                  }
-                  className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
-                  onClick={start}
-                />
-              )}
-              {!editing && path && (
-                <>
-                  <ToggleControl
-                    label={t('挂到物体表面', 'Attach to object surfaces')}
-                    checked={draft.settings.surfaceSnap !== false}
-                    onChange={(surfaceSnap) => setDraft({ surfaceSnap })}
+        ) : list ? (
+          <LayerList />
+        ) : (
+          <>
+            {tab === 'install' && (
+              <>
+                {!draft.nodeId && <Destination />}
+                {!drawing && id && <InstalledLights hostId={id} />}
+                {disconnected.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-orange-500/40 bg-orange-500/10 p-2 text-xs"
+                    onClick={() => {
+                      useSupportSelection.getState().select(n.id, n.missingSupports![0]!)
+                      useViewer.getState().setSelection({ selectedIds: [n.id as AnyNodeId] })
+                    }}
+                  >
+                    <span className="truncate">{n.name || t('灯串', 'String lights')}</span>
+                    <span className="shrink-0">
+                      {t('待重挂', 'Reattach')} · {n.missingSupports!.length} →
+                    </span>
+                  </button>
+                ))}
+                {drawing && draft.install && <InstallScopeControls />}
+                {zoneHost ? (
+                  <ZoneButtons
+                    host={zoneHost}
+                    current={value.lightZone}
+                    onError={(error) => useLightDraft.setState({ error })}
                   />
-                  <SliderControl
-                    label={t('悬空挂点高度', 'Free support height')}
-                    value={draft.elevation}
-                    min={-100}
-                    max={100}
-                    step={0.1}
-                    precision={2}
-                    unit="m"
-                    onChange={(elevation) => useLightDraft.setState({ elevation })}
-                  />
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {inPlan
-                      ? t(
-                          '二维新挂点使用此高度；三维可直接挂到物体表面。',
-                          'New plan supports use this height. In 3D, attach directly to surfaces.',
-                        )
-                      : t(
-                          '物体上按实际高度挂线；空处使用此高度。',
-                          'On objects, use the surface height. In empty space, use this height.',
-                        )}
-                  </p>
-                </>
-              )}
-              {drawing && (
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {path
-                    ? t(
-                        'Enter / 双击完成 · Esc 结束 · ⌘Z / Ctrl+Z 撤销',
-                        'Enter / double-click to finish · Esc to exit · ⌘Z / Ctrl+Z to undo',
-                      )
-                    : t('点击放置 · Esc 退出', 'Click to place · Esc to exit')}
-                </p>
-              )}
-              {!drawing && !editing && selectedModels.length > 0 && (
-                <ActionButton
-                  type="button"
-                  label={
-                    draft.settings.mode === 'scatter'
-                      ? t('在选中灌木布灯', 'Scatter on selected shrub')
-                      : t('仅在选中模型上贴合 / 缠绕', 'Follow / wrap selected model')
-                  }
-                  onClick={() =>
-                    report(() => {
-                      if (draft.settings.mode !== 'scatter') {
-                        beginLightDrawing(selectedModels)
-                        return
-                      }
-                      if (!selection.levelId || selectedModels.length !== 1)
-                        throw new Error(t('请选中一个灌木模型。', 'Select one shrub model.'))
-                      select(
-                        commitLight(
-                          prepareScatterOnModel(
-                            draft.settings,
-                            selection.levelId,
-                            selectedModels[0]!,
-                          ),
-                          selection.levelId,
-                        ),
-                      )
-                    })
-                  }
-                />
-              )}
-              {editing && (
-                <details className="text-xs leading-relaxed text-muted-foreground">
-                  <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-ring">
-                    {t('挂点操作', 'Support controls')}
-                  </summary>
-                  <p className="pt-2">
-                    {inPlan
-                      ? t(
-                          '拖动圆点换位置；展开所选灯串属性，可调整挂点高度、单段下垂和灯泡外观。',
-                          'Drag points to move them. Expand properties to edit heights, span sag and appearance.',
-                        )
-                      : t(
-                          '拖动圆点换位置，竖直箭头调高度，线段中间的手柄调下垂。灯泡、灯距和颜色在所选灯串的属性中调整。',
-                          'Drag a support to move it, its vertical arrow to change height, or a span handle to change sag. Appearance is in the selected string’s properties.',
-                        )}
-                  </p>
-                </details>
-              )}
-            </details>
-          )}
-        </fieldset>
-      </div>
-      {!editing && !draft.quick && (
-        <details open={drawing || undefined}>
-          <summary className="cursor-pointer p-3 text-xs">
-            {t('高级灯串参数', 'Advanced settings')}
-          </summary>
-          <fieldset
-            disabled={readOnly}
-            inert={readOnly || undefined}
-            className="min-w-0 border-0 p-0 disabled:opacity-50"
-          >
-            <LightControls value={draft.settings} onChange={setDraft} />
-            <SurfaceControls value={draft.settings} onChange={setDraft} />
-            {!drawing && (
-              <div className="p-3">
-                <ActionButton
-                  type="button"
-                  label={t('创建示例', 'Create example')}
-                  onClick={() =>
-                    report(() => {
-                      if (!selection.levelId)
-                        throw new Error(t('请先选择一个楼层。', 'Select a level first.'))
-                      select(commitLight(draft.settings, selection.levelId))
-                    })
-                  }
-                />
-              </div>
+                ) : (
+                  <QuickLighting />
+                )}
+              </>
             )}
-          </fieldset>
-        </details>
-      )}
+            {tab === 'product' && <ProductGrid value={value} change={apply} />}
+            <InstallParameters
+              tab={tab}
+              value={drawing ? { ...value, points: draft.points, anchors: draft.anchors } : value}
+              apply={apply}
+            />
+            {tab === 'light' && <LightColors value={value} change={apply} />}
+            {!drawing && tab === 'install' && (
+              <details onToggle={(e) => setGroups(e.currentTarget.open)}>
+                <summary className="cursor-pointer text-xs font-medium">
+                  {t('建筑照明与补装', 'Building lighting')}
+                </summary>
+                <div className="mt-3">{groups && <GroupControls report={report} />}</div>
+              </details>
+            )}
+            {!drawing && tab !== 'shape' && (
+              <details key={tab} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+                <summary className="cursor-pointer text-xs font-medium">
+                  {t('专业设置', 'Advanced')}
+                </summary>
+                {advanced && (
+                  <>
+                    {tab === 'product' && <BulbModelPicker value={value} onChange={apply} />}
+                    <LightControls section={tab} value={value} onChange={apply} />
+                    {tab === 'install' && (
+                      <>
+                        {' '}
+                        <SurfaceControls value={value} onChange={apply} />
+                        <button
+                          type="button"
+                          className={chip + ' w-full'}
+                          onClick={() =>
+                            report(() => {
+                              if (!selection.levelId)
+                                throw new Error(t('请先选择楼层。', 'Select a level.'))
+                              const settings =
+                                id && value.mode === 'scatter'
+                                  ? prepareScatterOnModel(value, selection.levelId, id)
+                                  : value
+                              const node = commitLight(
+                                settings,
+                                selection.levelId,
+                                undefined,
+                                undefined,
+                                installationGroup(),
+                              )
+                              useViewer
+                                .getState()
+                                .setSelection({ selectedIds: [node.id as AnyNodeId] })
+                            })
+                          }
+                        >
+                          {t('按参数创建', 'Create with settings')}
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+              </details>
+            )}
+          </>
+        )}
+      </fieldset>
     </div>
   )
 }

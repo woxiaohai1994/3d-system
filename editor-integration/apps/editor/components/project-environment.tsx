@@ -1,6 +1,6 @@
 'use client'
 import { useEnvironmentStore } from '@environment/store'
-import { getScenePlaybackTime, useScene } from '@pascal-app/core'
+import { getScenePlaybackTime, type SiteNode, useScene } from '@pascal-app/core'
 import {
   DEFAULT_SKY_SETTINGS,
   EnvironmentConfigurationSchema,
@@ -17,6 +17,31 @@ function snapshot() {
   }
 }
 
+// Share the time dial's preview boundary. The native layer reads the live
+// values every frame, while the site and undo history see only the release.
+export function beginAtmosphereDrag(id: SiteNode['id']) {
+  const state = useEnvironmentStore.getState()
+  const site = useScene.getState().nodes[id]
+  if (!site || state.skyScrubbing || useScene.getState().readOnly) return
+  const { skySettings, weatherSettings, environmentEnabled, skyPlaying } = state
+  useEnvironmentStore.setState({ skyScrubbing: true })
+  return (commit: boolean) => {
+    const scene = useScene.getState()
+    const current = scene.nodes[id]
+    // Undo or a remote replacement may have restored a new configuration.
+    const rollback =
+      (!commit || scene.readOnly) &&
+      current &&
+      current.metadata.environment === site.metadata.environment &&
+      current.metadata.legacySky === site.metadata.legacySky
+    useEnvironmentStore.setState(
+      rollback
+        ? { skySettings, weatherSettings, environmentEnabled, skyPlaying, skyScrubbing: false }
+        : { skyScrubbing: false },
+    )
+  }
+}
+
 // Native configuration excludes the enable switch. Keep it beside the snapshot in the
 // site, so undo, remote updates and reopening an old scene restore the same lighting.
 export function bindProjectEnvironment(id: string) {
@@ -30,7 +55,9 @@ export function bindProjectEnvironment(id: string) {
   }
   function restore() {
     const metadata = site()?.metadata
-    if (!metadata) return
+    // The site schema preserves metadata values. Re-importing our own write resets
+    // playback preferences and regenerates every road, even for a clock tick.
+    if (!metadata || metadata.environment === current) return
     const stored = metadata.environment as
       | { enabled?: boolean; configuration?: unknown }
       | undefined
@@ -53,7 +80,7 @@ export function bindProjectEnvironment(id: string) {
               },
             }
           : initial
-    if (JSON.stringify(next) === JSON.stringify(current)) return
+    if (next === current) return
     applying = true
     try {
       importEnvironmentConfiguration(next.configuration)
@@ -80,6 +107,7 @@ export function bindProjectEnvironment(id: string) {
       !target ||
       applying ||
       s.skyPlaying ||
+      s.skyScrubbing ||
       getScenePlaybackTime() !== null ||
       useScene.getState().readOnly
     )
@@ -93,6 +121,7 @@ export function bindProjectEnvironment(id: string) {
       s.surroundingsSeed === prev.surroundingsSeed &&
       s.surroundingsPreset === prev.surroundingsPreset &&
       s.frontageContexts === prev.frontageContexts &&
+      s.skyScrubbing === prev.skyScrubbing &&
       s.skyPlaying === prev.skyPlaying
     )
       return

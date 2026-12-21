@@ -25,14 +25,14 @@ import { continuationContextOf } from '../../../lib/continuation'
 import { canDirectMoveNode, canDirectRotateNode } from '../../../lib/direct-manipulation'
 import type { ReshapeKind } from '../../../lib/interaction/scope'
 import { isFreshPlacementMetadata } from '../../../lib/placement-metadata'
+import { useI18n } from '../../../i18n'
+import { selectionGrouping, selectsMemberOnClick } from '../../../lib/selection-grouping'
 import { snapContextOf } from '../../../lib/snapping-mode'
 import useEditor, { getActiveContinuationContext } from '../../../store/use-editor'
 import useInteractionScope, {
   useActiveHandleDrag,
   useMovingNode,
 } from '../../../store/use-interaction-scope'
-import { useSceneAnimation } from '../../scene-animation/store'
-import { useObjectMotion } from '../../scene-camera/motion-object-store'
 import { BuildingHelper } from './building-helper'
 import { ContextualHelperPanel } from './contextual-helper-panel'
 import { ItemHelper } from './item-helper'
@@ -142,8 +142,6 @@ export function HelperManager() {
     s.viewMode !== '2d' && s.movingNodeOrigin !== '2d' && !s.placementDragMode)
   const activeHandleDrag = useActiveHandleDrag()
   const selectedIds = useViewer((s) => s.selection.selectedIds)
-  const timelineCamera = useSceneAnimation((s) => s.open && !!s.cameraId)
-  const editingObject = useObjectMotion((s) => !!s.nodeId)
   const isMobile = useIsMobile()
   const modifiers = useActiveModifierKeys()
   const selectedNodes = useScene(
@@ -189,6 +187,7 @@ export function HelperManager() {
     () => getActiveContinuationContext(),
     [scope, mode, tool],
   )
+  const { locale } = useI18n()
   const selectModeHints = useMemo(() => {
     const single = selectedNodes.length === 1 ? selectedNodes[0] : null
     const mepSelection =
@@ -197,7 +196,7 @@ export function HelperManager() {
         : single?.type === 'duct-fitting' || single?.type === 'pipe-fitting'
           ? 'fitting'
           : null
-    return resolveSelectModeHelpHints({
+    const hints = resolveSelectModeHelpHints({
       selectedCount: selectedNodes.length,
       hasMovableSelection: selectedNodes.some((node) => canDirectMoveNode(node)),
       hasRotatableSelection: selectedNodes.some((node) => canDirectRotateNode(node)),
@@ -205,11 +204,20 @@ export function HelperManager() {
       shiftPressed: modifiers.shift,
       mepSelection,
     })
-  }, [modifiers.command, modifiers.shift, selectedNodes])
+    if (selectedNodes.length > 1 && selectionGrouping(selectedNodes)) {
+      const pickMember = selectsMemberOnClick(selectedIds, useScene.getState().nodes)
+      for (const hint of hints) {
+        if (pickMember && hint.label === 'Click or drag the selection to move it as one')
+          hint.label = locale === 'zh-CN' ? '单击选中一条，拖动整体移动' : 'Click one to select it, drag to move all'
+        if (hint.label === 'Group selection (session only)') hint.label = 'Group selection'
+        if (hint.label === 'Ungroup session selection') hint.label = 'Ungroup selection'
+      }
+    }
+    return hints
+  }, [modifiers.command, modifiers.shift, selectedNodes, selectedIds, locale])
 
   if (
-    (selectedNodes.length === 1 && selectedNodes[0]?.type === 'scene-camera') ||
-    (timelineCamera && !editingObject)
+    (selectedNodes.length === 1 && selectedNodes[0]?.type === 'scene-camera')
   )
     return null
 

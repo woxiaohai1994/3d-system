@@ -1,6 +1,13 @@
 import { create } from 'zustand'
 
-export type WalkthroughInteract = { label: string; verb: string } | null
+export type WalkthroughInteract = {
+  label: string
+  verb: string
+  target?: string
+  alternate?: string
+  operate?: string
+  hint?: boolean
+} | null
 
 export type FirstPersonHudState = {
   floorLabel: string | null
@@ -23,6 +30,9 @@ export const useFirstPersonHud = create<FirstPersonHudState>((set) => ({
       if (
         floorLabel === state.floorLabel &&
         zoneLabel === state.zoneLabel &&
+        interact?.target === state.interact?.target &&
+        interact?.alternate === state.interact?.alternate &&
+        interact?.operate === state.interact?.operate &&
         interact?.label === state.interact?.label &&
         interact?.verb === state.interact?.verb
       ) {

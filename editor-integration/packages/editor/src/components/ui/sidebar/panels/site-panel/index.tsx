@@ -61,6 +61,7 @@ import { useUploadStore } from '../../../../../store/use-upload'
 import { MetricControl } from '../../../controls/metric-control'
 import { LevelDuplicateDialog } from '../../../level-duplicate-dialog'
 import { InlineRenameInput } from './inline-rename-input'
+import { SiteTree } from './tree-badges'
 import { focusTreeNode, TreeNode, TreeNodeWrapper } from './tree-node'
 import { TreeNodeDragProvider } from './tree-node-drag'
 import { ZoneMembershipCheckbox } from './zone-membership-checkbox'
@@ -1810,7 +1811,7 @@ export function SitePanel({ projectId, onUploadAsset, onDeleteAsset }: SitePanel
 
   return (
     <LayoutGroup>
-      <div className="flex h-full flex-col">
+      <SiteTree>
         {/* Site Header */}
         {siteNode && (
           <motion.div
@@ -1895,7 +1896,7 @@ export function SitePanel({ projectId, onUploadAsset, onDeleteAsset }: SitePanel
             </div>
           )}
         </motion.div>
-      </div>
+      </SiteTree>
     </LayoutGroup>
   )
 }

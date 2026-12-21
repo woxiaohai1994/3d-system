@@ -26,7 +26,7 @@ import {
   Vector3,
 } from 'three'
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import { applyMaterialPresetToMaterials } from '../../lib/materials'
+import { applyMaterialPresetToMaterials, SCENE_MATERIAL_SHADING } from '../../lib/materials'
 import { getWallHideState, runWallCutoutFrame, WALL_CUTOUT_FRAME_PRIORITY } from './wall-cutout'
 import { sameMaterialArray, WallCutoutCache, type WallCutoutViewerState } from './wall-cutout-cache'
 import { getMaterialsForWall } from './wall-materials'
@@ -581,8 +581,11 @@ describe('WallCutoutCache', () => {
     const { node, mesh } = addWall()
     viewerStore.setState({ wallMode: 'up' })
     cache.update(camera, 1)
+    const retained = mesh.material
+    viewerStore.setState({ shading: 'rendered' })
+    cache.update(camera, 1.005)
+    expect(mesh.material).toBe(retained)
     const patches = [
-      { shading: 'rendered' as const },
       { colorPreset: 'white' as const },
       { sceneTheme: 'dark' },
       { textures: true },
@@ -596,7 +599,7 @@ describe('WallCutoutCache', () => {
           mesh.material,
           getMaterialsForWall(
             node,
-            v.shading,
+            SCENE_MATERIAL_SHADING,
             v.textures,
             v.colorPreset,
             v.sceneTheme,
@@ -666,7 +669,7 @@ describe('WallCutoutCache', () => {
     const viewer = viewerStore.getState()
     const source = getMaterialsForWall(
       node,
-      viewer.shading,
+      SCENE_MATERIAL_SHADING,
       viewer.textures,
       viewer.colorPreset,
       viewer.sceneTheme,

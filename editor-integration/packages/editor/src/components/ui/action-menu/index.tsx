@@ -1,12 +1,14 @@
 'use client'
 
-import { useScene } from '@pascal-app/core'
+import { nodeRegistry, useScene } from '@pascal-app/core'
 import { useViewer } from '@pascal-app/viewer'
 import { motion } from 'motion/react'
+import { lazy, Suspense, useMemo } from 'react'
 import { TooltipProvider } from './../../../components/ui/primitives/tooltip'
 import { useIsMobile } from './../../../hooks/use-mobile'
 import { useReducedMotion } from './../../../hooks/use-reduced-motion'
 import { shouldShowEditingControls } from './../../../lib/interaction/overlay-policy'
+import { preloadedComponent } from '../../../lib/preloaded-component'
 import { cn } from './../../../lib/utils'
 import useEditor from './../../../store/use-editor'
 import { CameraActions } from './camera-actions'
@@ -20,6 +22,12 @@ const MOBILE_BOTTOM_OFFSET = 24
 
 export function ActionMenu({ className }: { className?: string }) {
   const isMobile = useIsMobile()
+  const tool=useEditor(s=>s.tool)
+  const actions=tool ? nodeRegistry.get(tool)?.drafting?.actions : undefined
+  const DraftActions = useMemo(
+    () => actions ? (preloadedComponent(actions) ?? lazy(actions)) : null,
+    [actions],
+  )
   const readOnly = useScene((s) => s.readOnly)
   const hasSelectionOnMobile = useViewer((s) => isMobile && s.selection.selectedIds.length > 0)
   const hasReferenceOnMobile = useEditor((s) => isMobile && Boolean(s.selectedReferenceId))
@@ -36,9 +44,7 @@ export function ActionMenu({ className }: { className?: string }) {
   // menu is irrelevant.
   if (
     !shouldShowEditingControls(readOnly) ||
-    hasSelectionOnMobile ||
-    hasReferenceOnMobile ||
-    isContextualPanelOnMobile
+    (!DraftActions && (hasSelectionOnMobile || hasReferenceOnMobile || isContextualPanelOnMobile))
   ) {
     return null
   }
@@ -62,7 +68,7 @@ export function ActionMenu({ className }: { className?: string }) {
         style={isMobile ? { bottom: MOBILE_BOTTOM_OFFSET } : undefined}
         transition={transition}
       >
-        {isMobile ? (
+        {DraftActions ? (<Suspense fallback={null}><DraftActions /></Suspense>) : isMobile ? (
           <div className="flex flex-col items-stretch gap-0.5 px-2 py-1.5">
             {/* Row 1: control modes only */}
             <div className="flex items-center justify-center gap-1">

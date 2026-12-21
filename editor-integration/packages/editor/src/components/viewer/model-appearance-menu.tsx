@@ -1,9 +1,10 @@
 'use client'
 
 import { useViewer } from '@pascal-app/viewer'
-import { Box, Contrast, Palette } from 'lucide-react'
+import { Box, Contrast, Lightbulb, Palette } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import {
+  DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -21,6 +22,7 @@ const MODES = [
 export function ModelAppearanceMenu() {
   const { t } = useI18n()
   const textures = useViewer((s) => s.textures)
+  const keepLightsInClay = useViewer((s) => s.keepLightsInClay)
   const depthMode = useViewer((s) => s.depthMode)
   const depthRange = useViewer((s) => s.depthRange)
   const mode = depthMode ? 'depth' : textures ? 'materials' : 'clay'
@@ -53,6 +55,15 @@ export function ModelAppearanceMenu() {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem
+          checked={keepLightsInClay}
+          onCheckedChange={(checked) => useViewer.getState().setKeepLightsInClay(checked === true)}
+          onSelect={(event) => event.preventDefault()}
+        >
+          <Lightbulb className="h-4 w-4" />
+          {t('Keep lights in clay mode')}
+        </DropdownMenuCheckboxItem>
         {depthMode && (
           <>
             <DropdownMenuSeparator />

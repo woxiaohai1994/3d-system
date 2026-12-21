@@ -11,7 +11,7 @@ export function seededRandom(seed: number) {
   }
 }
 export function bulbColor(
-  settings: Pick<LightSettings, 'colors' | 'colorRule' | 'blockSize' | 'smart' | 'seed'>,
+  settings: Pick<LightSettings, 'colors' | 'colorRule' | 'blockSize' | 'seed'>,
   index: number,
   total: number,
 ): string {
@@ -21,9 +21,7 @@ export function bulbColor(
   if (settings.colorRule === 'blocks')
     return colors[Math.floor(index / settings.blockSize) % colors.length]!
   if (settings.colorRule === 'random')
-    return settings.smart
-      ? colors[Math.floor(seededRandom(settings.seed + index * 7919)() * colors.length)]!
-      : colors[index % colors.length]!
+    return colors[Math.floor(seededRandom(settings.seed + index * 7919)() * colors.length)]!
   const p = (index / Math.max(1, total - 1)) * (colors.length - 1)
   const a = Math.floor(p)
   return `#${new Color(colors[a]).lerp(new Color(colors[Math.min(a + 1, colors.length - 1)]), p - a).getHexString()}`

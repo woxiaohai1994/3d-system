@@ -1,7 +1,6 @@
 'use client'
 
 import { flushSync } from 'react-dom'
-import { requestWalkthroughPointerLock } from '../lib/walkthrough-pointer-lock'
 import useEditor from '../store/use-editor'
 import { ViewerControlsBar } from './viewer/viewer-controls-bar'
 import { ViewerSceneHeader } from './viewer/viewer-scene-header'
@@ -38,7 +37,6 @@ export const ViewerOverlay = ({
         canShowScans={canShowScans}
         onWalkthroughToggle={() => {
           flushSync(() => useEditor.getState().setFirstPersonMode(true))
-          requestWalkthroughPointerLock()
         }}
       />
     ) : null}

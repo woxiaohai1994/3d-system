@@ -24,6 +24,7 @@ import { validateToolArguments } from '../../packages/editor/src/components/ai/t
 import { buildMutationCommands } from '../../packages/editor/src/components/ai/preview/confirm-operations'
 import { SceneEditAdapter } from '../../packages/editor/src/integrations/pascal/scene-edit-adapter'
 import { appendLightPoint, endLightPath } from '../../../string-lights-plugin/src/drafting'
+import { finishLightDrawing } from '../../../string-lights-plugin/src/drawing-session'
 import { useLightDraft } from '../../../string-lights-plugin/src/store'
 import { LightSettings } from '../../../string-lights-plugin/src/schema'
 
@@ -68,69 +69,51 @@ afterEach(() => {
   globalThis.cancelAnimationFrame = oldCancel
 })
 
-test('drawing commits each span to one node and stopping retains only clicked points', () => {
-  appendLightPoint([0, 2, 0], [], level.id)
-  expect(Object.values(useScene.getState().nodes).filter(isStringLight)).toHaveLength(0)
-  appendLightPoint([4, 2, 0], [], level.id)
-  const id = useLightDraft.getState().nodeId! as AnyNode['id']
-  expect(useScene.getState().nodes[id]).toMatchObject({
-    points: [
-      [0, 2, 0],
-      [4, 2, 0],
-    ],
-  })
-  appendLightPoint([4, 2, 4], [], level.id)
-  expect(Object.values(useScene.getState().nodes).filter(isStringLight)).toHaveLength(1)
-  const committed = useScene.getState().nodes[id]
-  expect(committed).toMatchObject({
-    points: [
-      [0, 2, 0],
-      [4, 2, 0],
-      [4, 2, 4],
-    ],
-  })
-  useLiveNodeOverrides.getState().set(id, {
-    points: [
-      [0, 2, 0],
-      [99, 2, 99],
-    ],
-  })
-  endLightPath()
-  expect(useLiveNodeOverrides.getState().get(id)).toBeUndefined()
-  expect(useScene.getState().nodes[id]).toEqual(committed)
+test('a drawing stays in the draft until completion, then undoes and redoes as one object', () => {
+  const lights = () => Object.values(useScene.getState().nodes).filter(isStringLight)
+  appendLightPoint([0, 2, 0], [])
+  expect(lights()).toHaveLength(0)
+  appendLightPoint([4, 2, 0], [])
+  expect(useLightDraft.getState().points).toHaveLength(2)
+  appendLightPoint([4, 2, 4], [])
+  const points = [[0, 2, 0], [4, 2, 0], [4, 2, 4]]
+  expect(useLightDraft.getState().points).toEqual(points)
+  expect(lights()).toHaveLength(0)
+  expect(useScene.temporal.getState().pastStates).toHaveLength(0)
+  expect(finishLightDrawing()).toBe(true)
+  expect(lights()).toHaveLength(1)
+  const committed = lights()[0]!
+  expect(committed.points).toEqual(points)
   expect(useLightDraft.getState().points).toEqual([])
+  expect(useScene.temporal.getState().pastStates).toHaveLength(1)
   useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[id]).toMatchObject({
-    points: [
-      [0, 2, 0],
-      [4, 2, 0],
-    ],
-  })
-  useScene.temporal.getState().undo()
-  expect(useScene.getState().nodes[id]).toBeUndefined()
+  expect(lights()).toHaveLength(0)
   useScene.temporal.getState().redo()
-  expect(useScene.getState().nodes[id]).toMatchObject({
-    points: [
-      [0, 2, 0],
-      [4, 2, 0],
-    ],
-  })
-  appendLightPoint([8, 2, 0], [], level.id)
-  appendLightPoint([8, 2, 4], [], level.id)
-  expect(useLightDraft.getState().nodeId).not.toBe(id)
-  expect(Object.values(useScene.getState().nodes).filter(isStringLight)).toHaveLength(2)
+  expect(lights()).toEqual([committed])
+
+  // Stopping a live edit discards the moving preview, keeping all finished clicks.
+  useLightDraft.setState({ nodeId: committed.id })
+  useLiveNodeOverrides.getState().set(committed.id, { points: [[0, 2, 0], [99, 2, 99]] })
+  endLightPath()
+  expect(useLiveNodeOverrides.getState().get(committed.id)).toBeUndefined()
+  expect(lights()).toEqual([committed])
+  appendLightPoint([8, 2, 0], [])
+  appendLightPoint([8, 2, 4], [])
+  expect(finishLightDrawing()).toBe(true)
+  expect(lights()).toHaveLength(2)
 })
 
 test('stopping after a start point creates nothing; duplicate clicks create no history', () => {
-  appendLightPoint([0, 2, 0], [], level.id)
-  appendLightPoint([0, 2, 0], [], level.id)
+  appendLightPoint([0, 2, 0], [])
+  appendLightPoint([0, 2, 0], [])
   endLightPath()
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   expect(Object.values(useScene.getState().nodes).filter(isStringLight)).toHaveLength(0)
-  appendLightPoint([0, 2, 0], [], level.id)
-  appendLightPoint([2, 2, 0], [], level.id)
+  appendLightPoint([0, 2, 0], [])
+  appendLightPoint([2, 2, 0], [])
   const history = useScene.temporal.getState().pastStates.length
-  appendLightPoint([2, 2, 0], [], level.id)
+  appendLightPoint([2, 2, 0], [])
+  expect(useLightDraft.getState().points).toHaveLength(2)
   expect(useScene.temporal.getState().pastStates).toHaveLength(history)
 })
 
@@ -210,18 +193,14 @@ test('disabled plugin, readonly scenes and unrecognized assets fail before mutat
   expect(preparePluginAction({ ...call, input: {} }).errorReason).toContain('read-only')
 })
 
-test('AI creates independent bulb heads and seeded mounting variation through the shared transaction', () => {
+test('AI creates a C6 on its matching wire with seeded variation through the shared transaction', () => {
   const operation = preparePluginAction({
     tool: 'plugin_action',
     pluginId: PLUGIN_ID,
     action: 'create',
     input: {
       bulbHead: 'c6',
-      arrangement: 'alternating',
-      orientation: 'branch',
-      sidePattern: 'random',
-      leftProbability: 0.3,
-      mountJitter: 0.4,
+      jacket: 'clear',
       axialJitter: 0.8,
       seed: 73,
     },
@@ -234,10 +213,9 @@ test('AI creates independent bulb heads and seeded mounting variation through th
   const saved = JSON.parse(JSON.stringify(useScene.getState().nodes[receipt.createdIds[0]!]))
   expect(saved).toMatchObject({
     bulbHead: 'c6',
-    arrangement: 'alternating',
-    sidePattern: 'random',
-    leftProbability: 0.3,
-    mountJitter: 0.4,
+    wire: 'twist',
+    jacket: 'clear',
+    bulbSize: 0.0095,
     axialJitter: 0.8,
     seed: 73,
   })
@@ -247,14 +225,12 @@ test('AI creates independent bulb heads and seeded mounting variation through th
   expect(useScene.getState().nodes[receipt.createdIds[0]!]).toEqual(saved)
 })
 
-test('AI respects fixed product facts and requires smart mode for random colors', () => {
+test('AI respects fixed product facts and allows random colors without a controller flag', () => {
   const call = { tool: 'plugin_action' as const, pluginId: PLUGIN_ID, action: 'create' }
   expect(preparePluginAction({ ...call, input: { sizeJitter: 0.3 } }).status).toBe('invalid')
   expect(preparePluginAction({ ...call, input: { irregularity: 0.3 } }).status).toBe('invalid')
-  expect(preparePluginAction({ ...call, input: { colorRule: 'random' } }).status).toBe('invalid')
-  expect(preparePluginAction({ ...call, input: { smart: true, colorRule: 'random' } }).status).toBe(
-    'valid',
-  )
+  expect(preparePluginAction({ ...call, input: { colorRule: 'random' } }).status).toBe('valid')
+  expect(preparePluginAction({ ...call, input: { smart: true } }).status).toBe('invalid')
   const operation = preparePluginAction({
     ...call,
     input: { naturalness: 0.8, bulbSize: 0.022, spacing: 0.4, colorRule: 'sequence' },
@@ -269,13 +245,12 @@ test('AI respects fixed product facts and requires smart mode for random colors'
   )
   expect(useScene.getState().nodes[receipt.createdIds[0]!]).toMatchObject({
     naturalness: 0.8,
-    bulbSize: 0.022,
+    wire: 'outdoor',
+    bulbHead: 's14',
+    bulbSize: 0.0558,
     spacing: 0.4,
     colorRule: 'sequence',
-    smart: false,
-    sizeJitter: 0,
-    irregularity: 0,
-    mountJitter: (0.8 * Math.PI) / 2,
+    axialJitter: 0.8 * Math.PI,
   })
 })
 
@@ -301,7 +276,7 @@ test('AI reuses a published model asset and rejects it after it leaves the libra
       tool: 'plugin_action' as const,
       pluginId: PLUGIN_ID,
       action: 'create',
-      input: { mode: 'wrap', style: 'c9', assetId: 'imported-c9-test', seed: 17 },
+      input: { mode: 'wrap', assetId: 'imported-c9-test', seed: 17 },
     }
     const operation = preparePluginAction(call)
     expect(describeAIPlugins()).toContain('imported-c9-test')
@@ -406,7 +381,7 @@ test('AI-created supports capture the same deformation binding as manual creatio
     [2, 2, 0],
     [4, 2, 0],
   ])
-  expect([light.spacing, light.bulbSize, light.seed]).toEqual([0.35, 0.045, 47])
+  expect([light.spacing, light.bulbSize, light.seed]).toEqual([0.35, 0.0558, 47])
 })
 
 test('AI blend creation and detachment use current attached boundary positions without a 3D renderer', async () => {

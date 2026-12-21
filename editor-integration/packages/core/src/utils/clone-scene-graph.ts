@@ -18,59 +18,15 @@ export type SceneGraph = {
   installedPlugins?: string[]
 }
 
-/** Key snapshots use the animated node's reference contract, not the site's. */
-function remapAnimatedProperties(
-  node: AnyNode,
-  nodes: Record<string, AnyNode>,
-  ids: ReadonlyMap<string, string>,
-): AnyNode {
-  if (node.type !== 'site' || !node.animation) return node
-  const remapTrack = <T extends { nodeId: string; points: { values?: Record<string, unknown> }[] }>(
-    track: T,
-  ): T => {
-    const source = nodes[track.nodeId]
-    if (!source) return track
-    return {
-      ...track,
-      points: track.points.map((point) => {
-        if (!point.values) return point
-        const remapped = remapRegisteredNodeReferences(
-          { ...source, ...point.values } as AnyNode,
-          ids,
-        ) as Record<string, unknown>
-        const values = Object.fromEntries(
-          Object.keys(point.values).map((key) => [key, remapped[key]]),
-        )
-        for (const key of [
-          'wallId',
-          'roofSegmentId',
-          'hostRoofId',
-          'hostRoofSegmentId',
-          'supportSlabId',
-          'deckSlabId',
-        ])
-          if (typeof values[key] === 'string') values[key] = ids.get(values[key]) ?? values[key]
-        return { ...point, values }
-      }),
-    } as T
-  }
-  return {
-    ...node,
-    animation: {
-      ...node.animation,
-      ...(node.animation.cameraRanges
-        ? {
-            cameraRanges: Object.fromEntries(
-              Object.entries(node.animation.cameraRanges).map(([id, range]) => [
-                ids.get(id) ?? id,
-                range,
-              ]),
-            ),
-          }
-        : {}),
-      tracks: node.animation.tracks.map(remapTrack),
-    },
-  }
+function remapStudio(node: AnyNode, ids: ReadonlyMap<string, string>): AnyNode {
+  if (node.type !== 'site' || !node.studio) return node
+  const studio = JSON.parse(JSON.stringify(node.studio), (key, v) => {
+    if ((key !== 'look' && key !== 'follow') || typeof v !== 'string' || !v.startsWith('#['))
+      return v
+    const [id, ...point] = JSON.parse(v.slice(1))
+    return '#' + JSON.stringify([ids.get(id) ?? id, ...point])
+  })
+  return { ...node, studio }
 }
 
 /**
@@ -108,11 +64,7 @@ export function cloneSceneGraph(sceneGraph: SceneGraph): SceneGraph {
   for (const [oldId, node] of Object.entries(nodes)) {
     const newId = idMap.get(oldId)! as AnyNodeId
     const snapshot = snapshotNodeForCopy(node, nodes)
-    let clonedNode = remapAnimatedProperties(
-      structuredClone({ ...snapshot, id: newId }) as AnyNode,
-      nodes,
-      idMap,
-    )
+    let clonedNode = remapStudio(structuredClone({ ...snapshot, id: newId }) as AnyNode, idMap)
 
     // Remap parentId
     if (clonedNode.parentId && typeof clonedNode.parentId === 'string') {
@@ -325,11 +277,7 @@ export function cloneLevelSubtree(
 
     // JSON roundtrip: safely strips functions, Object3D, circular refs, etc.
     const snapshot = snapshotNodeForCopy(node, nodes)
-    let cloned = remapAnimatedProperties(
-      JSON.parse(JSON.stringify(snapshot)) as AnyNode,
-      nodes,
-      idMap,
-    )
+    let cloned = remapStudio(JSON.parse(JSON.stringify(snapshot)) as AnyNode, idMap)
     ;(cloned as Record<string, unknown>).id = newId
 
     // Remap parentId — but only for descendants, not the level node itself

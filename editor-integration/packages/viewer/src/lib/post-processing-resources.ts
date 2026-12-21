@@ -8,6 +8,7 @@ export class PostProcessingResources {
   readonly passes: PassNode[] = []
   outline: { dispose(): void } | null = null
   pipeline: RenderPipeline | null = null
+  glow: { dispose(): void } | null = null
 
   dispose() {
     this.layerIndex?.dispose()
@@ -16,6 +17,8 @@ export class PostProcessingResources {
     this.passes.length = 0
     this.outline?.dispose()
     this.outline = null
+    this.glow?.dispose()
+    this.glow = null
     this.pipeline?.dispose()
     this.pipeline = null
   }

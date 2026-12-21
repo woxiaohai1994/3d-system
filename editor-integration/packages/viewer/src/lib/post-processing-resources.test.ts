@@ -38,6 +38,8 @@ test('runtime disposal releases targets, observers and retained roots; later tea
   f.resources.pipeline = pipeline
   const pipelineDispose = mock(pipeline.dispose.bind(pipeline))
   pipeline.dispose = pipelineDispose
+  const glowDispose = mock(() => {})
+  f.resources.glow = { dispose: glowDispose }
   const outlineDispose = mock(() => {})
   f.resources.outline = { dispose: outlineDispose }
   const frame = new NodeFrame()
@@ -76,6 +78,7 @@ test('runtime disposal releases targets, observers and retained roots; later tea
   expect(Object.getOwnPropertyDescriptor(f.mesh.layers, 'mask')?.get).toBeUndefined()
   cleanup()
   for (const dispose of f.targetDisposals) expect(dispose).toHaveBeenCalledTimes(1)
+  expect(glowDispose).toHaveBeenCalledTimes(1)
   expect(pipelineDispose).toHaveBeenCalledTimes(1)
   expect(outlineDispose).toHaveBeenCalledTimes(1)
 })

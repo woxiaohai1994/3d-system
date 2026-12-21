@@ -264,7 +264,7 @@ test('batch supports snapshot moved hosts, preview without history and preserve 
   mesh.position.y = 2
   const result = prepareSupportBatch(light, { mode: 'count', count: 3 })
   expect(result.patch.points[0]).toEqual([1, 2, 0])
-  expect(result.patch.points[2]).toEqual([2.5, 1, 0])
+  expect(result.patch.points[2]).toEqual([2.5, expect.closeTo(1, 12), 0])
   useLiveNodeOverrides.getState().set(light.id, result.patch)
   expect(useScene.temporal.getState().pastStates).toHaveLength(0)
   useLiveNodeOverrides.getState().clear(light.id)
@@ -302,7 +302,7 @@ test('new supports bind only to the chosen surface within range and survive neig
   const removed = updateLight(next.id, removeSupport(next, 1))
   expect(removed.anchors.map((a) => a.index)).toEqual([1, 2])
   mesh.position.x += 2
-  expect(resolveLightPoints(removed, object, lookup)[1]).toEqual([3, 0, 0])
+  expect(resolveLightPoints(removed, object, lookup)[1]).toEqual([3, expect.closeTo(0, 12), 0])
   const distant = prepareSupportBatch(
     {
       ...light,

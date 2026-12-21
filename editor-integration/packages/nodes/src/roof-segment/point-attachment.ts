@@ -7,6 +7,21 @@ import { getRoofTopSurfaceY } from '../shared/roof-surface'
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 export const roofPointAttachment: PointAttachmentProvider<RoofSegmentNode> = {
+  boundaryFields: [
+    'position',
+    'rotation',
+    'visible',
+    'roofType',
+    'width',
+    'depth',
+    'wallHeight',
+    'pitch',
+    'overhang',
+    'trim',
+    'wallThickness',
+    'deckThickness',
+    'shingleThickness',
+  ],
   capture(node, [x, y, z]) {
     const b = getRoofSegmentVisibleTopBounds(node)
     let px = clamp(x, b.minX, b.maxX),

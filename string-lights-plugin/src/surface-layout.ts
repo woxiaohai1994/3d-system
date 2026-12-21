@@ -1,16 +1,11 @@
 import { type AnyNodeId, sceneRegistry } from '@pascal-app/core'
-import {
-  createSceneSurfaceQuery,
-  createSceneSurfaceProximityQuery,
-  sceneSurfaceBounds,
-} from '@pascal-app/editor/surfaces'
-import { Matrix4, Object3D, Quaternion, Vector3 } from 'three'
-import { lightSurfaceScope } from './surface-scope'
-import { currentSupportPath } from './support-edit'
-import { followSurface, wrapSurface, type SurfaceDirection } from './surface-path'
+import { createSceneSurfaceQuery, sceneSurfaceBounds } from '@pascal-app/editor/surfaces'
+import { Matrix3, Matrix4, Object3D, Quaternion, Vector3 } from 'three'
+import { buildCable } from './layout'
 import { isStringLight, type LightSettings, type Vec3 } from './schema'
-import { lampCollisionBounds } from './geometry'
-import { checkLightSurfaceClearance } from './surface-clearance'
+import { currentSupportPath } from './support-edit'
+import { followSurface, type SurfaceDirection, wrapSurface } from './surface-path'
+import { lightSurfaceScope } from './surface-scope'
 
 export type SurfaceLayoutOptions = {
   kind: 'follow' | 'wrap'
@@ -72,7 +67,7 @@ export function surfaceOptionsFromSupports(value: LightSettings, parentId: strin
 }
 export const defaultSurfaceLayout: SurfaceLayoutOptions = {
   kind: 'follow',
-  clearance: 0.04,
+  clearance: 0,
   step: 0.15,
   range: 0.3,
   direction: 'nearest',
@@ -92,10 +87,9 @@ export function prepareSurfaceLayout(
   options: SurfaceLayoutOptions,
   resolved = false,
 ) {
+  if (value.foliage) throw new Error('请通过「调整枝叶范围」重新布灯。')
   if (!value.surfaceTargets.length) throw new Error('请先选择交互模型。')
   const scope = lightSurfaceScope(value, parentId)
-  const bounds = sceneSurfaceBounds(scope)
-  if (!bounds) throw new Error('所选模型还没有可查询的表面，请等待模型加载。')
   const parent = sceneRegistry.nodes.get(parentId as AnyNodeId)
   if (!parent) throw new Error('请等待楼层加载。')
   parent.updateWorldMatrix(true, false)
@@ -106,13 +100,12 @@ export function prepareSurfaceLayout(
   light.updateMatrix()
   light.matrixWorld.multiplyMatrices(parent.matrixWorld, light.matrix)
   const inverse = light.matrixWorld.clone().invert()
-  const cast = createSceneSurfaceQuery(scope)
-  const proximity = createSceneSurfaceProximityQuery(scope)
-  const bulbBounds = lampCollisionBounds(
-    value,
-    isStringLight(value) ? sceneRegistry.nodes.get(value.id) : undefined,
-  )
-  let generate: (clearance: number) => ReturnType<typeof followSurface>
+  const cast = createSceneSurfaceQuery({ ...scope, batch: true })
+  // Seat the conductor like a wrapped column. A larger bulb must never lift the whole wire.
+  const clearance =
+    options.clearance === 0 ? Math.max(0.001, value.cableRadius * 0.65) : options.clearance
+  const closed = options.kind === 'follow' && current.closed
+  let result: ReturnType<typeof followSurface>
   if (options.kind === 'wrap') {
     if (value.surfaceTargets.length !== 1) throw new Error('缠绕时请选择一个树干、柱子或模型分组。')
     const host = sceneRegistry.nodes.get(value.surfaceTargets[0]!)
@@ -125,64 +118,60 @@ export function prepareSurfaceLayout(
     )
     const localBounds = sceneSurfaceBounds(scope, frame.clone().invert())
     if (!localBounds) throw new Error('模型没有可用的表面范围。')
-    generate = (clearance) => wrapSurface(localBounds, frame, cast, { ...options, clearance })
+    result = wrapSurface(localBounds, frame, cast, { ...options, clearance })
   } else {
-    const guides = current.points.map(
+    const curved =
+      !!current.lineForm ||
+      current.spanKinds?.some((k) => k === 'bezier' || k === 'smooth') ||
+      current.curve === 'bezier' ||
+      current.curve === 'smooth'
+    const guide = curved
+      ? buildCable({ ...current, sag: 0, spanSag: [], cableJitter: 0 })
+      : current.points
+    const guides = (curved && current.closed ? guide.slice(0, -1) : guide).map(
       (p) => new Vector3(...p).applyMatrix4(light.matrixWorld).toArray() as Vec3,
     )
-    generate = (clearance) =>
-      followSurface(guides, cast, { ...options, clearance, closed: current.closed })
+    result = followSurface(guides, cast, { ...options, clearance, closed })
+    if (closed) result.samples.pop()
   }
-  let effectiveClearance = options.clearance
-  for (let pass = 0; ; pass++) {
-    const result = generate(effectiveClearance)
-    if (options.kind === 'follow' && current.closed) {
-      const closing = result.samples.pop()
-      if (closing && !closing.targetId) result.missed--
-    }
-    const points = result.samples.map(
-      (s) => new Vector3(...s.point).applyMatrix4(inverse).toArray() as Vec3,
-    )
-    const patch: Partial<LightSettings> = {
-      mode: 'path',
-      points,
-      curve: 'straight',
-      spanSag: [],
-      closed: options.kind === 'follow' && current.closed,
-      blend: null,
-      cableVisible: true,
-    }
-    const clearance = checkLightSurfaceClearance(
-      { ...current, ...patch },
-      light.matrixWorld,
-      bulbBounds,
-      proximity,
-    )
-    const nextClearance = effectiveClearance + Math.max(0.005, clearance.depth + 0.005)
-    if (clearance.collisions && pass < 8 && nextClearance <= options.clearance + 0.5) {
-      effectiveClearance = nextClearance
-      continue
-    }
-    const anchors: LightSettings['anchors'] = []
-    result.samples.forEach((sample, index) => {
-      const host = sample.targetId ? sceneRegistry.nodes.get(sample.targetId) : undefined
-      if (!host || !sample.targetId) return
-      host.updateWorldMatrix(true, false)
-      const world = new Vector3(...sample.point)
-      anchors.push({
-        index,
-        nodeId: sample.targetId,
-        localPosition: host.worldToLocal(world.clone()).toArray(),
-        referencePosition: parent.worldToLocal(world).toArray(),
-      })
-    })
-    patch.anchors = anchors
+
+  // Connect supported samples directly. Never save an unprojected guide point
+  // or wrap search radius as a floating anchor, including across the closing seam.
+  const samples = result.samples.filter(
+    (sample) => sample.targetId && sceneRegistry.nodes.has(sample.targetId),
+  )
+  const missed = result.samples.length - samples.length
+  if (!samples.length) throw new Error('未命中可查询的表面，请检查模型、路径或搜索范围。')
+  const points = samples.map((s) => new Vector3(...s.point).applyMatrix4(inverse).toArray() as Vec3)
+  if (!points.some((point) => point.some((v, i) => Math.abs(v - points[0]![i]!) > 1e-6)))
+    throw new Error('贴合路径需要两个不同的落点，请调整路径或搜索范围。')
+
+  const normalMatrix = new Matrix3().getNormalMatrix(inverse)
+  const anchors = samples.map((sample, index) => {
+    const host = sceneRegistry.nodes.get(sample.targetId!)!
+    const world = new Vector3(...sample.point)
     return {
-      ...result,
-      patch,
-      collisions: clearance.collisions,
-      effectiveClearance,
-      volumeCorrections: pass,
+      index,
+      nodeId: sample.targetId!,
+      localPosition: host.worldToLocal(world.clone()).toArray(),
+      referencePosition: parent.worldToLocal(world).toArray(),
+      normal:
+        sample.normal && new Vector3(...sample.normal).applyNormalMatrix(normalMatrix).toArray(),
     }
+  })
+  const patch: Partial<LightSettings> = {
+    mode: 'path',
+    points,
+    anchors,
+    curve: 'straight',
+    lineForm: undefined,
+    lineStations: undefined,
+    spanSag: [],
+    tangents: [],
+    spanKinds: [],
+    closed: closed && points.length >= 3,
+    blend: null,
+    cableVisible: true,
   }
+  return { samples, missed, patch, effectiveClearance: clearance }
 }

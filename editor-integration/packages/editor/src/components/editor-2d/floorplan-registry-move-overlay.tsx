@@ -43,7 +43,6 @@ import useEditor, {
 } from '../../store/use-editor'
 import useInteractionScope, { useMovingNode } from '../../store/use-interaction-scope'
 import { useWallMoveGhosts } from '../../store/use-wall-move-ghosts'
-import { beginFloorplanMoveRecording } from '../scene-camera/motion-move-recording'
 
 // Figma-style alignment snap threshold. Meters in world space; 8cm gives
 // a comfortable "magnetic" pull at default zoom without fighting the
@@ -85,10 +84,6 @@ export function FloorplanRegistryMoveOverlay() {
 
     const scene = document.querySelector('[data-floorplan-scene]') as SVGGElement | null
     if (!scene) return
-    const recording = isFreshPlacementMetadata(movingNode.metadata)
-      ? null
-      : beginFloorplanMoveRecording(movingNode)
-
     const toMeters = (clientX: number, clientY: number): [number, number] | null => {
       const svg = scene.ownerSVGElement
       if (!svg) return null
@@ -209,7 +204,6 @@ export function FloorplanRegistryMoveOverlay() {
         const movedId = session.affectedIds[0]
         const moved = movedId ? useScene.getState().nodes[movedId] : undefined
         const effective = moved ? getEffectiveNode(moved) : undefined
-        if (effective?.id === movingNode.id) recording?.sample(effective)
         const pos =
           effective?.type === 'item' || effective?.type === 'procedural-item'
             ? nodeLevelFrame(effective.id, {
@@ -243,16 +237,6 @@ export function FloorplanRegistryMoveOverlay() {
         // `setMovingNode(null)`) so that by the time the 3D effect's
         // cleanup runs the origin is observable in the store.
         setMovingNodeOrigin('2d')
-
-        if (commitValid && recording?.pending()) {
-          restoreSnapshots(snapshots)
-          resumeSceneHistory(useScene)
-          historyPaused = false
-          clearLivePreviews()
-          if (recording.commit()) sfxEmitter.emit('sfx:item-place')
-          useViewer.getState().setSelection({ selectedIds: [movingNode.id] })
-          return
-        }
 
         // Sessions with a `commit` hook own their atomic write (e.g.
         // wall move emits creates + deletes + updates via the junction
@@ -482,7 +466,6 @@ export function FloorplanRegistryMoveOverlay() {
       // then pre-empts it so only one handler flips.
       window.addEventListener('keydown', onKey, true)
       return () => {
-        recording?.dispose()
         window.removeEventListener('pointermove', onPointerTrack)
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onPointerUp)
@@ -535,7 +518,6 @@ export function FloorplanRegistryMoveOverlay() {
     // ── Path 2 — generic free-floating translate ────────────────────
     const entry = scene.querySelector(`[data-node-id="${movingNode.id}"]`) as SVGGElement | null
     if (!entry) {
-      recording?.dispose()
       return
     }
     const sceneNodes = useScene.getState().nodes as Record<string, AnyNode>
@@ -778,8 +760,7 @@ export function FloorplanRegistryMoveOverlay() {
         : true
       boxEl.setAttribute('stroke', lastPositionValid || forcePlace ? '#22c55e' : '#ef4444')
       lastSnapped = { point: [finalX, finalZ], rotation: currentRotation }
-      if ('position' in movingNode)
-        recording?.sample({ ...movingNode, position: [finalX, oldY, finalZ] } as AnyNode)
+
     }
 
     const onPointerUp = (event: PointerEvent) => {
@@ -838,9 +819,7 @@ export function FloorplanRegistryMoveOverlay() {
         swallowNextClick()
         return
       }
-      if (recording?.pending()) {
-        recording.commit()
-      } else if (isFreshPlacement) {
+      if (isFreshPlacement) {
         selectedId =
           commitFreshPlacementSubtree(
             movingNode.id as AnyNodeId,
@@ -899,7 +878,6 @@ export function FloorplanRegistryMoveOverlay() {
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('keydown', onKey, true)
     return () => {
-      recording?.dispose()
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('keydown', onKey, true)

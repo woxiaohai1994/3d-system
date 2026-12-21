@@ -571,9 +571,19 @@ describe('shared camera navigation', () => {
       drag(surface, 0, 30, 20)
       control.update(1 / 60)
       camera.updateMatrixWorld()
-      const projected = anchor.project(camera)
+      const projected = anchor.clone().project(camera)
       expect((projected.x + 1) * 200).toBeCloseTo(180, 2)
       expect((1 - projected.y) * 150).toBeCloseTo(120, 2)
+
+      // A faded foreground model must not change pan speed at the subject.
+      cameraHelper.userData.cameraHelper = false
+      control.setLookAt(0, 2, 8, 0, 2, 0, false)
+      control.setOrbitCenter(new THREE.Vector3(0, 2, 0), { panTargets: () => [subject.id] })
+      control.update(0)
+      drag(surface, 1, 30, 20)
+      settle(control)
+      camera.updateMatrixWorld()
+      expect(anchor.project(camera).distanceTo(projected)).toBeLessThan(1e-5)
     } finally {
       unbind()
       control.dispose()
@@ -938,6 +948,52 @@ describe('shared camera navigation', () => {
       expect(projected.x).toBeCloseTo(ndc.x, 4)
       expect(projected.y).toBeCloseTo(ndc.y, 4)
       expect(camera.position.x).toBeGreaterThan(0)
+      control.dispose()
+    }
+  })
+  test('middle drag translates a focused view and leaves the new pivot in place for orbit', () => {
+    for (const orthographic of [false, true]) {
+      const surface = new Surface()
+      const camera = orthographic
+        ? new THREE.OrthographicCamera(-4, 4, 3, -3, 0.1, 100)
+        : new THREE.PerspectiveCamera(50, 4 / 3)
+      const control = new EditorCameraControls(camera, surface as unknown as HTMLElement)
+      Object.assign(control, cameraNavigationSettings)
+      const unbind = bindCameraNavigation({
+        control,
+        element: surface as unknown as HTMLElement,
+        mode: { orthographic },
+        keys: keys(),
+        begin() {},
+        end() {},
+        wheel() {},
+        onOrbitPivot() {},
+      })
+      const center = new THREE.Vector3(0, 2, 0)
+      control.setLookAt(3, 5, 6, ...center.toArray(), false)
+      control.setOrbitCenter(center, { panTargets: () => ['selected'] })
+      control.update(0)
+      const rotation = camera.quaternion.clone()
+      const distance = control.distance
+      drag(surface, 1, 42, -28)
+      const local = control.getTarget(new THREE.Vector3(), false)
+      settle(control)
+      camera.updateMatrixWorld()
+      const screen = center.clone().project(camera)
+      expect(screen.x * 200).toBeCloseTo(42, 2)
+      expect(screen.y * 150).toBeCloseTo(28, 2)
+      expect(camera.quaternion.angleTo(rotation)).toBeLessThan(1e-7)
+      expect(control.distance).toBeCloseTo(distance, 6)
+      expect(control.getTarget(new THREE.Vector3()).distanceTo(local)).toBeLessThan(1e-7)
+      drag(surface, 2, 20, -10)
+      settle(control)
+      expect(control.getTarget(new THREE.Vector3()).distanceTo(local)).toBeLessThan(1e-7)
+      expect(control.distance).toBeCloseTo(distance, 6)
+      expect(camera.quaternion.angleTo(rotation)).toBeGreaterThan(0.01)
+      control.setOrbitCenter(null)
+      expect(control.panTargets).toBeUndefined()
+      expect(control.dollyToCursor).toBe(true)
+      unbind()
       control.dispose()
     }
   })

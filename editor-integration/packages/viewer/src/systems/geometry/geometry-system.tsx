@@ -22,6 +22,7 @@ import {
   type ColorPreset,
   createSurfaceRoleMaterial,
   type RenderShading,
+  SCENE_MATERIAL_SHADING,
 } from '../../lib/materials'
 import { timeSpan } from '../../lib/perf-tracks'
 import useViewer from '../../store/use-viewer'
@@ -60,7 +61,6 @@ import useViewer from '../../store/use-viewer'
 export const GeometrySystem = () => {
   const dirtyNodes = useScene((s) => s.dirtyNodes)
   const clearDirty = useScene((s) => s.clearDirty)
-  const shading = useViewer((s) => s.shading)
   const textures = useViewer((s) => s.textures)
   const colorPreset = useViewer((s) => s.colorPreset)
   const sceneTheme = useViewer((s) => s.sceneTheme)
@@ -77,12 +77,12 @@ export const GeometrySystem = () => {
 
   // Re-mark every geometry-backed node dirty whenever a viewer appearance
   // value changes, so `def.geometry` builders re-run and pick up the new
-  // shading / texture / preset / theme. These four are deliberate re-run
+  // texture / preset / theme. These three are deliberate re-run
   // TRIGGERS, not values read in the body — the effect re-fires on any
   // change. They're primitives (stable by value), so listing them is safe;
   // biome flags them as "unnecessary" because the body doesn't reference
   // them, but dropping them silently breaks appearance-mode switching.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: shading/textures/colorPreset/sceneTheme are intentional re-run triggers; removing them stops geometry from rebuilding on appearance change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: textures/colorPreset/sceneTheme are intentional re-run triggers; removing them stops geometry from rebuilding on appearance change.
   useEffect(() => {
     const nodes = useScene.getState().nodes
     for (const node of Object.values(nodes)) {
@@ -91,7 +91,7 @@ export const GeometrySystem = () => {
         useScene.getState().markDirty(node.id as AnyNodeId)
       }
     }
-  }, [shading, textures, colorPreset, sceneTheme])
+  }, [textures, colorPreset, sceneTheme])
 
   // Editing a scene material must re-colour every geometry node that
   // references it through a `scene:<id>` slot ref. Such a node's
@@ -195,12 +195,12 @@ export const GeometrySystem = () => {
 
       // Skip the rebuild when the geometry inputs are unchanged (kinds that
       // opt in via `def.geometryKey`). Fold in the global rendering inputs so
-      // a theme / shading change — which re-dirties every geometry node — is
+      // a theme change — which re-dirties every geometry node — is
       // never skipped. This kills the board remount + pointer enter/leave
       // churn when an item reparents onto a shelf.
       if (def.geometryKey) {
         const childLiveOverrideKey = liveChildOverrideKey(node)
-        const builtKey = `${shading}|${textures}|${colorPreset}|${sceneTheme}|${def.geometryKey(effectiveNode)}|${childLiveOverrideKey}`
+        const builtKey = `${textures}|${colorPreset}|${sceneTheme}|${def.geometryKey(effectiveNode)}|${childLiveOverrideKey}`
         if (shouldReuseGeometryBuild(builtGeometryKeyRef.current, id, group, builtKey)) {
           clearDirty(id as AnyNodeId)
           continue
@@ -227,7 +227,7 @@ export const GeometrySystem = () => {
               colorPreset: ColorPreset,
               sceneTheme: string,
             ) => { children: unknown[] }
-          )(effectiveNode, ctx, shading, textures, colorPreset, sceneTheme) as unknown as Group,
+          )(effectiveNode, ctx, SCENE_MATERIAL_SHADING, textures, colorPreset, sceneTheme) as unknown as Group,
         { name: `geometry:${node.type}`, properties: [['node', id]] },
       )
 

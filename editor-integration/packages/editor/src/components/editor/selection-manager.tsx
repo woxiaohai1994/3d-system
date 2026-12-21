@@ -38,6 +38,7 @@ import {
 import { useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useRef } from 'react'
 import { type BufferGeometry, Color, type Material, type Mesh, type Object3D, Vector3 } from 'three'
+import { claimCanvasRelease, isCanvasReleaseClaimed } from '../../lib/canvas-click'
 import {
   canDirectMoveNode,
   canDirectRotateNode,
@@ -49,7 +50,6 @@ import {
 } from '../../lib/direct-manipulation'
 import { createEditorApi } from '../../lib/editor-api'
 import { selectionEnabled } from '../../lib/interaction/scope'
-import { claimCanvasRelease, isCanvasReleaseClaimed } from '../../lib/canvas-click'
 import {
   type ActivePaintMaterial,
   buildRoofSegmentSurfaceMaterialPatch,
@@ -74,10 +74,13 @@ import {
 import { getHoveredRoofSegmentOutlineProxy } from '../../lib/roof-hover-outline-proxy'
 import {
   emitCanvasNodeSelection,
+  isNodeOnSelectableLevel,
+  isPickingVisibleLevelTarget,
   resolveCanvasSelectionNode,
   resolveNodeSelectionTarget,
   resolveSelectedIdsForNodeClick,
   type SelectionModifierKeys,
+  isSelectionModifierActive,
   selectionModifiersFromEvent,
   shouldPreserveSelectedRoofHostTarget,
 } from '../../lib/selection-routing'
@@ -102,15 +105,6 @@ import { armGroupMove3d } from './group-move-3d'
 import { classifyParticipant } from './group-transform-shared'
 import { swallowNextClick } from './node-arrow-handles'
 import { setEditorThreeContext } from './three-context-bridge'
-
-const isNodeInCurrentLevel = (node: AnyNode): boolean => {
-  // Elevators are building-scoped, so they stay selectable across level filters.
-  if (node.type === 'elevator') return true
-  const currentLevelId = useViewer.getState().selection.levelId
-  if (!currentLevelId) return true // No level selected, allow all
-  const nodeLevelId = resolveLevelId(node, useScene.getState().nodes)
-  return nodeLevelId === currentLevelId
-}
 
 type SelectableNodeType =
   | 'wall'
@@ -603,6 +597,7 @@ const computeNextIds = (
   modifierKeys?: SelectionModifierKeys,
   baseSelectedIds?: readonly string[],
 ): string[] => {
+  if (isPickingVisibleLevelTarget() && !isSelectionModifierActive(selectionModifiersFromEvent(event, modifierKeys))) return [node.id]
   return resolveSelectedIdsForNodeClick({
     baseSelectedIds,
     currentSelectedIds: selectedIds,
@@ -688,7 +683,6 @@ const SELECTION_STRATEGIES: Record<string, SelectionStrategy> = {
       }
     },
     isValid: (node) => {
-      if (!isNodeInCurrentLevel(node)) return false
       const structureLayer = useEditor.getState().structureLayer
       if (structureLayer === 'zones') {
         if (node.type === 'zone') return true
@@ -754,7 +748,6 @@ const SELECTION_STRATEGIES: Record<string, SelectionStrategy> = {
       useViewer.getState().setSelection({ selectedIds: [] })
     },
     isValid: (node) => {
-      if (!isNodeInCurrentLevel(node)) return false
       // Item: door/window-category items belong to structure phase, not furnish.
       if (node.type === 'item') {
         const item = node as ItemNode
@@ -848,7 +841,7 @@ export const SelectionManager = () => {
       const activePaintMaterial = resolveActivePaintMaterial()
       const node = event.node
 
-      if (!isNodeInCurrentLevel(node)) return null
+      if (!isNodeOnSelectableLevel(node, false)) return null
 
       // The eraser clears a surface back to its default by painting with an
       // empty material — every `build*SurfaceMaterialPatch` interprets
@@ -1261,7 +1254,8 @@ export const SelectionManager = () => {
     if (movingNode || isCurveReshape) return
 
     const onPointerDown = (event: NodeEvent) => {
-      if (!selectionEnabled(useInteractionScope.getState().scope)) return
+      if (!selectionEnabled(useInteractionScope.getState().scope) || isPickingVisibleLevelTarget())
+        return
       const pointer = pointerEventFromNodeEvent(event)
       if (pointer.button !== 0) return
       const handleOwnsPointer = pointerEventHitsEditorHandle(event.nativeEvent)
@@ -1424,7 +1418,12 @@ export const SelectionManager = () => {
       if (key === prevKey) return
       prevKey = key
       let wantsMove = false
-      if (hoveredId && !getMovingNode() && selectionEnabled(useInteractionScope.getState().scope)) {
+      if (
+        hoveredId &&
+        !getMovingNode() &&
+        selectionEnabled(useInteractionScope.getState().scope) &&
+        !isPickingVisibleLevelTarget()
+      ) {
         if (sole === hoveredId) {
           const node = useScene.getState().nodes[sole as AnyNodeId]
           wantsMove = !!node && canDirectMoveNode(node)
@@ -1468,7 +1467,7 @@ export const SelectionManager = () => {
     if (movingNode || isCurveReshape) return
 
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 2 || !isCommandModifier(event)) return
+      if (event.button !== 2 || !isCommandModifier(event) || isPickingVisibleLevelTarget()) return
       if (!(event.target instanceof HTMLCanvasElement)) return
 
       // Sole selection only — same stand-down as the Cmd-drag move above.
@@ -1592,7 +1591,8 @@ export const SelectionManager = () => {
       if (activeScope.kind === 'mesh-editing') return
       if (activeScope.kind === 'reshaping' && activeScope.reshape === 'endpoint') return
 
-      if (dispatchSceneAction(event.node, getEventObject(event))) {
+      const pickingTarget = isPickingVisibleLevelTarget()
+      if (!pickingTarget && dispatchSceneAction(event.node, getEventObject(event))) {
         event.stopPropagation()
         clickHandledRef.current = true
         setTimeout(() => {
@@ -1637,10 +1637,11 @@ export const SelectionManager = () => {
       let currentStructureLayer = useEditor.getState().structureLayer
       const selectedIdsBeforeRouting = useViewer.getState().selection.selectedIds
 
-      // Auto-switch between zones, structure, and furnish when clicking elements on the same level.
+      const selectableLevel = isNodeOnSelectableLevel(node, pickingTarget)
+      // Route an eligible hit to its native phase before applying the strategy.
       // Also auto-switch from site phase when clicking structural/furnish elements (e.g. 2D floorplan).
       if (currentPhase === 'structure' || currentPhase === 'furnish' || currentPhase === 'site') {
-        if (isNodeInCurrentLevel(node)) {
+        if (selectableLevel) {
           const target = resolveNodeSelectionTarget(node)
           if (target) {
             if (target.phase !== currentPhase) {
@@ -1661,7 +1662,7 @@ export const SelectionManager = () => {
       }
 
       const activeStrategy = SELECTION_STRATEGIES[currentPhase]
-      if (activeStrategy?.isValid(node)) {
+      if ((currentPhase === 'site' || selectableLevel) && activeStrategy?.isValid(node)) {
         event.stopPropagation()
         clickHandledRef.current = true
         // Reset the handled flag after a short delay so the grid:click that the
@@ -1706,6 +1707,7 @@ export const SelectionManager = () => {
         const isAlreadySole =
           selectedIdsBeforeRouting.length === 1 && selectedIdsBeforeRouting[0] === nodeToSelect.id
         if (
+          !pickingTarget &&
           useEditor.getState().mode !== 'delete' &&
           !hasModifier &&
           isAlreadySole &&
@@ -1726,6 +1728,7 @@ export const SelectionManager = () => {
           selectedIdsBeforeRouting,
         )
         emitCanvasNodeSelection(nodeToSelect)
+        if (pickingTarget) return
 
         let nextMaterialTargetHandled = false
 
@@ -1899,7 +1902,7 @@ export const SelectionManager = () => {
 
       // Check level constraint for interior nodes
       if (currentPhase === 'structure' || currentPhase === 'furnish') {
-        if (!isNodeInCurrentLevel(node)) return
+        if (!isNodeOnSelectableLevel(node)) return
       }
 
       event.stopPropagation()
@@ -1919,6 +1922,7 @@ export const SelectionManager = () => {
     }
 
     const onDoubleClick = (event: NodeEvent) => {
+      if (isPickingVisibleLevelTarget()) return
       if (useInteractionScope.getState().scope.kind === 'mesh-editing') return
       let node = resolveCanvasSelectionNode({
         node: resolveSelectModeNodeTarget(event),
@@ -2047,7 +2051,7 @@ export const SelectionManager = () => {
 
     const onClick = (event: NodeEvent) => {
       const node = event.node
-      if (!isNodeInCurrentLevel(node)) return
+      if (!isNodeOnSelectableLevel(node, false)) return
 
       event.stopPropagation()
 
@@ -2065,7 +2069,7 @@ export const SelectionManager = () => {
 
     const onEnter = (event: NodeEvent) => {
       const node = event.node
-      if (!isNodeInCurrentLevel(node)) return
+      if (!isNodeOnSelectableLevel(node, false)) return
       if (node.type === 'building' || node.type === 'site') return
       event.stopPropagation()
       useViewer.setState({ hoveredId: node.id })
@@ -2228,7 +2232,7 @@ const SelectionMaterialSync = () => {
         continue
       }
 
-      if (node && !isSelectionHighlightEnabled(node.type)) {
+      if (node && !isSelectionHighlightEnabled(node.type, kind === 'delete')) {
         continue
       }
 
@@ -2423,7 +2427,7 @@ const EditorOutlinerSync = () => {
         useViewer.setState({ hoveredId: null })
       } else {
         const hoveredNode = nodes[hoveredId as AnyNodeId]
-        if (hoveredNode && isSelectionHighlightEnabled(hoveredNode.type)) {
+        if (hoveredNode && isSelectionHighlightEnabled(hoveredNode.type, true)) {
           const obj =
             hoveredNode.type === 'roof-segment'
               ? (getHoveredRoofSegmentOutlineProxy(hoveredId) ?? sceneRegistry.nodes.get(hoveredId))

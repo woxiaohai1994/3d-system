@@ -11,6 +11,7 @@ import {
 import useScene, { clearSceneHistory } from '../store/use-scene'
 import {
   detectSpacesForLevel,
+  getWallFaceLoops,
   initSpaceDetectionSync,
   planAutoCeilingsForLevel,
   planAutoSlabsForLevel,
@@ -2256,6 +2257,35 @@ describe('detectSpacesForLevel', () => {
     expect(
       spaces[0]?.boundaryFaces.map((boundary) => `${boundary.wallId}:${boundary.face}`).sort(),
     ).toEqual(walls.map((wall) => `${wall.id}:front`).sort())
+  })
+
+  test('one outer wall loop surrounds adjacent rooms and omits partitions and spurs', () => {
+    const walls = squareWalls()
+    const divider = WallNode.parse({ start: [2, 0], end: [2, 3] })
+    const spur = WallNode.parse({ start: [4, 0], end: [6, -1] })
+    const all = [...walls, divider, spur]
+    const { interior, exterior } = getWallFaceLoops(all)
+    expect(interior).toHaveLength(2)
+    expect(exterior).toHaveLength(1)
+    expect(new Set(exterior[0]!.map((f) => f.wallId))).toEqual(new Set(walls.map((w) => w.id)))
+    expect(exterior[0]!.every((f) => f.face === 'back')).toBe(true)
+    expect(detectSpacesForLevel('level-1', all).spaces).toHaveLength(2)
+  })
+
+  test('outside walks retain the opposing face of reversed walls in disjoint buildings', () => {
+    const first = squareWalls()
+    const second = squareWalls().map((w) =>
+      WallNode.parse({ start: [w.end[0] + 10, w.end[1]], end: [w.start[0] + 10, w.start[1]] }),
+    )
+    const { interior, exterior } = getWallFaceLoops([...first, ...second])
+    expect(interior).toHaveLength(2)
+    expect(exterior).toHaveLength(2)
+    expect(
+      exterior
+        .find((loop) => loop.some((f) => f.wallId === second[0]!.id))!
+        .every((f) => f.face === 'front'),
+    ).toBe(true)
+    expect(getWallFaceLoops(first.slice(0, 3))).toEqual({ interior: [], exterior: [] })
   })
 
   test('excludes dangling wall branches from a room boundary', () => {

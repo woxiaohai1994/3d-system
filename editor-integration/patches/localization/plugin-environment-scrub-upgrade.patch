@@ -1,0 +1,18 @@
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -74,6 +74,7 @@
+   skyEnabled: boolean
+   surroundingsPreset: SurroundingsPresetId
+   skySettings: SkySettings
++  skyScrubbing: boolean
+   skyPlaying: boolean
+   skyMotion: boolean
+   pondToolMode: PondToolMode
+@@ -142,6 +143,7 @@
+   surroundingsPreset: 'regional',
+   skyEnabled: true,
+   skySettings: { ...DEFAULT_SKY_SETTINGS },
++  skyScrubbing: false,
+   skyPlaying: false,
+   skyMotion: true,
+   pondToolMode: 'select-basin',

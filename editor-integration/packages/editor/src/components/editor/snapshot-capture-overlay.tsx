@@ -148,7 +148,7 @@ function CaptureWalkthroughCrosshair() {
 const CAMERA_NAV_HINTS: Record<CaptureCameraNav, readonly CameraNavHint[] | null> = {
   orbit: null,
   walk: [
-    { keys: ['↑↓←→'], action: 'move' },
+    { keys: ['WASD', '↑↓←→'], action: 'move' },
     { keys: ['Space'], action: 'jump' },
     { keys: ['E'], action: 'open' },
     { keys: ['Wheel'], action: 'lens' },
@@ -156,7 +156,7 @@ const CAMERA_NAV_HINTS: Record<CaptureCameraNav, readonly CameraNavHint[] | null
     { keys: ['Click', 'Enter'], action: 'shoot' },
   ],
   drone: [
-    { keys: ['↑↓←→'], action: 'move' },
+    { keys: ['WASD', '↑↓←→'], action: 'move' },
     { keys: ['Space', 'E'], action: 'up' },
     { keys: ['Q'], action: 'down' },
     { keys: ['Shift'], action: 'boost' },

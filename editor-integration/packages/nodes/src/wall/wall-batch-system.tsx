@@ -4,6 +4,7 @@ import { type AnyNodeId, emitter, sceneRegistry, useScene, type WallNode } from 
 import {
   drainRebuiltWalls,
   getPendingWallRebuildCount,
+  getViewFocusTargets,
   isIsolationActive,
   SCENE_LAYER,
   useViewer,
@@ -48,7 +49,6 @@ type BatchRecord = {
  * scene on them is cheap.
  */
 type AppearanceInputs = {
-  shading: unknown
   textures: unknown
   colorPreset: unknown
   sceneTheme: unknown
@@ -56,7 +56,6 @@ type AppearanceInputs = {
 }
 
 const lastAppearance: AppearanceInputs = {
-  shading: undefined,
   textures: undefined,
   colorPreset: undefined,
   sceneTheme: undefined,
@@ -68,7 +67,6 @@ function appearanceChanged(): boolean {
   const materials = useScene.getState().materials as object
 
   if (
-    lastAppearance.shading === viewer.shading &&
     lastAppearance.textures === viewer.textures &&
     lastAppearance.colorPreset === viewer.colorPreset &&
     lastAppearance.sceneTheme === viewer.sceneTheme &&
@@ -77,7 +75,6 @@ function appearanceChanged(): boolean {
     return false
   }
 
-  lastAppearance.shading = viewer.shading
   lastAppearance.textures = viewer.textures
   lastAppearance.colorPreset = viewer.colorPreset
   lastAppearance.sceneTheme = viewer.sceneTheme
@@ -339,7 +336,9 @@ export const WallBatchSystem = () => {
   const invalidate = useThree((state) => state.invalidate)
   const wakeRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useFrame(() => runBatchFrame(invalidate, wakeRef), 5)
+  useFrame(({ scene, camera }) => {
+    runBatchFrame(invalidate, wakeRef, getViewFocusTargets(scene, camera))
+  }, 5)
 
   // Captures and exports clone the scene and prune whatever is off the scene
   // layer, so the sources come back for the capture and go under again after
@@ -392,7 +391,6 @@ export const WallBatchSystem = () => {
       lastCutawayHiddenWalls = EMPTY_IDS
       knownWallCount = -1
       batchingSuspended = false
-      lastAppearance.shading = undefined
       lastAppearance.textures = undefined
       lastAppearance.colorPreset = undefined
       lastAppearance.sceneTheme = undefined
@@ -418,6 +416,7 @@ export const WallBatchSystem = () => {
 export function runBatchFrame(
   invalidate: () => void,
   wakeRef: { current: ReturnType<typeof setTimeout> | null },
+  focusTargets?: ReadonlySet<string>,
 ) {
   const wallIds = sceneRegistry.byType.wall ?? EMPTY_IDS
   const nodes = useScene.getState().nodes
@@ -447,6 +446,9 @@ export function runBatchFrame(
   // stays out afterwards: one wall short of a batch is not worth re-sewing a
   // floor over, and the level's own re-merge threshold decides when it is.
   const tintedWalls = collectTintedWalls(wallIds)
+  if (focusTargets) {
+    for (const id of focusTargets) if (wallIds.has(id)) tintedWalls.add(id)
+  }
   for (const nodeId of tintedWalls) {
     if (!batchByNode.has(nodeId)) continue
     const record = batchByNode.get(nodeId)

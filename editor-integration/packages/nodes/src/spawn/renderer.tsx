@@ -7,7 +7,7 @@ import {
   useLiveTransforms,
   useRegistry,
 } from '@pascal-app/core'
-import { createDefaultMaterial, useNodeEvents, useViewer } from '@pascal-app/viewer'
+import { createDefaultMaterial, useNodeEvents, SCENE_MATERIAL_SHADING as shading, useViewer } from '@pascal-app/viewer'
 import { useMemo, useRef } from 'react'
 import { Color, type Group, Shape } from 'three'
 
@@ -28,7 +28,6 @@ const SpawnVisual = ({
   node: SpawnNode
 }) => {
   const handlers = useNodeEvents(node, 'spawn')
-  const shading = useViewer((state) => state.shading)
 
   const material = useMemo(() => {
     const next = createDefaultMaterial('#818cf8', 0.42, shading) as ReturnType<
@@ -48,7 +47,7 @@ const SpawnVisual = ({
     }
     next.needsUpdate = true
     return next
-  }, [ghost, shading])
+  }, [ghost])
 
   const arrowShape = useMemo(() => {
     const shape = new Shape()

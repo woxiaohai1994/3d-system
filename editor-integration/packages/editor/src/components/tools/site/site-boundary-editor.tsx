@@ -65,7 +65,7 @@ function SiteFlagModel({
   opacity?: number
   scale?: number
 }) {
-  const { scene } = useGLTF(SITE_FLAG_MODEL_URL, true)
+  const { scene } = useGLTF(SITE_FLAG_MODEL_URL, '/decoders/draco/')
   const modelRef = useRef<Object3D>(null)
   const flagScene = useMemo(() => {
     const cloned = scene.clone(true)
